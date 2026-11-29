@@ -5,9 +5,10 @@ import type { LedgerEvent } from "../events.js";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
 import { save, saveEvents } from "../store.js";
-import { note, tellOnPage } from "../ui.js";
+import { note, tellOnPage, download } from "../ui.js";
+import { currentSession } from "../cloud.js";
 import type { Account, Attachment, Invoice, RuleSet } from "@nzosa/core";
-import { isPosted } from "@nzosa/core";
+import { isPosted, spreadsheetCell } from "@nzosa/core";
 import { voidDocument } from "./invoices.js";
 import { deleteFile } from "../files.js";
 import { renameAccountBack } from "./entities.js";
@@ -149,7 +150,10 @@ function postedBy(event: LedgerEvent): boolean {
 export function renderHistory(): void {
   const body = $("history-body");
   body.textContent = "";
-  $<HTMLInputElement>("who").value = state.who;
+  const whoInput = $<HTMLInputElement>("who");
+  const signedInEmail = currentSession()?.email ?? "";
+  whoInput.value = state.who;
+  if (signedInEmail !== "") whoInput.placeholder = signedInEmail;
 
   const kindSelect = $<HTMLSelectElement>("history-kind");
   const chosen = kindSelect.value;
@@ -190,6 +194,25 @@ export function renderHistory(): void {
         `The last ${MAX_EVENTS.toLocaleString(booksLocale())} are kept; older ones fall off.`,
     ),
   );
+
+  const exportBtn = document.createElement("button");
+  exportBtn.type = "button";
+  exportBtn.className = "small";
+  exportBtn.style.marginBottom = "10px";
+  exportBtn.textContent = "Download history (CSV)";
+  exportBtn.addEventListener("click", () => {
+    const headRow = ["When", "Who", "Category", "Change", "Reverted"];
+    const rows = shown.map((ev) => [
+      localStamp(ev.at),
+      ev.who,
+      labelOf(kindOf(ev)),
+      ev.summary,
+      ev.reverted === true ? "Yes" : "No",
+    ]);
+    const csv = [headRow, ...rows].map((r) => r.map(spreadsheetCell).join(",")).join("\r\n") + "\r\n";
+    download(csv, `audit-history-${localDay(new Date().toISOString())}.csv`, "text/csv");
+  });
+  body.append(exportBtn);
 
   const table = document.createElement("table");
   table.className = "report-table owner-table";

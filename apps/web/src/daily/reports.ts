@@ -2120,12 +2120,6 @@ function depreciationEstimateRows(
 function renderBalanceSheet(body: HTMLElement, year: number): void {
   const { asAt, position, journals, opening, currentAccounts, sheet, earlierAt, earlier } = balanceSheetFor(year);
   const { basis, fromImport } = position;
-  const earlierClosing = new Map<string, Cents>();
-  if (earlier !== null) {
-    for (const part of [earlier.currentAssets, earlier.nonCurrentAssets, earlier.currentLiabilities, earlier.nonCurrentLiabilities, earlier.equity]) {
-      for (const line of part.lines) earlierClosing.set(balanceSheetLabel(line), line.closing);
-    }
-  }
 
   const heading = document.createElement("h3");
   heading.textContent = `Balance sheet as at ${daySaid(asAt)}` + (earlierAt === null ? "" : `, beside ${daySaid(earlierAt)}`);
@@ -2208,8 +2202,15 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
     tbody.append(header);
 
     // With a year earlier beside: this date, that date and the change; an
-    // account only last year had still shows, at nothing now.
+    // account only last year had still shows, at nothing now. Scoped to the
+    // same section so an account that flipped between asset and liability
+    // between years never prints its prior balance in both sections.
     if (earlier !== null) {
+      const before = [earlier.currentAssets, earlier.nonCurrentAssets, earlier.currentLiabilities, earlier.nonCurrentLiabilities, earlier.equity].find(
+        (part) => part.title === title,
+      );
+      const beforeByLabel = new Map<string, Cents>();
+      for (const line of before?.lines ?? []) beforeByLabel.set(balanceSheetLabel(line), line.closing);
       const shown = new Set<string>();
       const rowOf = (label: string, now: Cents, then: Cents, code = ""): void => {
         const row = document.createElement("tr");
@@ -2222,14 +2223,11 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
       for (const line of lines) {
         const label = balanceSheetLabel(line);
         shown.add(label);
-        rowOf(label, line.closing, earlierClosing.get(label) ?? (0 as Cents), line.code);
+        rowOf(label, line.closing, beforeByLabel.get(label) ?? (0 as Cents), line.code);
       }
-      const before = [earlier.currentAssets, earlier.nonCurrentAssets, earlier.currentLiabilities, earlier.nonCurrentLiabilities, earlier.equity].find(
-        (part) => part.title === title,
-      );
       for (const line of before?.lines ?? []) {
         const label = balanceSheetLabel(line);
-        if (!shown.has(label) && line.closing !== 0) rowOf(label, 0 as Cents, line.closing);
+        if (!shown.has(label) && line.closing !== 0) rowOf(label, 0 as Cents, line.closing, line.code);
       }
       if (!withTotal) return;
       const sum = document.createElement("tr");

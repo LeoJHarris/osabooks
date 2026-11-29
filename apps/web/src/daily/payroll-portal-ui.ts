@@ -39,7 +39,7 @@ function portalUrl(): string {
 
 export function renderPortalAccessSection(container: HTMLElement, payroll: PayrollData): void {
   const bookId = openCloudBookId();
-  if (!bookId || payroll.employees.length === 0) return;
+  if (!bookId) return;
 
   const box = document.createElement("div");
   box.className = "payroll-portal-box";
@@ -69,6 +69,12 @@ export function renderPortalAccessSection(container: HTMLElement, payroll: Payro
   });
   linkBar.append(linkInfo, copyBtn);
   box.append(linkBar);
+
+  if (payroll.employees.length === 0) {
+    box.append(note("Add employees above, then invite them here so they can log in to view their payslips and request leave online."));
+    container.append(box);
+    return;
+  }
 
   const listWrap = document.createElement("div");
   listWrap.append(note("Loading portal status…"));

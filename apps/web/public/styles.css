@@ -277,8 +277,22 @@
 
 .sidebar-nav button.active {
   background: #fff;
-  color: var(--navy);
+  color: #12293a;
   font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sidebar-nav button.active {
+    background: var(--accent-soft);
+    color: var(--on-navy-strong);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+}
+
+:root[data-theme="dark"] .sidebar-nav button.active {
+  background: var(--accent-soft);
+  color: var(--on-navy-strong);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .sidebar-nav button.active svg {
@@ -1063,6 +1077,9 @@ input[type="text"],
 input[type="search"],
 input[type="number"],
 input[type="date"],
+input[type="email"],
+input[type="url"],
+input[type="password"],
 textarea {
   font: inherit;
   padding: 7px 10px;
@@ -1076,6 +1093,9 @@ textarea {
 input[type="text"]:hover,
 input[type="search"]:hover,
 input[type="number"]:hover,
+input[type="email"]:hover,
+input[type="url"]:hover,
+input[type="password"]:hover,
 select:hover {
   border-color: var(--muted);
 }
@@ -1114,9 +1134,18 @@ select option {
 }
 
 @media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) a { color: var(--accent); }
+}
+:root[data-theme="dark"] a { color: var(--accent); }
+
+@media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) select {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa0aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
+}
+
+:root[data-theme="dark"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa0aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 select:focus-visible,
@@ -1692,7 +1721,7 @@ main:has(#page-check:not([hidden])) { max-width: none; }
 .accounts-table select { font-size: 0.8rem; }
 /* An account with no GST treatment is the one thing on this page that will
    quietly produce a wrong return, so it does not look like an empty field. */
-.accounts-table select.gst-unset { border-color: #b26a00; color: #7a4b00; background: #fff6e5; }
+.accounts-table select.gst-unset { border-color: var(--review); color: var(--review); background-color: var(--review-bg); }
 
 /* Reports ---------------------------------------------------------------- */
 .report-table { width: 100%; max-width: 46rem; border-collapse: collapse;
@@ -1706,7 +1735,7 @@ main:has(#page-check:not([hidden])) { max-width: none; }
   border-bottom: none; font-weight: 600; }
 .report-table tr.report-net td { border-top: 2px solid rgba(128,128,128,0.6);
   border-bottom: 2px double rgba(128,128,128,0.6); font-weight: 700; padding-top: 0.4rem; }
-.accounts-table select.type-unset { border-color: #b26a00; color: #7a4b00; background: #fff6e5; }
+.accounts-table select.type-unset { border-color: var(--review); color: var(--review); background-color: var(--review-bg); }
 
 .entity-owners-wrap input.entity-owners { flex: 0 0 auto; font-size: 0.8rem; width: 100%; }
 .entity-chip > select { font-size: 0.8rem; }
@@ -2279,7 +2308,9 @@ tr.job-open td { background: var(--accent-soft, #eef4fa); }
   color: var(--muted);
   font: inherit;
   font-size: 12px;
+  line-height: 1.4;
   text-decoration: underline dotted;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 
@@ -3441,8 +3472,12 @@ tr.report-behind th { font-weight: 500; opacity: 0.75; }
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--text);
+}
+
+.payroll-form-field select {
+  padding-right: 30px;
 }
 
 .payroll-form-field input:focus,

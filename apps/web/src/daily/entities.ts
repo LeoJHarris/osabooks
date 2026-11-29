@@ -90,7 +90,10 @@ const ACCOUNT_TYPES: readonly (readonly [string, string])[] = [
   ["Overhead", "Overhead (expense)"],
   ["Bank", "Bank"],
   ["Current Asset", "Current Asset"],
+  ["Fixed Asset", "Fixed Asset"],
+  ["Inventory", "Inventory"],
   ["Current Liability", "Current Liability"],
+  ["Non-current Liability", "Non-current Liability"],
   ["Equity", "Equity"],
 ];
 
@@ -1419,6 +1422,18 @@ export function renderEntities(): void {
   saveChart.addEventListener("click", () => download(formatChartOfAccounts(state.chart), "chart-of-accounts.csv", "text/csv"));
   body.append(actionsRow(tidy, load, loadInput, saveChart));
 
+  // Search / filter input for the Chart of Accounts table.
+  const searchBar = document.createElement("div");
+  searchBar.className = "toolbar";
+  searchBar.style.margin = "10px 0";
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.placeholder = "Filter accounts by code, name, or type…";
+  searchInput.setAttribute("aria-label", "Filter chart of accounts");
+  searchInput.style.minWidth = "260px";
+  searchBar.append(searchInput);
+  body.append(searchBar);
+
   const chartTable = document.createElement("table");
   chartTable.className = "entity-table accounts-table";
   const chartHead = document.createElement("thead");
@@ -1679,9 +1694,28 @@ export function renderEntities(): void {
     actions.prepend(editCell({ code: codeCell, name: nameCell }, account, label), " ", move, " ", sleep, " ", under, " ");
     if (account.inactive === true) tr.classList.add("account-inactive");
     if (account.parent !== undefined && state.chart.some((a) => a.code === account.parent)) nameCell.classList.add("account-sub");
+    tr.dataset["search"] = `${account.code} ${account.name} ${account.type}`.toLowerCase();
     tr.append(actions);
     chartBody.append(tr);
   }
+  searchInput.addEventListener("input", () => {
+    const q = searchInput.value.trim().toLowerCase();
+    const rows = [...chartBody.querySelectorAll<HTMLTableRowElement>("tr")];
+    let currentGroup: HTMLTableRowElement | null = null;
+    let groupHasVisible = false;
+    for (const row of rows) {
+      if (row.classList.contains("account-group")) {
+        if (currentGroup !== null) currentGroup.hidden = !groupHasVisible;
+        currentGroup = row;
+        groupHasVisible = false;
+        continue;
+      }
+      const match = q === "" || (row.dataset["search"] ?? "").includes(q);
+      row.hidden = !match;
+      if (match) groupHasVisible = true;
+    }
+    if (currentGroup !== null) currentGroup.hidden = !groupHasVisible;
+  });
   chartTable.append(chartHead, chartBody);
   // No sales tax, no GST column: taken out by its heading, wherever the
   // column has come to sit.

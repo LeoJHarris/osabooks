@@ -853,6 +853,7 @@ function renderEmployeesTable(container: HTMLElement): void {
     });
     empty.append(addBtn);
     container.append(empty);
+    renderPortalAccessSection(container, payroll);
     return;
   }
 

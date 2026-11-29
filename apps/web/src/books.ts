@@ -33,6 +33,7 @@ import { caches, state } from "./state.js";
 import { aiSuggestionFor } from "./ai.js";
 import { clearStore, emptyLedger, save, saveEvents, savePart, saveRules } from "./store.js";
 import { takeLockedMove } from "./locked-changes.js";
+import { currentSession } from "./cloud.js";
 import { accountingDocument, accountingLines, accountingSplitParts, exchangeAccounts, fxRates, paymentInDocumentCurrency } from "./fx-books.js";
 import { isForeign, realisedFxJournals, revaluationJournals, relabelOpeningBalances } from "@nzosa/core";
 import type { DocumentPayment } from "@nzosa/core";
@@ -670,7 +671,8 @@ export async function record(
   after: unknown,
   targetId?: string,
 ): Promise<void> {
-  const event = makeEvent(state.who, kind, summary, before, after, targetId);
+  const actor = state.who.trim() || currentSession()?.email || "";
+  const event = makeEvent(actor, kind, summary, before, after, targetId);
   state.events = appendEvent(state.events, event);
   if (!(await saveEvents(state.events))) state.persistent = false;
   // A change into a period that had been locked goes on the books' own record,
