@@ -126,6 +126,10 @@ async function commitPayroll(payroll: PayrollData, what = "Payroll changed"): Pr
       return;
     }
   }
+  // A new object each time. The page changes the payroll in place, and a save
+  // to the server skips a part that is the very object it last wrote, so a
+  // change made in place was noted in History but never saved.
+  payroll = { ...payroll };
   state.ledger = { ...state.ledger, payroll };
   partChanged("payroll");
   state.persistent = await savePart(state.ledger, "payroll");
