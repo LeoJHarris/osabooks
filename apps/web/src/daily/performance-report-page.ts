@@ -24,6 +24,7 @@ import {
   spreadsheetCell,
   accountEntityKey,
   localToday,
+  canonicalType,
 } from "@nzosa/core";
 import type { Cents, CashAccounts, Entity, PerformanceInputs, PreviousFigures, Tier4Line } from "@nzosa/core";
 import { taxYearEnd, taxYearEndSaid, taxYearOf, taxYearStart } from "../tax-year.js";
@@ -407,7 +408,7 @@ export function renderPerformancePage(): void {
   const mbody = document.createElement("tbody");
   const model = state.ledger.entities ?? emptyEntityModel();
   const accountsHere = state.chart.filter(
-    (a) => a.code.trim() !== "" && !/bank|^equity$/i.test(a.type) && (model.accounts[accountEntityKey(a)] === undefined || model.accounts[accountEntityKey(a)] === entity.id),
+    (a) => a.code.trim() !== "" && canonicalType(a.type) !== "bank" && canonicalType(a.type) !== "equity" && (model.accounts[accountEntityKey(a)] === undefined || model.accounts[accountEntityKey(a)] === entity.id),
   );
   for (const account of accountsHere) {
     const tr = document.createElement("tr");

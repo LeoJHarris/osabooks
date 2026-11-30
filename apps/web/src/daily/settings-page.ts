@@ -1,3 +1,4 @@
+import { isOperatingExpenseType } from "@nzosa/core";
 import { redraw, showPage } from "../app.js";
 import { record } from "../books.js";
 import { applyCountryRules, booksCountry, countryTimeZone, countryTimeZones } from "../country.js";
@@ -451,7 +452,7 @@ function hereControls(name: string): HTMLElement | null {
       ]),
     ].filter((t) => t !== "").sort((a, b) => a.localeCompare(b));
     const expenses = state.chart
-      .filter((a) => /expense|overhead|depreciation/i.test(a.type) && a.code.trim() !== "")
+      .filter((a) => isOperatingExpenseType(a.type) && a.code.trim() !== "")
       .sort((a, b) => Number(/depreciation/i.test(b.name)) - Number(/depreciation/i.test(a.name)) || a.code.localeCompare(b.code));
     if (types.length === 0) {
       box.append(note("No asset types yet: they come from the fixed asset accounts in the chart."));

@@ -5,6 +5,7 @@ import type { FinancialYearOptions, IsoDate } from "./dates.js";
 import type { Cents } from "./money.js";
 import type { PostedJournal } from "./posting.js";
 import type { Account } from "./chart.js";
+import { canonicalType } from "./account-types.js";
 import type { Transaction } from "./types.js";
 
 /**
@@ -128,8 +129,13 @@ export function financialYearBalances(
     // so it is added there: without it the balances do not add up to a
     // position, they add up to a position less this year's trading.
     if (sheet.profitForPeriod !== 0) {
+      // The chart's own retained earnings: by its type (Xero's 960 is typed
+      // Retained Earnings, not Equity), then an equity account named for it.
+      // 960 only for a chart with neither.
       const retained =
-        chart.find((a) => a.type === "Equity" && /retained/i.test(a.name))?.code ?? "960";
+        chart.find((a) => canonicalType(a.type) === "retained earnings")?.code.trim() ??
+        chart.find((a) => canonicalType(a.type) === "equity" && /retained/i.test(a.name))?.code.trim() ??
+        "960";
       accounts[retained] = (accounts[retained] ?? 0) - sheet.profitForPeriod;
     }
 

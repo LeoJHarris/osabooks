@@ -1,3 +1,4 @@
+import { isIncomeType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { record, saveManualJournals } from "../books.js";
 import { $, state } from "../state.js";
@@ -396,11 +397,11 @@ function card(position: GrantPosition, entities: Entity[]): HTMLElement {
 /** The chart's accounts for a grant's year-end entry, found by name, preferring the entity's own. */
 function accountsFor(entity: Entity | undefined): { income: string; inAdvance: string } | null {
   const owned = (state.ledger.entities ?? emptyEntityModel()).accounts;
-  const find = (name: RegExp, type?: RegExp): Account | undefined => {
-    const fits = state.chart.filter((a) => name.test(a.name) && (type === undefined || type.test(a.type)));
+  const find = (name: RegExp, type?: (type: string) => boolean): Account | undefined => {
+    const fits = state.chart.filter((a) => name.test(a.name) && (type === undefined || type(a.type)));
     return fits.find((a) => entity !== undefined && owned[accountEntityKey(a)] === entity.id) ?? fits[0];
   };
-  const income = find(/^grants$/i, /revenue|income/i);
+  const income = find(/^grants$/i, isIncomeType);
   const inAdvance = find(/grants received in advance|grants? in advance|income in advance/i);
   return income === undefined || inAdvance === undefined
     ? null

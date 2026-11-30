@@ -1,3 +1,6 @@
+import { canonicalType } from "@nzosa/core";
+import { chartWarnings } from "./account-type-notice.js";
+import { isIncomeType, isProfitAndLossType, placeOfType } from "@nzosa/core";
 import { moduleOn } from "../modules.js";
 import { bankWithId } from "./balance-sheet-label.js";
 import { openMoveLines } from "./move-lines-ui.js";
@@ -82,15 +85,18 @@ import { booksCountry, booksLocale, moneyPlaces, noSalesTax, gstPercent, invoice
  * answer for a bank account, a loan or drawings.
  */
 const ACCOUNT_TYPES: readonly (readonly [string, string])[] = [
-  ["", "— not on the P&L —"],
+  // No type: no report can place the account until one is chosen.
+  ["", "— choose a type —"],
   ["Revenue", "Revenue (income)"],
   ["Other Income", "Other Income"],
   ["Direct Costs", "Direct Costs (expense)"],
   ["Expense", "Expense"],
   ["Overhead", "Overhead (expense)"],
+  ["Depreciation", "Depreciation (expense)"],
   ["Bank", "Bank"],
   ["Current Asset", "Current Asset"],
   ["Fixed Asset", "Fixed Asset"],
+  ["Non-current Asset", "Non-current Asset"],
   ["Inventory", "Inventory"],
   ["Current Liability", "Current Liability"],
   ["Non-current Liability", "Non-current Liability"],
@@ -285,7 +291,7 @@ function bankTable(model: EntityModel): HTMLElement {
   const bankHead = document.createElement("thead");
   // The chart's bank rows, so each bank account says here which of them it is,
   // beside whose it is: one row per account rather than two tables to match up.
-  const chartBanks = state.chart.filter((a) => a.type.trim().toLowerCase() === "bank");
+  const chartBanks = state.chart.filter((a) => canonicalType(a.type) === "bank");
   bankHead.innerHTML =
     "<tr><th>Bank account</th><th>Belongs to</th>" +
     (chartBanks.length > 0 ? "<th>In the chart</th>" : "") +
@@ -394,7 +400,7 @@ function bankTable(model: EntityModel): HTMLElement {
 
 /** Whether any bank account in these books has no chart row saying it is that account. */
 function bankAccountsUnlinked(): boolean {
-  const rows = state.chart.filter((a) => a.type.trim().toLowerCase() === "bank");
+  const rows = state.chart.filter((a) => canonicalType(a.type) === "bank");
   const linked = new Set(rows.map((row) => ledgerAccountFor(row.name, row)).filter((id) => id !== null));
   return [...banks().accounts].some((id) => !linked.has(id));
 }
@@ -517,7 +523,7 @@ export function bankLinkSelect(account: Account): HTMLSelectElement {
 export async function autoLinkBankRows(): Promise<number> {
   const { accounts: held, labels } = banks();
   const rows = state.chart.filter(
-    (a) => a.type.trim().toLowerCase() === "bank" && (a.ledgerAccount ?? "") === "",
+    (a) => canonicalType(a.type) === "bank" && (a.ledgerAccount ?? "") === "",
   );
   const taken = new Set(state.chart.map((a) => (a.ledgerAccount ?? "").trim()).filter((id) => id !== ""));
   const words = (text: string): string =>
@@ -593,7 +599,7 @@ export async function loadXeroBankAccounts(file: File): Promise<string> {
  */
 export function bankLinkTable(): HTMLElement | null {
   const rows = accountsForEditing().filter(
-    ({ account }) => account.type.trim().toLowerCase() === "bank",
+    ({ account }) => canonicalType(account.type) === "bank",
   );
   if (rows.length === 0) return null;
 
@@ -1339,7 +1345,7 @@ export function renderEntities(): void {
   // rest of the setting up is.
   const unlinked = accountsForEditing().filter(
     ({ account }) =>
-      account.type.trim().toLowerCase() === "bank" &&
+      canonicalType(account.type) === "bank" &&
       account.ledgerAccount === undefined &&
       ledgerAccountFor(account.name, account) === null,
   );
@@ -1353,6 +1359,16 @@ export function renderEntities(): void {
       (model.entities.length > 0 && bankAccountsUnlinked()
         ? ". Choose each one under “In the chart” in the bank accounts above, or as “not in this ledger” below."
         : ". Link each one under “Entity, or which account” below, or choose “not in this ledger” if these books hold no money in it.");
+    body.append(say);
+  }
+
+  // Types no report knows and tax codes nothing reads, said up here as the
+  // unlinked banks are: the amber on each row is easy to miss in a chart of
+  // sixty accounts.
+  for (const warning of chartWarnings(state.chart.filter((a) => a.inactive !== true))) {
+    const say = document.createElement("p");
+    say.className = "needs-linking";
+    say.textContent = warning;
     body.append(say);
   }
 
@@ -1524,7 +1540,7 @@ export function renderEntities(): void {
     // income or expense code the other side of it was coded to. Asking for
     // one here put an amber "not set" against every bank account in the
     // chart, which was a job that could never be finished.
-    const isBankAccount = account.type.trim().toLowerCase() === "bank";
+    const isBankAccount = canonicalType(account.type) === "bank";
     const gstCell = document.createElement("td");
     if (isBankAccount) {
       const none = document.createElement("span");
@@ -1744,7 +1760,7 @@ function groupedAccounts<Row extends { account: Account }>(
   rows: readonly Row[],
 ): (Row | { heading: string; count: number })[] {
   if (model.entities.length === 0) return subAccountsUnder(rows);
-  const isBank = (row: Row): boolean => row.account.type.trim().toLowerCase() === "bank";
+  const isBank = (row: Row): boolean => canonicalType(row.account.type) === "bank";
   const known = new Set(model.entities.map((e) => e.id));
   const entityOf = (row: Row): string => {
     const id = model.accounts[accountEntityKey(row.account)] ?? "";
@@ -1810,7 +1826,11 @@ function balanceCell(
   const profitAndLoss = sectionForType(account.type) !== null;
   const raw = (profitAndLoss ? balances.yearToDate : balances.today).get(code) ?? 0;
   if (raw === 0) return cell;
-  const creditNormal = /revenue|income|sales|liabilit|equity|payable|retained|gst|historical|rounding|tracking|unpaid/.test(type);
+  const place = placeOfType(type);
+  const creditNormal =
+    place === null
+      ? /revenue|income|sales|liabilit|equity|payable|retained|gst|historical|rounding|tracking|unpaid/.test(type)
+      : isIncomeType(type) || place.place === "current-liability" || place.place === "non-current-liability" || place.place === "equity" || place.place === "gst";
   const shown = creditNormal ? -raw : raw;
   const text = (Math.abs(shown) / 100).toLocaleString(booksLocale(), {
     minimumFractionDigits: moneyPlaces(),
@@ -2579,7 +2599,7 @@ function openChartImport(fileName: string, text: string): void {
 
 /** Whether an account's type puts it in the profit and loss. */
 function inProfitAndLoss(account: Account): boolean {
-  return /revenue|income|sales|expense|overhead|direct|cost|depreciation/i.test(account.type);
+  return isProfitAndLossType(account.type);
 }
 
 /**
@@ -2828,7 +2848,7 @@ async function setAccountType(account: Account, label: string, type: string): Pr
   state.persistent = await savePart(state.ledger, "chart");
   await record(
     "chart",
-    `${account.code || account.name} type set to ${type === "" ? "not on the P&L" : type}`,
+    `${account.code || account.name} type set to ${type === "" ? "no type" : type}`,
     wasAccount,
     chart[index >= 0 ? index : chart.length - 1] ?? null,
     `${account.code}|${account.name}`,

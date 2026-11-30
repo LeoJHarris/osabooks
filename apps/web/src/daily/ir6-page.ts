@@ -28,6 +28,9 @@ import {
   trustStatements,
   trustWorksheet,
   localToday,
+  isBalanceSheetType,
+  placeOfType,
+  canonicalType,
 } from "@nzosa/core";
 import type { Account, BalancePlace, Cents, Entity, ExpensePlacement, SettlementKind, TrustIncomeClass, TrustInputs } from "@nzosa/core";
 import { taxYearEnd, taxYearEndSaid, taxYearStart } from "../tax-year.js";
@@ -595,7 +598,10 @@ export function renderIr6Page(): void {
     );
     body.append(rowsTable(trustStatementRows(statements), ["34H", "35D", "36A"]));
 
-    const place = state.chart.filter((a) => /asset|bank|liabilit|payable|receivable/i.test(a.type) && only(a) && !trust.beneficiaries.some((b) => b.accountCode === a.code));
+    // Every balance sheet account but equity, by the one list: inventory, prepayments and GST are the trust's too.
+    // Not the accounting system's own (Historical, Rounding, Tracking), which no trust holds.
+    const system = (type: string): boolean => ["historical", "rounding", "tracking"].includes(canonicalType(type));
+    const place = state.chart.filter((a) => isBalanceSheetType(a.type) && placeOfType(a.type)?.place !== "equity" && !system(a.type) && only(a) && !trust.beneficiaries.some((b) => b.accountCode === a.code));
     if (place.length > 0) {
       const det = document.createElement("details");
       const sum = document.createElement("summary");

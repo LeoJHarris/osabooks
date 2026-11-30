@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { accountsForEditing, addDisposalAccounts, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
 import { booksCountry, booksMoney, booksCurrency } from "../country.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
@@ -17,6 +17,7 @@ import {
   nextAssetNumber,
   parseAmount,
   localToday,
+  canonicalType,
 } from "@nzosa/core";
 import type { Cents, FixedAsset, IsoDate } from "@nzosa/core";
 import { loadAssets } from "../migrate/file-intake.js";
@@ -88,6 +89,29 @@ function renderDisposals(body: HTMLElement): void {
           "Enter what each sold for, excluding GST.",
       ),
     );
+  }
+
+  // A sale's outcome needs an account to go to. Where the chart has none, it
+  // is posted to a stand-in the balance sheet marks as not placed; said here,
+  // with the accounts to add.
+  const needed = disposalAccountsMissing();
+  if (needed.length > 0) {
+    const say = document.createElement("p");
+    say.className = "needs-linking";
+    say.textContent =
+      `The chart has no account for ${needed.map((n) => (n.role === "loss" ? "a loss on sale" : n.role === "gain" ? "a capital gain" : "depreciation recovered")).join(", ")}, ` +
+      `so the balance sheet shows ${needed.length === 1 ? "it" : "them"} as not placed. Add ${needed.map((n) => `${n.code} ${n.name} (${n.type})`).join("; ")}? `;
+    const add = document.createElement("button");
+    add.type = "button";
+    add.textContent = needed.length === 1 ? "Add it" : "Add them";
+    add.addEventListener("click", () => {
+      void addDisposalAccounts().then(() => {
+        reclassify();
+        redraw("assets");
+      });
+    });
+    say.append(add);
+    body.append(say);
   }
 
   const read = disposed.filter(
@@ -370,7 +394,7 @@ function assetTypes(): string[] {
   const fromRegister = (state.ledger.assets ?? []).map((a) => a.type).filter((t) => t.trim() !== "");
   const fromChart = accountsForEditing()
     .map((row) => row.account)
-    .filter((a) => a.type.trim().toLowerCase() === "fixed asset" && !/accumulated/i.test(a.name))
+    .filter((a) => canonicalType(a.type) === "fixed asset" && !/accumulated/i.test(a.name))
     .map((a) => a.name);
   return [...new Set([...fromRegister, ...fromChart])].sort((a, b) => a.localeCompare(b));
 }

@@ -1,3 +1,4 @@
+import { isCostType, canonicalType } from "@nzosa/core";
 import { changesByLine } from "../events.js";
 import { afterNextFrame } from "../busy.js";
 import { xeroSettles } from "../migrate/coding-reconciliation.js";
@@ -1777,7 +1778,7 @@ function invoiceLineFor(
   feeBox.className = "invoice-fee";
   const feeAccount = document.createElement("select");
   const feeChoices = state.chart
-    .filter((a) => a.code.trim() !== "" && a.inactive !== true && /expense|overhead|direct|cost/i.test(a.type))
+    .filter((a) => a.code.trim() !== "" && a.inactive !== true && isCostType(a.type))
     .sort((a, b) => {
       const feeish = (x: typeof a): number => (/fee|charge|merchant|stripe|paypal|commission|square/i.test(x.name) ? 0 : 1);
       return feeish(a) - feeish(b) || a.code.localeCompare(b.code);
@@ -2553,7 +2554,7 @@ export async function confirmLine(
   const account = accountsForEditing().find((row) => row.label === code)?.account;
   if (
     account !== undefined &&
-    account.type.trim().toLowerCase() === "fixed asset" &&
+    canonicalType(account.type) === "fixed asset" &&
     !/accumulated/i.test(account.name) &&
     one.transaction.amount < 0
   ) {

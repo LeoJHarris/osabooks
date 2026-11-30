@@ -7,6 +7,8 @@ import type { GstClassification } from "./gst.js";
 import type { Transaction } from "./types.js";
 import type { Journal, JournalLine } from "./journals.js";
 import { taxWithin } from "./sales-tax.js";
+import { isCostType, isIncomeType, placeOfType } from "./account-types.js";
+import type { ProfitAndLossPlace } from "./account-types.js";
 
 /**
  * Profit and loss from bank data.
@@ -103,21 +105,14 @@ export interface ProfitAndLossOptions {
   sectionOf?: (code: string) => ReportSection | null;
 }
 
-/** Account types a chart uses, mapped to where they belong on a P&L. */
-const SECTION_BY_TYPE: Record<string, ReportSection> = {
-  revenue: "income",
-  sales: "income",
-  "other income": "income",
-  "direct costs": "expenses",
-  expense: "expenses",
-  overhead: "expenses",
-  "depreciation": "expenses",
-};
-
-/** Where an account type belongs, or null when it is a balance-sheet account. */
+/**
+ * Where an account type belongs, or null when it is a balance-sheet account or
+ * a type nothing knows. From the one list in account-types.ts.
+ */
 export function sectionForType(type: string): ReportSection | null {
-  const key = type.trim().toLowerCase();
-  return SECTION_BY_TYPE[key] ?? null;
+  if (isIncomeType(type)) return "income";
+  if (isCostType(type)) return "expenses";
+  return null;
 }
 
 /**
@@ -133,21 +128,12 @@ export function sectionForType(type: string): ReportSection | null {
  * Decided by account type, the same field that already decides income from
  * expense, so the subheadings can never disagree with the totals.
  */
-export type PlClass = "trading" | "costOfSales" | "otherIncome" | "operatingExpenses";
-
-const CLASS_BY_TYPE: Record<string, PlClass> = {
-  revenue: "trading",
-  sales: "trading",
-  "direct costs": "costOfSales",
-  "other income": "otherIncome",
-  expense: "operatingExpenses",
-  overhead: "operatingExpenses",
-  depreciation: "operatingExpenses",
-};
+export type PlClass = ProfitAndLossPlace;
 
 /** Which subheading an account type sits under, or null off the profit and loss. */
 export function plClassForType(type: string): PlClass | null {
-  return CLASS_BY_TYPE[type.trim().toLowerCase()] ?? null;
+  const found = placeOfType(type);
+  return found?.statement === "profit-and-loss" ? found.place : null;
 }
 
 /**
@@ -282,57 +268,8 @@ export function groupProfitAndLoss(
   };
 }
 
-/**
- * Balance-sheet types, named so that "not on the profit and loss" can be
- * told apart from "nobody has said what this is".
- *
- * Both answer null to `sectionForType`, and the chart screen coloured them
- * the same amber, so Accounts Receivable, Prepayments and Inventory were
- * flagged as needing attention for the crime of being assets. They belong on
- * the balance sheet, which is a fact about them and not a job left undone.
- * What genuinely needs attention is an account whose type is blank or a word
- * nothing recognises, because no report can place it at all.
- */
-const BALANCE_SHEET_TYPES = new Set([
-  "bank",
-  "current asset",
-  "fixed asset",
-  "non-current asset",
-  "noncurrent asset",
-  "inventory",
-  "prepayment",
-  "accounts receivable",
-  "accounts payable",
-  "current liability",
-  "liability",
-  "non-current liability",
-  "noncurrent liability",
-  "term liability",
-  "equity",
-  "retained earnings",
-  /*
-   * The accounts an accounting system makes for itself.
-   *
-   * Every chart exported from one carries a handful: a GST control account, a
-   * place for unpaid expense claims, somewhere for historical adjustments and
-   * for rounding, a holding account for tracked transfers. Nobody creates
-   * them and nobody codes to them by choice, and they were all being flagged
-   * amber as types nothing could place -- five accounts in every chart,
-   * telling the same person the same non-news every time they opened the
-   * page. They belong on the balance sheet, which is where they are now.
-   */
-  "gst",
-  "unpaid expense claims",
-  "historical",
-  "rounding",
-  "tracking",
-]);
-
-/** Whether a type is one we can place -- on the P&L or on the balance sheet. */
-export function isKnownType(type: string): boolean {
-  const key = type.trim().toLowerCase();
-  return key in SECTION_BY_TYPE || BALANCE_SHEET_TYPES.has(key);
-}
+/** Whether any report can place a type: on the profit and loss or the balance sheet. */
+export { isKnownType } from "./account-types.js";
 
 /** Build a `sectionOf` from a chart, keyed by however the codes are labelled. */
 export function sectionsFromChart(

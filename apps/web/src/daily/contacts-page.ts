@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType, isOperatingExpenseType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { attachmentsControl } from "./attachments-ui.js";
 import { invoiceBalanceMap, record } from "../books.js";
@@ -364,7 +365,7 @@ async function draftLateFee(customer: string, pastDue: number): Promise<void> {
     return;
   }
   const amount = lateFee(pastDue, percent);
-  const income = state.chart.filter((a) => /revenue|income|sales/i.test(a.type));
+  const income = state.chart.filter((a) => isIncomeType(a.type));
   const account =
     income.find((a) => /late fee|finance charge|interest/i.test(a.name)) ??
     income.find((a) => /other income/i.test(a.type)) ??
@@ -419,7 +420,7 @@ async function writeOffSmall(): Promise<void> {
     await tellOnPage("An amount, such as 5.00.");
     return;
   }
-  const expense = state.chart.filter((a) => /expense|overhead/i.test(a.type));
+  const expense = state.chart.filter((a) => isOperatingExpenseType(a.type));
   const account = expense.find((a) => /bad debt|write.?off|uncollect/i.test(a.name));
   if (account === undefined) {
     await tellOnPage("Add an expense account for bad debts on Entities & accounts first, such as Bad debts.");
@@ -518,7 +519,7 @@ function form(existing: Contact | null): HTMLElement {
   noAccount.value = "";
   noAccount.textContent = "None";
   usual.append(noAccount);
-  for (const a of state.chart.filter((one) => /expense|overhead|direct|cost|asset/i.test(one.type))) {
+  for (const a of state.chart.filter((one) => isCostType(one.type) || /asset/i.test(one.type))) {
     const option = document.createElement("option");
     option.value = a.code.trim();
     option.textContent = `${a.code} ${a.name}`.trim();

@@ -1,3 +1,4 @@
+import { isProfitAndLossType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { postedJournals, record } from "../books.js";
 import { booksMoney } from "../country.js";
@@ -51,9 +52,10 @@ export interface Source {
 
 /** Everything in the year that posts to income or expense, one row a source. */
 export function sources(from: string, to: string): Source[] {
-  const incomeOrCost = /revenue|income|sales|expense|overhead|direct|cost/i;
+  // By the one list of types: guessed from words, Unpaid Expense Claims -- a
+  // liability -- was counted as an expense.
   const names = new Map(
-    state.chart.filter((a) => incomeOrCost.test(a.type)).map((a) => [a.code.trim(), `${a.code} ${a.name}`.trim()]),
+    state.chart.filter((a) => isProfitAndLossType(a.type)).map((a) => [a.code.trim(), `${a.code} ${a.name}`.trim()]),
   );
   const out = new Map<string, Source>();
   for (const journal of postedJournals()) {

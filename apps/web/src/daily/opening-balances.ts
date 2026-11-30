@@ -9,7 +9,7 @@ import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { chosenStartDate, sourceForTheseBooks, startOfFinancialYear } from "../migrate/onboarding-state.js";
 import { amountCell, nameCell, note } from "../ui.js";
-import { accountEntityKey, emptyEntityModel, financialYearBalances, historicalAccountIn, localToday, parseAmount } from "@nzosa/core";
+import { accountEntityKey, emptyEntityModel, financialYearBalances, historicalAccountIn, localToday, parseAmount, canonicalType } from "@nzosa/core";
 import type { Account, Cents, FinancialYearBalances, IsoDate, OpeningBalances } from "@nzosa/core";
 import { asCsvText } from "../books.js";
 import { checkDailyBalances, dayAfter, daysBetween, formatAmount, openingBalancesFrom, parseTrialBalance, isQuickBooksTrialBalance, parseQuickBooksTrialBalance } from "@nzosa/core";
@@ -431,7 +431,7 @@ function todayInNz(): string {
 function equityChoices(): { code: string; label: string; entityId: string | undefined; name: string }[] {
   const model = state.ledger.entities ?? emptyEntityModel();
   return state.chart
-    .filter((a) => a.type.trim().toLowerCase() === "equity" && a.code.trim() !== "")
+    .filter((a) => canonicalType(a.type) === "equity" && a.code.trim() !== "")
     .map((a) => {
       const entityId = model.accounts[accountEntityKey(a)];
       const entity = model.entities.find((e) => e.id === entityId);

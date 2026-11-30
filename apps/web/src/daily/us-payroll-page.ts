@@ -1,3 +1,4 @@
+import { isCostType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { asCsvText, saveManualJournals, usPayRunJournals } from "../books.js";
 import { booksMoney } from "../country.js";
@@ -184,7 +185,7 @@ function accountsSection(body: HTMLElement, used: readonly PayAccount[]): void {
     add.textContent = `Add "${spec.name}"`;
     choose.append(add);
     for (const account of state.chart) {
-      const fits = expense ? /expense|overhead|direct/i.test(account.type) : /liab/i.test(account.type);
+      const fits = expense ? isCostType(account.type) : /liab/i.test(account.type);
       if (!fits || account.code.trim() === "") continue;
       const option = document.createElement("option");
       option.value = account.code.trim();

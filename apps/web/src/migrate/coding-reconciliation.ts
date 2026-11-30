@@ -1,3 +1,4 @@
+import { chartWarnings } from "../daily/account-type-notice.js";
 import { moduleOn } from "../modules.js";
 import { matchSuggestions, wireSheetAi } from "./sheet-ai.js";
 import { redraw, showPage } from "../app.js";
@@ -572,6 +573,12 @@ export async function loadCheckFiles(files: File[]): Promise<void> {
   }
 
   state.checkProblems = loaded.problems;
+  // Types in the chart no report knows, and tax codes nothing reads: said
+  // now, before any report is read with those accounts left out or guessed at.
+  const warnings = loaded.chart.length > 0 ? chartWarnings(loaded.chart) : [];
+  if (warnings.length > 0) {
+    state.checkProblems = [...state.checkProblems, ...warnings];
+  }
   // Said rather than done quietly: somebody who loads the same export twice
   // should be told the second one added nothing, not left wondering why the
   // count did not move.

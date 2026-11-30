@@ -1,3 +1,4 @@
+import { isCostOfSalesType, canonicalType } from "@nzosa/core";
 import { redraw, showPage } from "./app.js";
 import { filedByPeriod, filedKey, sameRegistration,
   betweenEntityJournals,
@@ -50,6 +51,8 @@ import {
   codingEngine,
   depreciationJournals as coreDepreciationJournals,
   disposalJournals as coreDisposalJournals,
+  disposalAccountsNeeded as coreDisposalAccountsNeeded,
+  codeEnding,
   proceedsFromDisposalJournals,
   decodeText,
   invoiceBalancesFor,
@@ -199,7 +202,7 @@ export function banks(): { accounts: Set<string>; labels: Map<string, string> } 
  */
 export function withoutBankMapping(chart: readonly Account[]): Account[] {
   const held = banks().accounts;
-  return chart.filter((a) => !(a.type === "Bank" && held.has(a.name.trim())));
+  return chart.filter((a) => !(canonicalType(a.type) === "bank" && held.has(a.name.trim())));
 }
 
 /**
@@ -1407,10 +1410,13 @@ export function documentControl(invoice: Invoice): { code: string; name: string 
     }
     // Books kept elsewhere than New Zealand bring their own chart, whose
     // receivables and payables are not numbered 610 and 800: the one account of
-    // that type is the control. New Zealand's keep 610 and 800 as they were.
-    if (booksCountry().id === "nz") return undefined;
+    // that type is the control. New Zealand's keep 610 and 800 where the chart
+    // has them; a New Zealand chart brought from MYOB or QuickBooks numbers
+    // them otherwise, and the invoice went to a 610 the chart did not hold.
+    const standard = invoice.kind === "sales" ? "610" : "800";
+    if (booksCountry().id === "nz" && (state.chart.length === 0 || state.chart.some((a) => a.code.trim() === standard))) return undefined;
     const type = invoice.kind === "sales" ? "accounts receivable" : "accounts payable";
-    const own = state.chart.filter((a) => a.type.trim().toLowerCase() === type);
+    const own = state.chart.filter((a) => canonicalType(a.type) === type);
     if (own.length === 1 && own[0] !== undefined) return { code: own[0].code, name: own[0].name };
     // The US and Korean starter charts type it a current asset or liability;
     // its name says what it is ("1200 Accounts receivable", "108 외상매출금
@@ -2456,6 +2462,59 @@ function disposalJournals(options: {
   });
 }
 
+/**
+ * Accounts the disposals post to that the chart does not hold: a loss on sale,
+ * a capital gain or depreciation recovered, for a chart that has none. Until
+ * they are added the balance sheet sets them out as not placed.
+ */
+export function disposalAccountsMissing(): { role: string; code: string; name: string; type: string }[] {
+  return coreDisposalAccountsNeeded({
+    assets: state.ledger.assets ?? [],
+    proceeds: assetProceedsInUse(),
+    transactions: accountingLines(),
+    chart: state.chart,
+    ...depreciationRules(),
+  });
+}
+
+/**
+ * Add them, each to the entity its code's ending belongs to (470KC beside
+ * 710KC), as the asset it was sold from is. The count added.
+ */
+export async function addDisposalAccounts(): Promise<number> {
+  const missing = disposalAccountsMissing();
+  if (missing.length === 0) return 0;
+  const ending = codeEnding;
+  const model = state.ledger.entities;
+  const added: Account[] = missing.map((m) => ({
+    code: m.code,
+    name: m.name,
+    type: m.type,
+    taxCode: "No GST",
+    description: m.role === "loss" ? "What an asset sold for below its book value." : m.role === "gain" ? "What an asset sold for above its cost." : "Depreciation claimed and recovered when an asset sold above its book value.",
+  }));
+  const before = state.chart;
+  const chart = [...state.chart, ...added];
+  state.chart = chart;
+  if (model !== undefined && model.entities.length > 0) {
+    const accounts = { ...model.accounts };
+    for (const account of added) {
+      const sibling = before.find(
+        (a) => /fixed asset/i.test(a.type) && ending(a.code) === ending(account.code) && model.accounts[accountEntityKey(a)] !== undefined,
+      );
+      const entity = sibling !== undefined ? model.accounts[accountEntityKey(sibling)] : model.entities.length === 1 ? model.entities[0]!.id : undefined;
+      if (entity !== undefined) accounts[accountEntityKey(account)] = entity;
+    }
+    state.ledger = { ...state.ledger, chart, entities: { ...model, accounts } };
+    state.persistent = await savePart(state.ledger, "chart", "entities");
+  } else {
+    state.ledger = { ...state.ledger, chart };
+    state.persistent = await savePart(state.ledger, "chart");
+  }
+  await record("chartImport", `Added for disposals: ${added.map((a) => `${a.code} ${a.name}`).join("; ")}`, before, chart);
+  return added.length;
+}
+
 function depreciationJournals(): PostedJournal[] {
   // The matching and the arithmetic are in core, where they are tested. The
   // `resolveAccount` this used to take was never read.
@@ -2497,15 +2556,38 @@ export function agentStatementJournals(): ManualJournal[] {
 /** The inventory and cost of sales accounts stock is posted between, where the chart has them. */
 export function stockAccounts(): { inventory?: { code: string; name: string }; cost?: { code: string; name: string } } {
   const inventory = state.chart.find(
-    (a) => /inventory|stock on hand/i.test(a.name) && !/expense|adjust/i.test(a.name) && /asset|inventory/i.test(a.type),
+    (a) => /inventory|stock on hand/i.test(a.name) && !/expense|adjust/i.test(a.name) && /asset|inventory/i.test(canonicalType(a.type)),
   );
+  // Cost of goods sold before Purchases: stock sold is a cost of goods sold,
+  // and Xero's chart lists 300 Purchases first.
+  const costOfSales = state.chart.filter((a) => isCostOfSalesType(a.type));
   const cost =
-    state.chart.find((a) => /direct cost|cost of (goods|sales)/i.test(a.type) && /cost of (goods|sales)|purchases/i.test(a.name)) ??
-    state.chart.find((a) => /direct cost|cost of (goods|sales)/i.test(a.type));
+    costOfSales.find((a) => /cost of (goods|sales)/i.test(a.name)) ??
+    costOfSales.find((a) => /purchases/i.test(a.name)) ??
+    costOfSales[0];
   return {
     ...(inventory !== undefined ? { inventory: { code: inventory.code.trim(), name: inventory.name } } : {}),
     ...(cost !== undefined ? { cost: { code: cost.code.trim(), name: cost.name } } : {}),
   };
+}
+
+/**
+ * Where opening stock's other side goes: the opening equity. The chart's
+ * Historical adjustment account, as Xero sets opening balances against, or its
+ * retained earnings; failing both, an equity account by name.
+ */
+export function openingStockAccount(): { code: string; name: string } | undefined {
+  // By the list's own names, so "Owner's Equity" is equity. Failing those by
+  // name, the chart's only equity account: with none found, opening stock was
+  // not posted at all, and nothing said so.
+  const type = (a: Account): string => canonicalType(a.type);
+  const equity = state.chart.filter((a) => a.code.trim() !== "" && type(a) === "equity");
+  const found =
+    state.chart.find((a) => type(a) === "historical") ??
+    state.chart.find((a) => type(a) === "retained earnings") ??
+    equity.find((a) => /opening|retained/i.test(a.name)) ??
+    (equity.length === 1 ? equity[0] : undefined);
+  return found === undefined ? undefined : { code: found.code.trim(), name: found.name };
 }
 
 /** Each stocked product's invoices and bills, as the stock tracking reads them. */
@@ -2537,16 +2619,17 @@ export function stockTracked(): ReturnType<typeof trackStock> | null {
 function stockCostJournals(): PostedJournal[] {
   const tracked = stockTracked();
   const { inventory, cost } = stockAccounts();
+  const openingOffset = openingStockAccount();
   if (tracked === null) return [];
   const nameOf = (code: string, fallback: string): string =>
     state.chart.find((a) => a.code.trim() === code)?.name ?? fallback;
   const out: PostedJournal[] = [];
   for (const c of tracked.costs) {
     const invCode = c.inventoryAccountCode ?? inventory?.code;
-    const cogsCode = c.cogsAccountCode ?? cost?.code;
+    const cogsCode = c.cogsAccountCode ?? (c.opening === true ? openingOffset?.code : cost?.code);
     if (!invCode || !cogsCode) continue;
     const invName = nameOf(invCode, inventory?.name ?? "Inventory");
-    const cogsName = nameOf(cogsCode, cost?.name ?? "Cost of Goods Sold");
+    const cogsName = nameOf(cogsCode, (c.opening === true ? openingOffset?.name : cost?.name) ?? "Cost of Goods Sold");
     const desc = c.narration ?? `Stock sold, ${c.number}`;
     out.push({
       transactionId: c.transactionId,

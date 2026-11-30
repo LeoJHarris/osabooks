@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType } from "@nzosa/core";
 import { ASKED, MODULES, moduleOn, modulesPanel, previousSystem } from "../modules.js";
 import { showPage } from "../app.js";
 import { openReport } from "../menu.js";
@@ -2062,8 +2063,8 @@ function guidance(what: string, held: Onboarding): HTMLElement | null {
   examples.className = "migration-list";
   // A few of the chart's own: an income account, then expenses.
   const shown = [
-    ...state.chart.filter((a) => /revenue|income|sales/i.test(a.type)).slice(0, 1),
-    ...state.chart.filter((a) => /expense|overhead|direct/i.test(a.type)).slice(0, 3),
+    ...state.chart.filter((a) => isIncomeType(a.type)).slice(0, 1),
+    ...state.chart.filter((a) => isCostType(a.type)).slice(0, 3),
   ].map((a) => `${a.code} ${a.name}`.trim());
   for (const line of shown.length > 0 ? shown : ["200 Sales", "433 Insurance", "408 Cleaning", "720 Computer Equipment"]) {
     const item = document.createElement("li");

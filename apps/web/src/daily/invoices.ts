@@ -77,6 +77,7 @@ import {
   assignedFor,
   documentSource,
   historicalAccountIn,
+  isLiabilityType,
 } from "@nzosa/core";
 import type {
   DocumentKey,
@@ -716,7 +717,7 @@ export function renderInvoiceEditor(): void {
   rateField.append(exemptNote);
 
   // A rate added from here: its name, its percentage, and the account it is owed in.
-  const owedIn = state.chart.filter((a) => /liab/i.test(a.type));
+  const owedIn = state.chart.filter((a) => isLiabilityType(a.type));
   const newRate = document.createElement("div");
   newRate.className = "invoice-new-rate";
   const rateName = text("", "e.g. Seattle, WA");

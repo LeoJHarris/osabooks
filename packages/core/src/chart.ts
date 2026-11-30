@@ -201,6 +201,20 @@ export function accountTreatment(
 
   if (code.includes("exempt")) return { treatment: "exempt", side: "none" };
   if (code.includes("no gst")) return { treatment: "out-of-scope", side: "none" };
+  // The same said in other words, as a chart typed in or brought from another
+  // program says it. Unread, each was taken as standard-rated and claimed GST.
+  if (/out of scope|outside (the )?scope|not reportable|non-?reportable|non-?taxable|not taxable|\bno tax\b/.test(code)) {
+    return { treatment: "out-of-scope", side: "none" };
+  }
+  // MYOB's tax codes, for a chart that carries them as they are. Not "E" or
+  // "EXP": somebody's own code for expenses reads the same, and taken as
+  // exempt or an export it would claim no GST. Those are named instead, as
+  // codes nothing reads (`unreadTaxCodesIn`).
+  const bare = code.trim();
+  if (bare === "n-t" || bare === "nt") return { treatment: "out-of-scope", side: "none" };
+  if (bare === "exe" || bare === "its" || bare === "inp") return { treatment: "exempt", side: "none" };
+  if (bare === "z" || bare === "fre") return { treatment: "zero-rated" };
+  if (bare === "cap") return { treatment: "standard", side: "purchases" };
   // Other countries' words for the same things. Australia (Xero's codes):
   // input taxed is exempt, GST free is zero-rated, BAS excluded is outside the
   // return. South Korea: no VAT is outside it. None of these words is in a New
@@ -221,6 +235,23 @@ export function accountTreatment(
   if (code.includes("income")) return { treatment: "standard", side: "sales" };
   if (code.includes("expense")) return { treatment: "standard", side: "purchases" };
   return null;
+}
+
+/**
+ * Tax codes in a chart that say nothing `accountTreatment` can read and do not
+ * look like a standard rate either ("GST", "15%", "Standard"), each once, as
+ * the chart writes them. An account with one is taken as standard-rated, so
+ * they are named when the chart comes in rather than assumed in silence.
+ */
+export function unreadTaxCodesIn(chart: readonly Account[]): string[] {
+  const out = new Map<string, string>();
+  for (const account of chart) {
+    const code = account.taxCode.trim();
+    if (code === "" || accountTreatment(account) !== null) continue;
+    if (/\b(gst|vat|tax|standard|taxable)\b|\d+(\.\d+)?\s*%|^s$/i.test(code)) continue;
+    if (!out.has(code.toLowerCase())) out.set(code.toLowerCase(), code);
+  }
+  return [...out.values()];
 }
 
 /** Columns a Xero import expects, in the order it expects them. */

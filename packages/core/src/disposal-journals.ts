@@ -63,24 +63,10 @@ export function disposalJournals(options: DisposalJournalsOptions): PostedJourna
 
       const assetAccount = bestAccountMatch(fixed, row.asset.type);
       const contra = bestAccountMatch(accumulated, row.asset.type);
-      // What the sale made or lost goes to the asset's own entity's accounts:
-      // in books with several, its codes carry the entity's ending (710KC,
-      // 300KC). A plain 300 or 470 there is an account of no type, which put a
-      // loss among the current assets and left it out of the IR10.
-      const own = (pattern: RegExp, not?: RegExp): Account | undefined =>
-        accountLike(chart, pattern, not, assetAccount?.code);
-      // New Zealand's chart names three accounts; another country's names a
-      // gain and a loss on sale. Where the chart names none of them and has no
-      // account at New Zealand's code either, the outcome goes to its one
-      // Other Income account: an account the chart does not hold has no type,
-      // and its figure was left off the profit and loss.
-      const holds = (code: string): boolean => chart.some((a) => a.code.trim() === code);
-      const otherIncome = chart.filter((a) => /other income/i.test(a.type));
-      const spare = otherIncome.length === 1 ? otherIncome[0] : undefined;
-      const gainOnSale = own(/capital gain|gain on (the )?(sale|disposal)/i);
-      const recovered = own(/depreciation recovered/i) ?? (holds("300") ? undefined : gainOnSale ?? spare);
-      const gain = gainOnSale ?? (holds("301") ? undefined : spare);
-      const loss = own(/loss on (the )?(sale|disposal)/i, /capital gain/i) ?? (holds("470") ? undefined : gainOnSale ?? spare);
+      const outcome = disposalOutcomeAccounts(chart, assetAccount?.code);
+      const recovered = outcome.recovered;
+      const gain = outcome.gain;
+      const loss = outcome.loss;
 
       const disposal = disposalOf({
         cost: row.asset.cost,
@@ -101,9 +87,12 @@ export function disposalJournals(options: DisposalJournalsOptions): PostedJourna
             ...(assetAccount?.name ? { assetName: assetAccount.name } : {}),
             accumulatedCode: contra?.code ?? options.fallbackAccumulatedCode ?? "731",
             ...(contra?.name ? { accumulatedName: contra.name } : {}),
-            ...(recovered !== undefined ? { recoveredCode: recovered.code, recoveredName: recovered.name } : {}),
-            ...(gain !== undefined ? { capitalGainCode: gain.code, capitalGainName: gain.name } : {}),
-            ...(loss !== undefined ? { lossCode: loss.code, lossName: loss.name } : {}),
+            recoveredCode: recovered.code,
+            recoveredName: recovered.name,
+            capitalGainCode: gain.code,
+            capitalGainName: gain.name,
+            lossCode: loss.code,
+            lossName: loss.name,
           },
           options.posting ?? {},
         ),
@@ -113,9 +102,112 @@ export function disposalJournals(options: DisposalJournalsOptions): PostedJourna
   return out;
 }
 
-/** The letters after a code's number: "KC" in 710KC, "" in 710. */
-function codeEnding(code: string): string {
-  return code.trim().replace(/^[0-9]+/, "");
+/** One of the three accounts a sale's outcome goes to. */
+export type DisposalOutcome = "recovered" | "gain" | "loss";
+
+/** New Zealand's codes and names for them, as Xero's chart sets them out. */
+const OUTCOME_STANDARD: Record<DisposalOutcome, { code: string; name: string; type: string; pattern: RegExp; not?: RegExp }> = {
+  recovered: { code: "300", name: "Depreciation Recovered", type: "Other Income", pattern: /depreciation recovered/i },
+  gain: { code: "301", name: "Capital Gain (Loss) on Disposal of Assets", type: "Other Income", pattern: /capital gain|gain on (the )?(sale|disposal)/i },
+  loss: { code: "470", name: "Loss on Sale of Fixed Assets", type: "Expense", pattern: /loss on (the )?(sale|disposal)/i, not: /capital gain/i },
+};
+
+/**
+ * Where each part of a sale's outcome goes, for an asset carried in
+ * `assetCode`: the chart's own account, or a stand-in where it has none.
+ *
+ * Only an account that is what it is named for, and that belongs to the
+ * asset's own entity (its code's ending, 470KC beside 710KC). A chart without
+ * one used to be given the standard code regardless -- on Xero's demo chart
+ * 300 is Purchases, so depreciation recovered would have been a purchase, and
+ * 470 is not there at all, so a loss had no type and sat among the current
+ * assets. Or it went to the chart's one Other Income account, which in books
+ * with two entities was the other entity's: the loss moved company, and a loan
+ * between the two appeared to balance it.
+ *
+ * Where there is no such account, an Other Income account of the same entity
+ * takes it when there is exactly one; failing that, a stand-in at the standard
+ * code with the entity's ending, or the next free code after it where that is
+ * taken by something else. A stand-in is not in the chart, so the balance
+ * sheet sets it out as not placed, and `disposalAccountsNeeded` names it to
+ * be added -- at the same code, so adding it places what is already posted.
+ */
+export function disposalOutcomeAccounts(
+  chart: readonly Account[],
+  assetCode: string | undefined,
+): Record<DisposalOutcome, { code: string; name: string }> & { standIns: DisposalOutcome[] } {
+  const ending = assetCode === undefined ? "" : codeEnding(assetCode);
+  const own = (role: DisposalOutcome): Account | undefined => {
+    const { pattern, not } = OUTCOME_STANDARD[role];
+    return accountLike(chart, pattern, not, assetCode, true);
+  };
+  const otherIncome = chart.filter((a) => /other income/i.test(a.type) && codeEnding(a.code) === ending);
+  const spare = otherIncome.length === 1 ? otherIncome[0] : undefined;
+  const gainOnSale = own("gain");
+  const found: Record<DisposalOutcome, Account | undefined> = {
+    recovered: own("recovered") ?? gainOnSale ?? spare,
+    gain: gainOnSale ?? spare,
+    loss: own("loss") ?? gainOnSale ?? spare,
+  };
+  const taken = new Set(chart.map((a) => a.code.trim()));
+  const standIns: DisposalOutcome[] = [];
+  const out = {} as Record<DisposalOutcome, { code: string; name: string }>;
+  // Those with their own standard code free first, so a stand-in pushed along
+  // by a taken code does not take another's.
+  for (const role of ["gain", "loss", "recovered"] as const) {
+    const account = found[role];
+    if (account !== undefined) {
+      out[role] = { code: account.code.trim(), name: account.name };
+      continue;
+    }
+    standIns.push(role);
+    const code = freeCode(OUTCOME_STANDARD[role].code, ending, taken);
+    taken.add(code);
+    out[role] = { code, name: OUTCOME_STANDARD[role].name };
+  }
+  return { ...out, standIns };
+}
+
+/** The standard code with the entity's ending, or the next number up that the chart does not use. */
+function freeCode(standard: string, ending: string, taken: ReadonlySet<string>): string {
+  let number = Number(standard);
+  for (let tries = 0; tries < 100; tries += 1, number += 1) {
+    const code = `${number}${ending}`;
+    if (!taken.has(code)) return code;
+  }
+  return `${standard}${ending}`;
+}
+
+/**
+ * The accounts the chart should have for the disposals the books post, and
+ * does not: each with the code and type to add it under. Empty when every
+ * disposal's outcome goes to an account the chart holds.
+ */
+export function disposalAccountsNeeded(
+  options: DisposalJournalsOptions,
+): { role: DisposalOutcome; code: string; name: string; type: string }[] {
+  const held = new Set(options.chart.map((a) => a.code.trim()));
+  const out = new Map<string, { role: DisposalOutcome; code: string; name: string; type: string }>();
+  for (const journal of disposalJournals(options)) {
+    for (const line of journal.lines) {
+      const code = line.accountCode.trim();
+      if (line.amount === 0 || held.has(code) || out.has(code)) continue;
+      const role = (["recovered", "gain", "loss"] as const).find((r) => OUTCOME_STANDARD[r].name === line.accountName);
+      if (role === undefined) continue;
+      out.set(code, { role, code, name: OUTCOME_STANDARD[role].name, type: OUTCOME_STANDARD[role].type });
+    }
+  }
+  return [...out.values()];
+}
+
+/**
+ * The letters a code ends in, which name its entity: "KC" in 710KC, "" in 710
+ * -- and "" in 1-2000. Everything after the leading digits was taken, which
+ * made MYOB's 1-2000 end in "-2000": no other account ever shared it, so a
+ * sale's outcome never found the chart's own loss account.
+ */
+export function codeEnding(code: string): string {
+  return /[A-Za-z]+$/.exec(code.trim())?.[0] ?? "";
 }
 
 /**
@@ -124,11 +216,19 @@ function codeEnding(code: string): string {
  * account, the only one there is; with several and none of them its own,
  * nothing, and the usual code is used.
  */
-function accountLike(chart: readonly Account[], pattern: RegExp, not: RegExp | undefined, assetCode: string | undefined): Account | undefined {
+function accountLike(
+  chart: readonly Account[],
+  pattern: RegExp,
+  not: RegExp | undefined,
+  assetCode: string | undefined,
+  ownEntityOnly = false,
+): Account | undefined {
   const found = chart.filter((a) => pattern.test(a.name) && (not === undefined || !not.test(a.name)));
   if (assetCode !== undefined) {
     const same = found.find((a) => codeEnding(a.code) === codeEnding(assetCode));
     if (same !== undefined) return same;
+    // Another entity's account is never this asset's: its sale would move company.
+    if (ownEntityOnly) return undefined;
   }
   return found.length === 1 ? found[0] : undefined;
 }

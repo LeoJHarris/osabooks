@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { depreciationSchedule, disposalJournals, proceedsFromDisposalJournals } from "../dist/index.js";
+import { computeBalanceSheet, depreciationSchedule, disposalAccountsNeeded, disposalJournals, proceedsFromDisposalJournals } from "../dist/index.js";
 
 const account = (code, name, type) => ({ code, name, type, taxCode: "No GST", description: "" });
 
@@ -168,4 +168,61 @@ test("no disposal journal, no proceeds: nothing is guessed", () => {
     worked([disposalJournal("5", "Depreciation of FA-0036 on 31 Aug 2025.", [["416", "Depreciation", 100]])]),
     undefined,
   );
+});
+
+// Xero's demo chart: 300 is Purchases, and there is no 301 or 470.
+const DEMO = [
+  ...CHART,
+  account("200", "Sales", "Revenue"),
+  account("260", "Other Revenue", "Revenue"),
+  account("300", "Purchases", "Direct Costs"),
+];
+
+test("a loss on a chart with no account for it goes to a stand-in that is named to be added, never into current assets unseen", () => {
+  const options = { assets: [asset()], proceeds: { "FA-0036": 100000 }, transactions: [txn("2025-06-01")], chart: DEMO };
+  const [journal] = disposalJournals(options);
+  const lost = journal.lines.find((l) => /loss on sale/i.test(l.accountName));
+  assert.equal(lost.accountCode, "470");
+  assert.deepEqual(disposalAccountsNeeded(options), [{ role: "loss", code: "470", name: "Loss on Sale of Fixed Assets", type: "Expense" }]);
+  // Until it is added, the balance sheet names it rather than calling it an asset.
+  const sheet = computeBalanceSheet({ asAt: "2026-03-31", chart: DEMO, journals: [journal], bankAccounts: [] });
+  assert.deepEqual(sheet.notPlaced.map((l) => l.code), ["470"]);
+  // Added at that code, it is an expense, and nothing more is needed.
+  const added = [...DEMO, account("470", "Loss on Sale of Fixed Assets", "Expense")];
+  assert.deepEqual(disposalAccountsNeeded({ ...options, chart: added }), []);
+  const after = computeBalanceSheet({ asAt: "2026-03-31", chart: added, journals: disposalJournals({ ...options, chart: added }), bankAccounts: [] });
+  assert.deepEqual(after.notPlaced, []);
+  assert.equal(after.imbalance, 0);
+});
+
+test("depreciation recovered never goes to a 300 that is Purchases", () => {
+  const [journal] = disposalJournals({ assets: [asset()], proceeds: { "FA-0036": 900000 }, transactions: [txn("2025-06-01")], chart: DEMO });
+  const codes = journal.lines.map((l) => l.accountCode);
+  assert.ok(!codes.includes("300"), codes.join(" "));
+  assert.ok(codes.includes("302"), `the stand-in for depreciation recovered takes the next code free of 300 Purchases and the gain's 301: ${codes.join(" ")}`);
+});
+
+test("a second entity's Other Income account never takes this entity's loss", () => {
+  // The demo with a second entity added: its one Other Income account is its own.
+  const chart = [...DEMO, account("260DPH", "Other rental income", "Other Income")];
+  const [journal] = disposalJournals({ assets: [asset()], proceeds: { "FA-0036": 100000 }, transactions: [txn("2025-06-01")], chart });
+  const codes = journal.lines.map((l) => l.accountCode);
+  assert.ok(!codes.includes("260DPH"), codes.join(" "));
+  assert.ok(codes.includes("470"));
+});
+
+test("on a MYOB-numbered chart, the chart's own loss account takes the loss", () => {
+  // 1-2730 and 6-1500 share no letters at the end: one entity. Read as ending
+  // in "-2730" and "-1500", no account was ever the asset's own, and the loss
+  // went to a stand-in coded 470-2730.
+  const chart = [
+    account("1-2730", "Roasting Equipment", "Fixed Asset"),
+    account("1-2731", "Less Accumulated Depreciation on Roasting Equipment", "Fixed Asset"),
+    account("6-1500", "Loss on Sale of Fixed Assets", "Expense"),
+  ];
+  const options = { assets: [asset()], proceeds: { "FA-0036": 100000 }, transactions: [txn("2025-06-01")], chart };
+  const [journal] = disposalJournals(options);
+  const lost = journal.lines.find((l) => /loss on sale/i.test(l.accountName));
+  assert.equal(lost.accountCode, "6-1500");
+  assert.deepEqual(disposalAccountsNeeded(options), []);
 });

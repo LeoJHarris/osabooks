@@ -1,5 +1,6 @@
+import { isCostType, isIncomeType, canonicalType } from "@nzosa/core";
 import { redraw } from "../app.js";
-import { postedJournals, reclassify, record, saveManualJournals, stockAccounts, stockTracked } from "../books.js";
+import { openingStockAccount, postedJournals, reclassify, record, saveManualJournals, stockAccounts, stockTracked } from "../books.js";
 import { booksCountry, booksCurrency, booksMoney, noSalesTax } from "../country.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
@@ -235,6 +236,39 @@ function openAdjustModal(stocked: readonly Item[], tracked: ReturnType<typeof st
   noteIn.type = "text";
   noteIn.placeholder = "Optional note";
 
+  // Opening stock is what was on hand when the books began: it is posted
+  // against the opening equity, not the cost of sales. Where the stock account
+  // already has an opening balance -- a trial balance brought in -- the same
+  // stock would be counted twice, so that is said before it is saved.
+  const openingHint = document.createElement("p");
+  openingHint.className = "small";
+  const syncOpeningHint = (): void => {
+    if (reasonSel.value !== "opening") {
+      openingHint.textContent = "";
+      return;
+    }
+    const inventory = stockAccounts().inventory;
+    const opening = state.ledger.openingBalances?.accounts ?? {};
+    const already = inventory !== undefined ? (opening[inventory.code] ?? 0) : 0;
+    const against = openingStockAccount();
+    if (against === undefined) {
+      // Nowhere to post it: said before it is saved, not found missing later.
+      openingHint.textContent =
+        "Opening stock is posted against the opening equity, and the chart has no account to take it: " +
+        "no Historical Adjustment or Retained Earnings account, and not one Equity account to use. " +
+        "Add one on Entities & accounts first, or it will not reach the books.";
+      return;
+    }
+    openingHint.textContent =
+      `Opening stock is posted against ${against.code} ${against.name}, not the cost of sales.` +
+      (already !== 0
+        ? ` ${inventory?.code} ${inventory?.name} already has an opening balance of ${(already / 100).toFixed(2)}: ` +
+          "if that already includes this stock, saving it here would count it twice."
+        : "");
+  };
+  reasonSel.addEventListener("change", syncOpeningHint);
+  syncOpeningHint();
+
   const err = document.createElement("p");
   err.className = "cloud-said bad";
 
@@ -305,6 +339,7 @@ function openAdjustModal(stocked: readonly Item[], tracked: ReturnType<typeof st
     field("Quantity", qtyIn),
     field("Unit cost (before GST)", costIn),
     field("Note", noteIn),
+    openingHint,
     err,
   );
   box.append(h, formWrap, actions);
@@ -326,19 +361,19 @@ async function keep(next: Item[], what: string): Promise<void> {
 
 function incomeAccounts(): { code: string; name: string }[] {
   return state.chart
-    .filter((a) => /revenue|income|sales/i.test(a.type))
+    .filter((a) => isIncomeType(a.type))
     .map((a) => ({ code: a.code.trim(), name: a.name }));
 }
 
 function expenseAccounts(): { code: string; name: string }[] {
   return state.chart
-    .filter((a) => /expense|direct cost|cost of (goods|sales)|overhead/i.test(a.type))
+    .filter((a) => isCostType(a.type))
     .map((a) => ({ code: a.code.trim(), name: a.name }));
 }
 
 function inventoryAssetAccounts(): { code: string; name: string }[] {
   return state.chart
-    .filter((a) => /asset|inventory/i.test(a.type))
+    .filter((a) => /asset|inventory/i.test(canonicalType(a.type)))
     .map((a) => ({ code: a.code.trim(), name: a.name }));
 }
 

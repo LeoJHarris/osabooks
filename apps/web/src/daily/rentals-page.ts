@@ -1,3 +1,4 @@
+import { isIncomeType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { bookYears, postedJournals, record } from "../books.js";
 import { $, state } from "../state.js";
@@ -66,7 +67,7 @@ function input(type: string, value: string): HTMLInputElement {
  * chart says which are whose, or every income account where it does not.
  */
 function incomeAccounts(entityId: string): Account[] {
-  const income = state.chart.filter((a) => a.code !== "" && /revenue|income|sales/i.test(a.type));
+  const income = state.chart.filter((a) => a.code !== "" && isIncomeType(a.type));
   const owners = (state.ledger.entities ?? emptyEntityModel()).accounts;
   const own = income.filter((a) => owners[accountEntityKey(a)] === entityId);
   return own.length > 0 ? own : income;

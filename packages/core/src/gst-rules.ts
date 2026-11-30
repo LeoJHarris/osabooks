@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType, placeOfType } from "./account-types.js";
 import { matchText } from "./rules.js";
 import type { GstClassification, GstResolver, GstSide, GstTreatment } from "./gst.js";
 import { isAccountNumber } from "./accounts.js";
@@ -445,9 +446,11 @@ export function gstResolver(options: GstRulesOptions = {}): GstResolver {
  * bought -- is purchases. Everything else says nothing, and the sign decides.
  */
 export function gstSideForType(type: string): GstSide | undefined {
-  const t = type.trim().toLowerCase();
-  if (/revenue|income|sales/.test(t)) return "sales";
-  if (/expense|overhead|direct cost|cost of sales|fixed asset|depreciation/.test(t)) return "purchases";
+  // By the one list of types (account-types.ts). Guessed from words, an
+  // "Unpaid Expense Claims" account -- a liability -- read as purchases.
+  if (isIncomeType(type)) return "sales";
+  if (isCostType(type)) return "purchases";
+  if (placeOfType(type)?.place === "non-current-asset") return "purchases";
   return undefined;
 }
 
