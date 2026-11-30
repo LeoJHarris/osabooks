@@ -1868,7 +1868,15 @@ export function renderInvoices(): void {
   // Where the books have a Bills page, bills live there and this page is the
   // sales side. Elsewhere -- books whose bills arrived in a Xero export --
   // they stay here, as the only place they can be seen.
-  const shows = (invoice: Invoice): boolean => !billsAvailable() || invoice.kind === "sales";
+  // And with an entity chosen at the top, that entity's only, as Bills and the
+  // aged reports have it: by the invoice's own entity, or its lines' accounts.
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const inEntity = (invoice: Invoice): boolean =>
+    state.entityFilter === "" ||
+    (invoice.entityId !== undefined
+      ? invoice.entityId === state.entityFilter
+      : invoice.lines.some((l) => model.accounts[l.accountCode.trim()] === state.entityFilter));
+  const shows = (invoice: Invoice): boolean => (!billsAvailable() || invoice.kind === "sales") && inEntity(invoice);
   if (billsAvailable() && (state.ledger.invoices ?? []).some((i) => i.kind === "purchase")) {
     body.append(note("Bills are on the Bills page."));
   }
