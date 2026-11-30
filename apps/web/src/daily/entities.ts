@@ -1,5 +1,5 @@
 import { canonicalType } from "@nzosa/core";
-import { chartWarnings } from "./account-type-notice.js";
+import { needsAttentionSection } from "./needs-attention.js";
 import { isIncomeType, isProfitAndLossType, placeOfType } from "@nzosa/core";
 import { moduleOn } from "../modules.js";
 import { bankWithId } from "./balance-sheet-label.js";
@@ -84,7 +84,7 @@ import { booksCountry, booksLocale, moneyPlaces, noSalesTax, gstPercent, invoice
  * plus a blank for "not on the profit and loss at all" -- which is the right
  * answer for a bank account, a loan or drawings.
  */
-const ACCOUNT_TYPES: readonly (readonly [string, string])[] = [
+export const ACCOUNT_TYPES: readonly (readonly [string, string])[] = [
   // No type: no report can place the account until one is chosen.
   ["", "— choose a type —"],
   ["Revenue", "Revenue (income)"],
@@ -1362,15 +1362,11 @@ export function renderEntities(): void {
     body.append(say);
   }
 
-  // Types no report knows and tax codes nothing reads, said up here as the
-  // unlinked banks are: the amber on each row is easy to miss in a chart of
-  // sixty accounts.
-  for (const warning of chartWarnings(state.chart.filter((a) => a.inactive !== true))) {
-    const say = document.createElement("p");
-    say.className = "needs-linking";
-    say.textContent = warning;
-    body.append(say);
-  }
+  // What needs attention -- types no report knows, tax codes nothing reads,
+  // postings to codes not in the chart -- said up here as the unlinked banks
+  // are: the amber on each row is easy to miss in a chart of sixty accounts.
+  const attention = needsAttentionSection("entities");
+  if (attention !== null) body.append(attention);
 
   // --- accounts ---
   const chartHeading = document.createElement("h3");
