@@ -1,4 +1,4 @@
-import { isCostType } from "@nzosa/core";
+import { isCostType, canonicalType } from "@nzosa/core";
 import { changesByLine } from "../events.js";
 import { afterNextFrame } from "../busy.js";
 import { xeroSettles } from "../migrate/coding-reconciliation.js";
@@ -2554,7 +2554,7 @@ export async function confirmLine(
   const account = accountsForEditing().find((row) => row.label === code)?.account;
   if (
     account !== undefined &&
-    account.type.trim().toLowerCase() === "fixed asset" &&
+    canonicalType(account.type) === "fixed asset" &&
     !/accumulated/i.test(account.name) &&
     one.transaction.amount < 0
   ) {

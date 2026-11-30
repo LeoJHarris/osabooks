@@ -1,4 +1,4 @@
-import { isCostType, isIncomeType, isProfitAndLossType } from "@nzosa/core";
+import { isCostType, isIncomeType, isProfitAndLossType, canonicalType } from "@nzosa/core";
 import { renderAuRentalSchedule, renderAuTax, renderBas, renderContractors, renderKrBusiness, renderKrRental, renderKrTax, renderKrVat, renderScheduleC, renderBudgetVsActual, renderProfitByClass, renderProfitByJob, renderPayrollTax, renderSalesTax, renderScheduleE, renderUsTax } from "./country-reports.js";
 import { attachmentsControl } from "./attachments-ui.js";
 import { renderDashboard } from "./dashboard-report.js";
@@ -6363,7 +6363,7 @@ function cashForecastSection(today: string): HTMLElement {
 function cashForecastFigures(today: string): { bank: number; buckets: ReturnType<typeof cashForecast> } {
   // The bank today: every bank account's balance on the balance sheet.
   const ids = new Set(banks().accounts);
-  const bankCodes = new Set(state.chart.filter((a) => a.type.trim().toLowerCase() === "bank").map((a) => a.code.trim()));
+  const bankCodes = new Set(state.chart.filter((a) => canonicalType(a.type) === "bank").map((a) => a.code.trim()));
   const opening = state.ledger.openingBalances;
   const sheet = computeBalanceSheet({
     asAt: today,

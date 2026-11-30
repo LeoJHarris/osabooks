@@ -1,4 +1,4 @@
-import { spreadsheetCell } from "@nzosa/core";
+import { spreadsheetCell, canonicalType } from "@nzosa/core";
 import { bankWithId } from "./balance-sheet-label.js";
 import { anyModuleOn, moduleOn } from "../modules.js";
 import {
@@ -100,7 +100,7 @@ export function isBankAccount(accountId: string): boolean {
       (a) => a.code.trim() === trimmed || a.name.trim() === trimmed || a.ledgerAccount?.trim() === trimmed,
     );
     if (match) {
-      return match.type.trim().toLowerCase() === "bank";
+      return canonicalType(match.type) === "bank";
     }
   }
 

@@ -20,3 +20,21 @@ test("which ledger account a chart's bank row is survives a round trip", async (
   // An account that is not a bank account carries none of this.
   assert.equal(back[2]?.ledgerAccount, undefined);
 });
+
+test("tax codes in other words are read, not taken as standard-rated", async () => {
+  const { accountTreatment, unreadTaxCodesIn } = await import("../dist/index.js");
+  const a = (taxCode) => ({ code: "1", name: "x", type: "Expense", taxCode, description: "" });
+  assert.deepEqual(accountTreatment(a("Out of Scope")), { treatment: "out-of-scope", side: "none" });
+  assert.deepEqual(accountTreatment(a("Not reportable")), { treatment: "out-of-scope", side: "none" });
+  assert.deepEqual(accountTreatment(a("Non-taxable")), { treatment: "out-of-scope", side: "none" });
+  assert.deepEqual(accountTreatment(a("N-T")), { treatment: "out-of-scope", side: "none" });
+  assert.deepEqual(accountTreatment(a("FRE")), { treatment: "zero-rated" });
+  assert.deepEqual(accountTreatment(a("E")), { treatment: "exempt", side: "none" });
+  assert.deepEqual(accountTreatment(a("CAP")), { treatment: "standard", side: "purchases" });
+  // What every chart online holds reads as it always has.
+  assert.deepEqual(accountTreatment(a("15% GST on Expenses")), { treatment: "standard", side: "purchases" });
+  assert.deepEqual(accountTreatment(a("No GST")), { treatment: "out-of-scope", side: "none" });
+  assert.deepEqual(accountTreatment(a("Tax Exempt")), { treatment: "exempt", side: "none" });
+  // A code saying nothing readable is named; one that says GST is not.
+  assert.deepEqual(unreadTaxCodesIn([a("Wibble"), a("GST"), a("GST 15%"), a("No GST"), a(""), a("wibble")]), ["Wibble"]);
+});

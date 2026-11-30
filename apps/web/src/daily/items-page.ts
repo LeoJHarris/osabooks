@@ -1,4 +1,4 @@
-import { isCostType, isIncomeType } from "@nzosa/core";
+import { isCostType, isIncomeType, canonicalType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { postedJournals, reclassify, record, saveManualJournals, stockAccounts, stockTracked } from "../books.js";
 import { booksCountry, booksCurrency, booksMoney, noSalesTax } from "../country.js";
@@ -364,7 +364,7 @@ function expenseAccounts(): { code: string; name: string }[] {
 
 function inventoryAssetAccounts(): { code: string; name: string }[] {
   return state.chart
-    .filter((a) => /asset|inventory/i.test(a.type))
+    .filter((a) => /asset|inventory/i.test(canonicalType(a.type)))
     .map((a) => ({ code: a.code.trim(), name: a.name }));
 }
 

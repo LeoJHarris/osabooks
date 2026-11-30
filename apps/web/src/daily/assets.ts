@@ -17,6 +17,7 @@ import {
   nextAssetNumber,
   parseAmount,
   localToday,
+  canonicalType,
 } from "@nzosa/core";
 import type { Cents, FixedAsset, IsoDate } from "@nzosa/core";
 import { loadAssets } from "../migrate/file-intake.js";
@@ -393,7 +394,7 @@ function assetTypes(): string[] {
   const fromRegister = (state.ledger.assets ?? []).map((a) => a.type).filter((t) => t.trim() !== "");
   const fromChart = accountsForEditing()
     .map((row) => row.account)
-    .filter((a) => a.type.trim().toLowerCase() === "fixed asset" && !/accumulated/i.test(a.name))
+    .filter((a) => canonicalType(a.type) === "fixed asset" && !/accumulated/i.test(a.name))
     .map((a) => a.name);
   return [...new Set([...fromRegister, ...fromChart])].sort((a, b) => a.localeCompare(b));
 }

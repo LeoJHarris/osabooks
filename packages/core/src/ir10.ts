@@ -1,4 +1,4 @@
-import { isCostOfSalesType, isCostType, isIncomeType, placeOfType } from "./account-types.js";
+import { canonicalType, isCostOfSalesType, isCostType, isIncomeType, placeOfType } from "./account-types.js";
 import type { FixedAsset } from "./assets.js";
 import type { OpeningBalances } from "./balance-sheet.js";
 import type { Account } from "./chart.js";
@@ -167,7 +167,9 @@ export function ir10BoxForAccount(
 ): number | null {
   const c = String(code).trim();
   const digits = /(\d{3,4})/.exec(c)?.[1] ?? c;
-  const t = type.trim().toLowerCase();
+  // The list's own name for the type: "Fixed Assets" and "Owner's Equity"
+  // are read as "fixed asset" and "equity", not as a chart never seen.
+  const t = canonicalType(type);
   const n = name.trim().toLowerCase();
   // Income and expenses by the one list of types (account-types.ts), so a
   // currency gain or a cost of sales is placed here as on the profit and loss.
@@ -421,7 +423,7 @@ export function ir10Summary(options: Ir10Options): Ir10Summary {
   // Stock is one account read at two dates.
   for (const account of chart) {
     const isStock =
-      account.type.trim().toLowerCase() === "inventory" ||
+      canonicalType(account.type) === "inventory" ||
       (ir10BoxForAccount(account.code, account.type, 1, account.name) === 32 &&
         /(\d{3,4})/.exec(account.code)?.[1] === "630");
     if (!isStock) continue;

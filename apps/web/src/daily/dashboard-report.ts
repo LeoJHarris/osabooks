@@ -1,4 +1,4 @@
-import { emptyEntityModel, groupProfitAndLoss, isCreditNote, isEstimate, isPosted, localToday } from "@nzosa/core";
+import { emptyEntityModel, groupProfitAndLoss, isCreditNote, isEstimate, isPosted, localToday, canonicalType } from "@nzosa/core";
 import type { Cents, Invoice } from "@nzosa/core";
 import { banks, entityBankAccounts, invoicesInPlay } from "../books.js";
 import { columnsWithRate, lineChart, monthlyColumns, rankedBars, ringChart, stackedColumns } from "../charts.js";
@@ -108,7 +108,7 @@ function bankIds(): Set<string> {
 /** Every bank account's balance on a day, as the balance sheet has it. */
 function bankOn(date: string): Cents {
   const ids = bankIds();
-  const bankCodes = new Set(state.chart.filter((a) => a.type.trim().toLowerCase() === "bank").map((a) => a.code.trim()));
+  const bankCodes = new Set(state.chart.filter((a) => canonicalType(a.type) === "bank").map((a) => a.code.trim()));
   const sheet = balanceSheetOn(date);
   let total = 0;
   for (const part of [sheet.currentAssets, sheet.currentLiabilities]) {

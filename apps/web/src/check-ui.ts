@@ -41,6 +41,7 @@ import {
   readXlsx,
   referenceFromJournals,
   sheetToCsv,
+  canonicalType,
 } from "@nzosa/core";
 import type {
   Account,
@@ -337,7 +338,7 @@ export async function loadReference(
       }
       if (isQuickBooksLedger(text)) {
         const known = chart.length > 0 ? chart : state.chart;
-        const bank = known.filter((a) => a.type === "Bank");
+        const bank = known.filter((a) => canonicalType(a.type) === "bank");
         // With the chart, the whole ledger is read, so an entry whose bank
         // side names no account is still coded from its other legs.
         const read =

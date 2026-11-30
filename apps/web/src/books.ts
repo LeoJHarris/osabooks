@@ -1,4 +1,4 @@
-import { isCostOfSalesType } from "@nzosa/core";
+import { isCostOfSalesType, canonicalType } from "@nzosa/core";
 import { redraw, showPage } from "./app.js";
 import { filedByPeriod, filedKey, sameRegistration,
   betweenEntityJournals,
@@ -201,7 +201,7 @@ export function banks(): { accounts: Set<string>; labels: Map<string, string> } 
  */
 export function withoutBankMapping(chart: readonly Account[]): Account[] {
   const held = banks().accounts;
-  return chart.filter((a) => !(a.type === "Bank" && held.has(a.name.trim())));
+  return chart.filter((a) => !(canonicalType(a.type) === "bank" && held.has(a.name.trim())));
 }
 
 /**
@@ -1409,10 +1409,13 @@ export function documentControl(invoice: Invoice): { code: string; name: string 
     }
     // Books kept elsewhere than New Zealand bring their own chart, whose
     // receivables and payables are not numbered 610 and 800: the one account of
-    // that type is the control. New Zealand's keep 610 and 800 as they were.
-    if (booksCountry().id === "nz") return undefined;
+    // that type is the control. New Zealand's keep 610 and 800 where the chart
+    // has them; a New Zealand chart brought from MYOB or QuickBooks numbers
+    // them otherwise, and the invoice went to a 610 the chart did not hold.
+    const standard = invoice.kind === "sales" ? "610" : "800";
+    if (booksCountry().id === "nz" && (state.chart.length === 0 || state.chart.some((a) => a.code.trim() === standard))) return undefined;
     const type = invoice.kind === "sales" ? "accounts receivable" : "accounts payable";
-    const own = state.chart.filter((a) => a.type.trim().toLowerCase() === type);
+    const own = state.chart.filter((a) => canonicalType(a.type) === type);
     if (own.length === 1 && own[0] !== undefined) return { code: own[0].code, name: own[0].name };
     // The US and Korean starter charts type it a current asset or liability;
     // its name says what it is ("1200 Accounts receivable", "108 외상매출금
@@ -2552,7 +2555,7 @@ export function agentStatementJournals(): ManualJournal[] {
 /** The inventory and cost of sales accounts stock is posted between, where the chart has them. */
 export function stockAccounts(): { inventory?: { code: string; name: string }; cost?: { code: string; name: string } } {
   const inventory = state.chart.find(
-    (a) => /inventory|stock on hand/i.test(a.name) && !/expense|adjust/i.test(a.name) && /asset|inventory/i.test(a.type),
+    (a) => /inventory|stock on hand/i.test(a.name) && !/expense|adjust/i.test(a.name) && /asset|inventory/i.test(canonicalType(a.type)),
   );
   // Cost of goods sold before Purchases: stock sold is a cost of goods sold,
   // and Xero's chart lists 300 Purchases first.

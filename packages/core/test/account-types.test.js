@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   classFromType, computeBalanceSheet, gstSideForType, isCostType, isIncomeType, isKnownType, knownTypes,
-  placeOfType, plClassForType, sectionForType, unknownTypesIn,
+  canonicalType, isLiabilityType, placeOfType, plClassForType, sectionForType, unknownTypesIn,
 } from "../dist/index.js";
 
 const account = (code, name, type) => ({ code, name, type, taxCode: "No GST", description: "" });
@@ -108,4 +108,63 @@ test("a non-current asset and a prepayment are on the balance sheet, where they 
   assert.equal(sheet.imbalance, 0);
   assert.equal(sheet.nonCurrentAssets.total, 30000);
   assert.equal(sheet.currentAssets.total, 10000);
+});
+
+test("other programs' names for the types are read as the types they mean", () => {
+  const cases = [
+    ["Other Expense", "profit-and-loss", "operatingExpenses"],
+    ["Expenses", "profit-and-loss", "operatingExpenses"],
+    ["Other Current Assets", "balance-sheet", "current-asset"],
+    ["Accounts receivable (A/R)", "balance-sheet", "current-asset"],
+    ["Accounts payable (A/P)", "balance-sheet", "current-liability"],
+    ["Fixed Assets", "balance-sheet", "non-current-asset"],
+    ["Other Assets", "balance-sheet", "non-current-asset"],
+    ["Long-term liabilities", "balance-sheet", "non-current-liability"],
+    ["Long Term Liabilities", "balance-sheet", "non-current-liability"],
+    ["Non current liability", "balance-sheet", "non-current-liability"],
+    ["Credit Card", "balance-sheet", "current-liability"],
+    ["Owner's Equity", "balance-sheet", "equity"],
+    ["  current   asset ", "balance-sheet", "current-asset"],
+    ["Stock", "balance-sheet", "current-asset"],
+  ];
+  for (const [type, statement, place] of cases) {
+    assert.deepEqual(placeOfType(type), { statement, place }, type);
+  }
+  assert.deepEqual(unknownTypesIn([{ type: "Other Expense" }, { type: "Long-term liabilities" }, { type: "Wibble" }]), ["Wibble"]);
+});
+
+test("a type is named as the list names it, for checks of one type", () => {
+  assert.equal(canonicalType("Fixed Assets"), "fixed asset");
+  assert.equal(canonicalType("Owner's Equity"), "equity");
+  assert.equal(canonicalType("BANK"), "bank");
+  assert.equal(canonicalType("Accounts Receivable (A/R)"), "accounts receivable");
+  assert.equal(canonicalType(" Wibble "), "wibble", "an unknown type still compares");
+  assert.equal(isLiabilityType("Other Current Liabilities"), true);
+  assert.equal(isLiabilityType("Long Term Liabilities"), true);
+  assert.equal(isLiabilityType("Accounts Payable"), false);
+  assert.equal(isLiabilityType("Liability"), true);
+});
+
+test("an account typed in another program's words is on the statements, not left out", () => {
+  const chart = [
+    account("1000", "Cheque", "Bank"),
+    account("4000", "Sales", "Income"),
+    account("6000", "Bank fees", "Other Expense"),
+    account("2500", "Bank loan", "Long Term Liabilities"),
+    account("3000", "Capital", "Owner's Equity"),
+  ];
+  const sheet = computeBalanceSheet({
+    chart,
+    asAt: "2026-03-31",
+    journals: [
+      journal("2025-05-01", ["1000", 100000], ["2500", -100000]),
+      journal("2025-06-01", ["1000", 20000], ["4000", -20000]),
+      journal("2025-07-01", ["6000", 500], ["1000", -500]),
+    ],
+    bankAccounts: ["1000"],
+  });
+  assert.equal(sheet.notPlaced.length, 0);
+  assert.equal(sheet.imbalance, 0);
+  assert.equal(sheet.nonCurrentLiabilities.lines.some((l) => l.code === "2500"), true);
+  assert.equal(sheet.profitForPeriod, 19500);
 });

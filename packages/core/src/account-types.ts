@@ -75,7 +75,6 @@ const PLACES: Record<string, AccountPlace> = {
   prepayment: bs("current-asset"),
   "fixed asset": bs("non-current-asset"),
   "non-current asset": bs("non-current-asset"),
-  "noncurrent asset": bs("non-current-asset"),
   // Liabilities.
   "accounts payable": bs("current-liability"),
   "current liability": bs("current-liability"),
@@ -90,7 +89,6 @@ const PLACES: Record<string, AccountPlace> = {
   // balance left there is a current liability, as Xero places it.
   tracking: bs("current-liability"),
   "non-current liability": bs("non-current-liability"),
-  "noncurrent liability": bs("non-current-liability"),
   "term liability": bs("non-current-liability"),
   // Equity.
   equity: bs("equity"),
@@ -99,14 +97,98 @@ const PLACES: Record<string, AccountPlace> = {
   gst: bs("gst"),
 };
 
+/**
+ * Other programs' names for the same types, each to the one above it means,
+ * for a chart typed in or saved from one of them without going through its
+ * importer. Plurals and their "other" forms say the same thing; only a type
+ * that is truly unclear is left for someone to set.
+ */
+const ALIASES: Record<string, string> = {
+  "other expense": "expense",
+  "other expenses": "expense",
+  "operating expense": "expense",
+  "operating expenses": "expense",
+  "current assets": "current asset",
+  "other current asset": "current asset",
+  "other current assets": "current asset",
+  stock: "inventory",
+  // An asset or a liability with nothing more said: current, as `liability`
+  // always has been. The balance sheet's totals are right either way.
+  asset: "current asset",
+  assets: "current asset",
+  "fixed assets": "fixed asset",
+  "non-current assets": "non-current asset",
+  "noncurrent assets": "non-current asset",
+  "other asset": "non-current asset",
+  "other assets": "non-current asset",
+  "current liabilities": "current liability",
+  "other current liability": "current liability",
+  "other current liabilities": "current liability",
+  liabilities: "liability",
+  // A card owed, where it is not set up as a bank account.
+  "credit card": "current liability",
+  "credit cards": "current liability",
+  "non-current liabilities": "non-current liability",
+  "noncurrent liability": "non-current liability",
+  "noncurrent liabilities": "non-current liability",
+  "long term liability": "non-current liability",
+  "long term liabilities": "non-current liability",
+  "term liabilities": "term liability",
+  "noncurrent asset": "non-current asset",
+  "owner's equity": "equity",
+  "owners equity": "equity",
+  "owners' equity": "equity",
+  "shareholders' equity": "equity",
+  "shareholders equity": "equity",
+};
+
+/**
+ * A type as the list keys it: lower case, single spaced, hyphens as spaces,
+ * and without a note in brackets -- QuickBooks' "Accounts receivable (A/R)",
+ * "Long-term liabilities".
+ */
+function normalType(type: string): string {
+  return type
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[-\s]+/g, " ")
+    .trim();
+}
+
+/** Each type's own name, lower case, keyed by its normal spelling. */
+const BASE = new Map<string, string>([
+  ...Object.keys(PLACES).map((type): [string, string] => [normalType(type), type]),
+  ...Object.entries(ALIASES).map(([alias, type]): [string, string] => [normalType(alias), type]),
+]);
+
+/**
+ * The type as the list names it, lower case: "fixed asset" for "Fixed Assets",
+ * "equity" for "Owner's Equity". A type the list does not know comes back
+ * lower case and trimmed, so it can still be compared.
+ */
+export function canonicalType(type: string): string {
+  return BASE.get(normalType(type)) ?? type.trim().toLowerCase();
+}
+
 /** Where an account of this type goes, or null when no list knows the type. */
 export function placeOfType(type: string): AccountPlace | null {
-  return PLACES[type.trim().toLowerCase()] ?? null;
+  const base = BASE.get(normalType(type));
+  return base === undefined ? null : (PLACES[base] ?? null);
 }
 
 /** Whether any report can place an account of this type. */
 export function isKnownType(type: string): boolean {
   return placeOfType(type) !== null;
+}
+
+/**
+ * A liability by its type: a current or non-current liability, under any of
+ * its names. Not accounts payable, GST or the system accounts (Historical,
+ * Rounding, Tracking), which are owed but are not a liability one chooses.
+ */
+export function isLiabilityType(type: string): boolean {
+  const base = canonicalType(type);
+  return base === "current liability" || base === "liability" || base === "non-current liability" || base === "term liability";
 }
 
 /** On the profit and loss. */
@@ -145,7 +227,7 @@ export function isCostOfSalesType(type: string): boolean {
 
 /** Every type the list knows, lower case. For tests and for saying what is accepted. */
 export function knownTypes(): string[] {
-  return Object.keys(PLACES);
+  return [...Object.keys(PLACES), ...Object.keys(ALIASES)];
 }
 
 /**
@@ -157,7 +239,7 @@ export function unknownTypesIn(chart: readonly { type: string }[]): string[] {
   for (const account of chart) {
     const type = account.type.trim();
     if (type === "" || isKnownType(type)) continue;
-    if (!out.has(type.toLowerCase())) out.set(type.toLowerCase(), type);
+    if (!out.has(normalType(type))) out.set(normalType(type), type);
   }
   return [...out.values()];
 }

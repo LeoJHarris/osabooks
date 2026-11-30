@@ -1,4 +1,4 @@
-import { isCostType, isIncomeType, isProfitAndLossType } from "@nzosa/core";
+import { isCostType, isIncomeType, isProfitAndLossType, isLiabilityType } from "@nzosa/core";
 import { moduleOn } from "../modules.js";
 import {
   AU_RENTAL_SCHEDULE,
@@ -182,7 +182,7 @@ export function renderSalesTax(body: HTMLElement, year: number): void {
   const rates = state.ledger.salesTaxRates ?? [];
   const rateAccounts = new Set(rates.map((r) => r.accountCode.trim()));
   const accounts = state.chart.filter(
-    (a) => rateAccounts.has(a.code.trim()) || (/liab/i.test(a.type) && holds.test(a.name) && !notSales.test(a.name)),
+    (a) => rateAccounts.has(a.code.trim()) || (isLiabilityType(a.type) && holds.test(a.name) && !notSales.test(a.name)),
   );
   if (accounts.length === 0) {
     body.append(note("No sales tax accounts in the chart. A liability account with Sales tax in its name will be read here."));
@@ -304,7 +304,7 @@ export function renderPayrollTax(body: HTMLElement, year: number): void {
   ];
   const byCode = new Map<string, (typeof kinds)[number]["id"]>();
   for (const account of state.chart) {
-    const liability = /liab/i.test(account.type);
+    const liability = isLiabilityType(account.type);
     const expense = isCostType(account.type);
     const found = kinds.find((k) => k.pattern.test(account.name));
     if (found === undefined) continue;
