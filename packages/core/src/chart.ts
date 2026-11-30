@@ -206,11 +206,14 @@ export function accountTreatment(
   if (/out of scope|outside (the )?scope|not reportable|non-?reportable|non-?taxable|not taxable|\bno tax\b/.test(code)) {
     return { treatment: "out-of-scope", side: "none" };
   }
-  // MYOB's tax codes, for a chart that carries them as they are.
+  // MYOB's tax codes, for a chart that carries them as they are. Not "E" or
+  // "EXP": somebody's own code for expenses reads the same, and taken as
+  // exempt or an export it would claim no GST. Those are named instead, as
+  // codes nothing reads (`unreadTaxCodesIn`).
   const bare = code.trim();
   if (bare === "n-t" || bare === "nt") return { treatment: "out-of-scope", side: "none" };
-  if (bare === "e" || bare === "exe" || bare === "its" || bare === "inp") return { treatment: "exempt", side: "none" };
-  if (bare === "z" || bare === "fre" || bare === "exp") return { treatment: "zero-rated" };
+  if (bare === "exe" || bare === "its" || bare === "inp") return { treatment: "exempt", side: "none" };
+  if (bare === "z" || bare === "fre") return { treatment: "zero-rated" };
   if (bare === "cap") return { treatment: "standard", side: "purchases" };
   // Other countries' words for the same things. Australia (Xero's codes):
   // input taxed is exempt, GST free is zero-rated, BAS excluded is outside the

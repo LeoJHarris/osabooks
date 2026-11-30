@@ -210,3 +210,19 @@ test("a second entity's Other Income account never takes this entity's loss", ()
   assert.ok(!codes.includes("260DPH"), codes.join(" "));
   assert.ok(codes.includes("470"));
 });
+
+test("on a MYOB-numbered chart, the chart's own loss account takes the loss", () => {
+  // 1-2730 and 6-1500 share no letters at the end: one entity. Read as ending
+  // in "-2730" and "-1500", no account was ever the asset's own, and the loss
+  // went to a stand-in coded 470-2730.
+  const chart = [
+    account("1-2730", "Roasting Equipment", "Fixed Asset"),
+    account("1-2731", "Less Accumulated Depreciation on Roasting Equipment", "Fixed Asset"),
+    account("6-1500", "Loss on Sale of Fixed Assets", "Expense"),
+  ];
+  const options = { assets: [asset()], proceeds: { "FA-0036": 100000 }, transactions: [txn("2025-06-01")], chart };
+  const [journal] = disposalJournals(options);
+  const lost = journal.lines.find((l) => /loss on sale/i.test(l.accountName));
+  assert.equal(lost.accountCode, "6-1500");
+  assert.deepEqual(disposalAccountsNeeded(options), []);
+});

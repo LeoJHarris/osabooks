@@ -56,7 +56,15 @@ export interface TrialBalance {
  */
 export function classFromType(type: string): string {
   const found = placeOfType(type);
-  if (found === null) return "";
+  if (found === null) {
+    // A type the list does not know, read by the words it carries, as this
+    // always did: "Investment Asset", "Shareholder Loan Liability".
+    const t = type.trim().toLowerCase();
+    if (t.includes("equity")) return "Equity";
+    if (t.includes("liabilit")) return "Liability";
+    if (t.includes("asset")) return "Asset";
+    return "";
+  }
   if (found.statement === "profit-and-loss") {
     return found.place === "trading" || found.place === "otherIncome" ? "Revenue" : "Expense";
   }
