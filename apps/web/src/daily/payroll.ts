@@ -14,7 +14,7 @@ import { payrollAccounts, reclassify, record, yearsChangedBy, yearsSaid } from "
 import { taxYearOf } from "../tax-year.js";
 import { $, state } from "../state.js";
 import { savePart, partChanged } from "../store.js";
-import { askOnPage, download, escapeHtml, note, tellOnPage } from "../ui.js";
+import { askOnPage, download, escapeHtml, keepingFocus, note, tellOnPage } from "../ui.js";
 import { nzAccountDoubt } from "../nz-account.js";
 import {
   accountEntityKey,
@@ -1206,7 +1206,8 @@ function renderPayRunCreator(container: HTMLElement): void {
     return e.finishDate >= payRunDraft.periodStart;
   });
 
-  const recalculateAndRenderRows = () => {
+  const recalculateAndRenderRows = (): void => keepingFocus(renderRows);
+  const renderRows = (): void => {
     tbody.textContent = "";
 
     const inputs: PayLineInput[] = [];
@@ -1251,7 +1252,9 @@ function renderPayRunCreator(container: HTMLElement): void {
         hInput.className = "payroll-tiny-input";
         const currentHours = payRunDraft.inputs.get(emp.id)?.hoursWorked ?? emp.standardHours ?? 40;
         hInput.value = String(currentHours);
-        hInput.addEventListener("input", () => {
+        // On leaving the field, not on each key: drawn again mid-number, the
+        // box lost its focus and the rest of what was typed.
+        hInput.addEventListener("change", () => {
           const val = Number(hInput.value) || 0;
           const current = payRunDraft.inputs.get(emp.id) ?? {};
           payRunDraft.inputs.set(emp.id, { ...current, hoursWorked: val });

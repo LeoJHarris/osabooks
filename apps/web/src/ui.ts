@@ -450,3 +450,89 @@ export function currentTheme(): Theme {
 export function dollars(cents: number): string {
   return signedMoney(cents);
 }
+
+const FIELDS = "input, select, textarea, button";
+
+/** The fields of a page that can take focus, in order. */
+function focusable(scope: HTMLElement): HTMLElement[] {
+  return [...scope.querySelectorAll<HTMLElement>(FIELDS)].filter(
+    (f) => !(f as HTMLInputElement).disabled && !(f instanceof HTMLInputElement && f.type === "hidden") && f.getClientRects().length > 0,
+  );
+}
+
+/**
+ * Where the person was going when a field's change came: Tab or Shift+Tab, or
+ * a press on another field. A browser sends the change before it moves focus,
+ * so a page drawn again in that change loses the move unless it is noted.
+ */
+let going: { at: number; step: 1 | -1 } | { at: number; scope: HTMLElement; index: number } | null = null;
+/**
+ * The field whose change is being handled. By the time a change comes, focus
+ * has already left the field (to nowhere yet), so it is taken from the event,
+ * caught here before the page's own handler.
+ */
+let changing: { at: number; field: HTMLElement } | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "change",
+    (event) => {
+      changing = event.target instanceof HTMLElement && event.target.matches(FIELDS) ? { at: performance.now(), field: event.target } : null;
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Tab") going = { at: performance.now(), step: event.shiftKey ? -1 : 1 };
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>(FIELDS) : null;
+      const scope = target?.closest<HTMLElement>('section[id^="page-"]') ?? null;
+      going = target !== null && target !== undefined && scope !== null ? { at: performance.now(), scope, index: focusable(scope).indexOf(target) } : null;
+    },
+    true,
+  );
+}
+
+/**
+ * Draw again without losing the field the person is in, or the one they were
+ * moving to.
+ *
+ * Saving a field and drawing the page again threw away the field they had
+ * just moved to with Tab or a click, and what they typed next went nowhere
+ * (pay run hours, IR4's boxes). The field is found again in the new drawing
+ * at the same place in its page -- the one that had focus, or the next or the
+ * pressed one where the person was moving -- and given focus. Nothing is done
+ * when the field survived the drawing.
+ */
+export function keepingFocus(draw: () => void): void {
+  const active = document.activeElement;
+  const recent = (at: number): boolean => performance.now() - at < 1000;
+  const field =
+    active instanceof HTMLElement && active.matches(FIELDS)
+      ? active
+      : changing !== null && recent(changing.at) && changing.field.isConnected
+        ? changing.field
+        : null;
+  const scope = field?.closest<HTMLElement>('section[id^="page-"]') ?? null;
+  const index = field !== null && scope !== null ? focusable(scope).indexOf(field) : -1;
+  const move = going !== null && recent(going.at) ? going : null;
+  draw();
+  if (field === null || scope === null || index < 0 || field.isConnected) return;
+  const wanted =
+    move === null ? index : "step" in move ? index + move.step : move.scope === scope && move.index >= 0 ? move.index : index;
+  const put = (): void => {
+    const again = focusable(scope)[wanted];
+    if (again !== undefined && document.activeElement !== again) again.focus({ preventScroll: move === null });
+  };
+  put();
+  // The browser finishes its own move after the change: put it right after that.
+  if (move !== null) {
+    going = null;
+    setTimeout(put, 0);
+  }
+}

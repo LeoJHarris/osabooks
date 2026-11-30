@@ -60,9 +60,27 @@ export function renderLeave(
   const date = document.createElement("input");
   date.type = "date";
   date.value = when;
-  date.addEventListener("change", () => {
+  // A date typed in changes with each digit of its year ("2", "20" ...), and
+  // drawing the page again at the first threw the rest away. While the field
+  // has focus the change waits for Enter or for leaving it; a date chosen
+  // from the calendar is applied then too.
+  let waiting = false;
+  const apply = (): void => {
+    waiting = false;
     asAt = (date.value || defaultAsAt()) as IsoDate;
     renderLeave(container, payroll, commit);
+  };
+  date.addEventListener("change", () => {
+    if (document.activeElement !== date) {
+      apply();
+      return;
+    }
+    if (waiting) return;
+    waiting = true;
+    date.addEventListener("blur", apply, { once: true });
+  });
+  date.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && waiting) date.blur();
   });
   pick.append("Balances as at ", date);
   container.append(pick);
