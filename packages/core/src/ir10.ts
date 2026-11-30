@@ -1,3 +1,4 @@
+import { isCostOfSalesType, isCostType, isIncomeType, placeOfType } from "./account-types.js";
 import type { FixedAsset } from "./assets.js";
 import type { OpeningBalances } from "./balance-sheet.js";
 import type { Account } from "./chart.js";
@@ -168,10 +169,10 @@ export function ir10BoxForAccount(
   const digits = /(\d{3,4})/.exec(c)?.[1] ?? c;
   const t = type.trim().toLowerCase();
   const n = name.trim().toLowerCase();
-  const expenseType =
-    t === "expense" || t === "overhead" || t === "depreciation" || t === "direct costs";
-
-  const incomeType = t === "revenue" || t === "sales" || t === "other income";
+  // Income and expenses by the one list of types (account-types.ts), so a
+  // currency gain or a cost of sales is placed here as on the profit and loss.
+  const expenseType = isCostType(t);
+  const incomeType = isIncomeType(t);
   // An account with a name is placed by what it is called. The codes below are
   // Xero's standard numbering and are used only for an account that carries no
   // name: on a chart numbered any other way they misplace accounts wholesale --
@@ -194,13 +195,13 @@ export function ir10BoxForAccount(
       if (digits === "270") return 7;
       if (digits === "260" || digits === "300") return 10;
     }
-    return t === "other income" ? 10 : 2;
+    return placeOfType(t)?.place === "otherIncome" ? 10 : 2;
   }
 
   // --- Trading. Stock on hand is a current asset; boxes 3 and 5 read the same
   // account at two dates, which the summary does itself. ---
   if (t === "inventory" || (unnamed && digits === "630")) return 32;
-  if (t === "direct costs" && !/contractor/.test(n)) return 4;
+  if (isCostOfSalesType(t) && !/contractor/.test(n)) return 4;
   if (unnamed && digits === "310") return 4;
 
   // --- Expenses: named boxes by name within an expense account. ---

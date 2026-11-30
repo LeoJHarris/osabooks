@@ -1,3 +1,4 @@
+import { isIncomeType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { record } from "../books.js";
 import { booksCurrency, booksMoney, noSalesTax, gstPercent } from "../country.js";
@@ -59,7 +60,7 @@ function addDays(iso: string, days: number): string {
 }
 
 async function invoiceTime(customer: string, entries: readonly TimeEntry[]): Promise<void> {
-  const income = state.chart.filter((a) => /revenue|income|sales/i.test(a.type));
+  const income = state.chart.filter((a) => isIncomeType(a.type));
   const account = income.find((a) => /service|fee|consult|labou?r/i.test(a.name)) ?? income[0];
   // GST on top of the hourly rate, where there is GST.
   const lines = timeInvoiceLines(

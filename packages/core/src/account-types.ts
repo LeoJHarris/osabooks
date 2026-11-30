@@ -1,0 +1,163 @@
+/**
+ * Every account type the books can hold, and where each one goes.
+ *
+ * The one list. The balance sheet, the profit and loss, the trial balance, the
+ * chart page and every report that asks "is this income or an expense" read
+ * it, so they cannot disagree about an account.
+ *
+ * They used to have a list each, and about thirty places guessed instead from
+ * words in the type. The lists drifted: Xero's own currency types (Bank
+ * Revaluations, Realised and Unrealised Currency Gains) were on none of them,
+ * so an exchange loss went to neither statement and the balance sheet read out
+ * of balance by it; "Non-current Asset" and "Prepayment" were known to the
+ * chart page but not to the balance sheet; and "Unpaid Expense Claims", a
+ * liability, contains the word "expense", so the budgets, the IR4 and the
+ * reports by class and by job counted it as one.
+ *
+ * A type not here is not guessed at. Reports set the account out as "not
+ * placed", named, so it is seen and its type set -- see `placeOfType`.
+ */
+
+/** Where an account sits on the profit and loss. The layout Xero prints. */
+export type ProfitAndLossPlace = "trading" | "costOfSales" | "otherIncome" | "operatingExpenses";
+
+/**
+ * Where an account sits on the balance sheet. A bank account and GST are placed
+ * by their balance on the day: overdrawn, or GST owed, is a current liability.
+ */
+export type BalanceSheetPlace =
+  | "bank"
+  | "gst"
+  | "current-asset"
+  | "non-current-asset"
+  | "current-liability"
+  | "non-current-liability"
+  | "equity";
+
+export type AccountPlace =
+  | { statement: "profit-and-loss"; place: ProfitAndLossPlace }
+  | { statement: "balance-sheet"; place: BalanceSheetPlace };
+
+const pl = (place: ProfitAndLossPlace): AccountPlace => ({ statement: "profit-and-loss", place });
+const bs = (place: BalanceSheetPlace): AccountPlace => ({ statement: "balance-sheet", place });
+
+/**
+ * Each type, lower case, as Xero, QuickBooks, MYOB, SlowBooks, GnuCash and this
+ * app write them. A type Xero makes for its own system accounts is a type like
+ * any other: they arrive in every Xero chart.
+ */
+const PLACES: Record<string, AccountPlace> = {
+  // Income.
+  revenue: pl("trading"),
+  sales: pl("trading"),
+  income: pl("trading"),
+  "other income": pl("otherIncome"),
+  // Costs.
+  "direct costs": pl("costOfSales"),
+  "cost of sales": pl("costOfSales"),
+  "cost of goods sold": pl("costOfSales"),
+  expense: pl("operatingExpenses"),
+  expenses: pl("operatingExpenses"),
+  overhead: pl("operatingExpenses"),
+  overheads: pl("operatingExpenses"),
+  depreciation: pl("operatingExpenses"),
+  // Xero's foreign currency system accounts (497, 498, 499): the gains and
+  // losses on exchange, which Xero's profit and loss sets among the expenses.
+  "bank revaluations": pl("operatingExpenses"),
+  "unrealised currency gains": pl("operatingExpenses"),
+  "realised currency gains": pl("operatingExpenses"),
+
+  // Assets.
+  bank: bs("bank"),
+  "accounts receivable": bs("current-asset"),
+  "current asset": bs("current-asset"),
+  inventory: bs("current-asset"),
+  prepayment: bs("current-asset"),
+  "fixed asset": bs("non-current-asset"),
+  "non-current asset": bs("non-current-asset"),
+  "noncurrent asset": bs("non-current-asset"),
+  // Liabilities.
+  "accounts payable": bs("current-liability"),
+  "current liability": bs("current-liability"),
+  liability: bs("current-liability"),
+  "unpaid expense claims": bs("current-liability"),
+  // What did not balance when the books moved over, until an accountant clears
+  // it: a current liability, as Xero's balance sheet places it.
+  historical: bs("current-liability"),
+  // Rounding, signed, whichever way it runs: where Xero puts it.
+  rounding: bs("current-liability"),
+  // Transfers between tracking categories: nothing once each is matched; a
+  // balance left there is a current liability, as Xero places it.
+  tracking: bs("current-liability"),
+  "non-current liability": bs("non-current-liability"),
+  "noncurrent liability": bs("non-current-liability"),
+  "term liability": bs("non-current-liability"),
+  // Equity.
+  equity: bs("equity"),
+  "retained earnings": bs("equity"),
+  // Owed to the tax office or owed by it, crossing between within a year.
+  gst: bs("gst"),
+};
+
+/** Where an account of this type goes, or null when no list knows the type. */
+export function placeOfType(type: string): AccountPlace | null {
+  return PLACES[type.trim().toLowerCase()] ?? null;
+}
+
+/** Whether any report can place an account of this type. */
+export function isKnownType(type: string): boolean {
+  return placeOfType(type) !== null;
+}
+
+/** On the profit and loss. */
+export function isProfitAndLossType(type: string): boolean {
+  return placeOfType(type)?.statement === "profit-and-loss";
+}
+
+/** On the balance sheet. */
+export function isBalanceSheetType(type: string): boolean {
+  return placeOfType(type)?.statement === "balance-sheet";
+}
+
+/** Income: trading income or other income. */
+export function isIncomeType(type: string): boolean {
+  const found = placeOfType(type);
+  return found?.statement === "profit-and-loss" && (found.place === "trading" || found.place === "otherIncome");
+}
+
+/** A cost: the cost of sales or an operating expense. */
+export function isCostType(type: string): boolean {
+  const found = placeOfType(type);
+  return found?.statement === "profit-and-loss" && (found.place === "costOfSales" || found.place === "operatingExpenses");
+}
+
+/** An operating expense: not the cost of sales. */
+export function isOperatingExpenseType(type: string): boolean {
+  const found = placeOfType(type);
+  return found?.statement === "profit-and-loss" && found.place === "operatingExpenses";
+}
+
+/** The cost of sales. */
+export function isCostOfSalesType(type: string): boolean {
+  const found = placeOfType(type);
+  return found?.statement === "profit-and-loss" && found.place === "costOfSales";
+}
+
+/** Every type the list knows, lower case. For tests and for saying what is accepted. */
+export function knownTypes(): string[] {
+  return Object.keys(PLACES);
+}
+
+/**
+ * Types in a chart that nothing places, each once, as the chart writes them.
+ * For saying so when a chart comes in, before any report is read.
+ */
+export function unknownTypesIn(chart: readonly { type: string }[]): string[] {
+  const out = new Map<string, string>();
+  for (const account of chart) {
+    const type = account.type.trim();
+    if (type === "" || isKnownType(type)) continue;
+    if (!out.has(type.toLowerCase())) out.set(type.toLowerCase(), type);
+  }
+  return [...out.values()];
+}

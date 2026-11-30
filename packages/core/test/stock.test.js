@@ -121,6 +121,16 @@ test("explicit tracked toggle, SKU lookup, single-item adjustments, per-item acc
   const dmgCost = costs.find((c) => c.transactionId === "stock-adj:a2");
   assert.equal(dmgCost?.cost, 2_400);
 
+  // Opening stock is marked as such and carries no cost of sales account, the
+  // product's own included: its other side is the opening equity. Credited to
+  // cost of sales, it made the year's cost of sales negative.
+  const openingCost = costs.find((c) => c.transactionId === "stock-adj:a1");
+  assert.equal(openingCost?.cost, -12_000);
+  assert.equal(openingCost?.opening, true);
+  assert.equal(openingCost?.cogsAccountCode, undefined);
+  assert.equal(dmgCost?.opening, undefined);
+  assert.equal(dmgCost?.cogsAccountCode, "310A");
+
   const gm = grossMarginByItem(
     [{ number: "INV-10", kind: "sales", status: "Sent", issued: "2026-04-10", contact: "Acme", total: 11_500, tax: 1_500, lines: [{ itemCode: "WGT-01", quantity: 4, net: 10_000, tax: 1_500, gross: 11_500, accountCode: "200", taxType: "GST", description: "Widget" }] }],
     items,

@@ -1,3 +1,6 @@
+import { unknownTypesIn } from "@nzosa/core";
+import { unknownTypesSaid } from "./account-type-notice.js";
+import { isIncomeType, isProfitAndLossType, placeOfType } from "@nzosa/core";
 import { moduleOn } from "../modules.js";
 import { bankWithId } from "./balance-sheet-label.js";
 import { openMoveLines } from "./move-lines-ui.js";
@@ -82,15 +85,18 @@ import { booksCountry, booksLocale, moneyPlaces, noSalesTax, gstPercent, invoice
  * answer for a bank account, a loan or drawings.
  */
 const ACCOUNT_TYPES: readonly (readonly [string, string])[] = [
-  ["", "— not on the P&L —"],
+  // No type: no report can place the account until one is chosen.
+  ["", "— choose a type —"],
   ["Revenue", "Revenue (income)"],
   ["Other Income", "Other Income"],
   ["Direct Costs", "Direct Costs (expense)"],
   ["Expense", "Expense"],
   ["Overhead", "Overhead (expense)"],
+  ["Depreciation", "Depreciation (expense)"],
   ["Bank", "Bank"],
   ["Current Asset", "Current Asset"],
   ["Fixed Asset", "Fixed Asset"],
+  ["Non-current Asset", "Non-current Asset"],
   ["Inventory", "Inventory"],
   ["Current Liability", "Current Liability"],
   ["Non-current Liability", "Non-current Liability"],
@@ -1356,6 +1362,16 @@ export function renderEntities(): void {
     body.append(say);
   }
 
+  // Types no report knows, said up here as the unlinked banks are: the amber
+  // on each row is easy to miss in a chart of sixty accounts.
+  const unknownTypes = unknownTypesIn(state.chart.filter((a) => a.inactive !== true));
+  if (unknownTypes.length > 0) {
+    const say = document.createElement("p");
+    say.className = "needs-linking";
+    say.textContent = unknownTypesSaid(unknownTypes);
+    body.append(say);
+  }
+
   // --- accounts ---
   const chartHeading = document.createElement("h3");
   chartHeading.textContent = "Accounts";
@@ -1810,7 +1826,11 @@ function balanceCell(
   const profitAndLoss = sectionForType(account.type) !== null;
   const raw = (profitAndLoss ? balances.yearToDate : balances.today).get(code) ?? 0;
   if (raw === 0) return cell;
-  const creditNormal = /revenue|income|sales|liabilit|equity|payable|retained|gst|historical|rounding|tracking|unpaid/.test(type);
+  const place = placeOfType(type);
+  const creditNormal =
+    place === null
+      ? /revenue|income|sales|liabilit|equity|payable|retained|gst|historical|rounding|tracking|unpaid/.test(type)
+      : isIncomeType(type) || place.place === "current-liability" || place.place === "non-current-liability" || place.place === "equity" || place.place === "gst";
   const shown = creditNormal ? -raw : raw;
   const text = (Math.abs(shown) / 100).toLocaleString(booksLocale(), {
     minimumFractionDigits: moneyPlaces(),
@@ -2579,7 +2599,7 @@ function openChartImport(fileName: string, text: string): void {
 
 /** Whether an account's type puts it in the profit and loss. */
 function inProfitAndLoss(account: Account): boolean {
-  return /revenue|income|sales|expense|overhead|direct|cost|depreciation/i.test(account.type);
+  return isProfitAndLossType(account.type);
 }
 
 /**
@@ -2828,7 +2848,7 @@ async function setAccountType(account: Account, label: string, type: string): Pr
   state.persistent = await savePart(state.ledger, "chart");
   await record(
     "chart",
-    `${account.code || account.name} type set to ${type === "" ? "not on the P&L" : type}`,
+    `${account.code || account.name} type set to ${type === "" ? "no type" : type}`,
     wasAccount,
     chart[index >= 0 ? index : chart.length - 1] ?? null,
     `${account.code}|${account.name}`,

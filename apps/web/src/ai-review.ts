@@ -1,3 +1,4 @@
+import { isProfitAndLossType } from "@nzosa/core";
 import { moduleOn } from "./modules.js";
 import { bookYears, gstBasis, postedJournals, varianceInput } from "./books.js";
 import { ir3For, manualJournalEvents, postedOf, rentalSchedulesFor, reportLookups } from "./daily/reports.js";
@@ -247,8 +248,7 @@ function chartAccounts(): Map<string, { name: string; type: string; taxCode: str
  * whether the supply behind it is standard-rated, zero-rated or exempt.
  */
 /** Whether an account type is income or expense, as opposed to the balance sheet. */
-const profitAndLoss = (type: string): boolean =>
-  /revenue|income|sales|expense|cost|overhead|depreciation/i.test(type);
+const profitAndLoss = (type: string): boolean => isProfitAndLossType(type);
 
 /**
  * Totals for the year, by chart account, each with the entity it belongs to.

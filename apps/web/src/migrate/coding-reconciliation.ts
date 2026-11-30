@@ -1,3 +1,5 @@
+import { unknownTypesIn } from "@nzosa/core";
+import { unknownTypesSaid } from "../daily/account-type-notice.js";
 import { moduleOn } from "../modules.js";
 import { matchSuggestions, wireSheetAi } from "./sheet-ai.js";
 import { redraw, showPage } from "../app.js";
@@ -572,6 +574,12 @@ export async function loadCheckFiles(files: File[]): Promise<void> {
   }
 
   state.checkProblems = loaded.problems;
+  // Types in the chart no report knows: said now, before any report is read
+  // with those accounts left out of it.
+  const unknownTypes = loaded.chart.length > 0 ? unknownTypesIn(loaded.chart) : [];
+  if (unknownTypes.length > 0) {
+    state.checkProblems = [...state.checkProblems, unknownTypesSaid(unknownTypes)];
+  }
   // Said rather than done quietly: somebody who loads the same export twice
   // should be told the second one added nothing, not left wondering why the
   // count did not move.

@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType } from "./account-types.js";
 import type { Cents } from "./money.js";
 import type { IsoDate } from "./dates.js";
 import type { BankFields, ReferenceLine } from "./coding-check.js";
@@ -639,8 +640,8 @@ function sameAccount(said: string, accounts: readonly { label: string }[]): stri
 
 /** Whether money going one way can be coded to an account of this type. */
 function fitsDirection(direction: CategoryToMatch["direction"], type: string): boolean {
-  if (direction === "in" && /expense|overhead|direct cost|cost of sales/i.test(type)) return false;
-  if (direction === "out" && /revenue|income|sales/i.test(type)) return false;
+  if (direction === "in" && isCostType(type)) return false;
+  if (direction === "out" && isIncomeType(type)) return false;
   return true;
 }
 

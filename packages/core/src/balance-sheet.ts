@@ -4,6 +4,7 @@ import type { Account } from "./chart.js";
 import type { Journal } from "./journals.js";
 import type { PostedJournal, PostedLine } from "./posting.js";
 import { isShareholderCurrentAccount } from "./ir10.js";
+import { placeOfType } from "./account-types.js";
 
 /**
  * The balance sheet, derived from the postings and nothing else.
@@ -91,6 +92,26 @@ export interface BalanceSheetLine {
   opening: Cents;
   movement: Cents;
   closing: Cents;
+  /** An account no report could place: its type unknown, or not in the chart. */
+  notPlaced?: true;
+}
+
+/**
+ * An account the sheet could not place by its type. Debit positive, as posted.
+ *
+ * It is on the sheet all the same -- see `computeBalanceSheet` -- and listed
+ * here so the page can say which accounts need a type, and that while they
+ * have none the profit may be wrong by them.
+ */
+export interface NotPlacedLine {
+  code: string;
+  name: string;
+  /** The chart's type for it, or "" when the chart does not hold it. */
+  type: string;
+  inChart: boolean;
+  opening: Cents;
+  movement: Cents;
+  closing: Cents;
 }
 
 export interface BalanceSheetSection {
@@ -121,6 +142,8 @@ export interface BalanceSheet {
    * not. The figure is the size of the problem rather than a rounding.
    */
   imbalance: Cents;
+  /** Accounts set out on the sheet that nothing could place. Empty when every one has a known type. */
+  notPlaced: NotPlacedLine[];
 }
 
 type Section =
@@ -130,7 +153,7 @@ type Section =
   | "non-current-liability"
   | "equity"
   | "profit-and-loss"
-  | "ignore";
+  | "not-placed";
 
 /**
  * Negative zero, turned back into zero.
@@ -148,65 +171,37 @@ function flip(amount: Cents): Cents {
  *
  * By the chart's own type, never by the account number: a chart is somebody's
  * own and its numbering is a convention, while the type is what the accounting
- * system already committed to. An earlier version matched bank accounts by
- * specific prefixes and card suffixes hardcoded for a single client,
- * written into a library meant to work for anybody.
+ * system already committed to. The types are the one list in account-types.ts.
+ *
+ * A type nothing knows is "not-placed": set out on the sheet, named, rather
+ * than left off it. Left off, its balance went nowhere, and the sheet read out
+ * of balance by it with nothing to say which account was the cause.
  */
 function sectionFor(type: string, balance: Cents): Section {
-  switch (type.trim().toLowerCase()) {
+  const found = placeOfType(type);
+  if (found === null) return "not-placed";
+  if (found.statement === "profit-and-loss") return "profit-and-loss";
+  switch (found.place) {
     // A bank account overdrawn on the day is money owed: a current liability,
-    // as Xero places it, by the same reasoning as GST below.
+    // as Xero places it.
     case "bank":
       return balance < 0 ? "current-liability" : "current-asset";
-    case "accounts receivable":
-    case "current asset":
-    case "inventory":
-      return "current-asset";
-    case "fixed asset":
-      return "non-current-asset";
-    case "accounts payable":
-    case "current liability":
-    case "unpaid expense claims":
-    // What did not balance when the books moved over, until an accountant
-    // clears it: a current liability, as Xero's balance sheet and this trial
-    // balance place it, so that it shows as open rather than as owners' equity.
-    case "historical":
-      return "current-liability";
-    case "non-current liability":
-      return "non-current-liability";
-    case "equity":
-    case "retained earnings":
-      return "equity";
-    // Every type a profit and loss can hold. "Depreciation" and "Sales" are
-    // both types Xero writes; left out, a year's depreciation went to no
-    // section while its accumulated depreciation stayed on the sheet, and the
-    // demo books read out of balance by exactly that charge.
-    case "revenue":
-    case "sales":
-    case "other income":
-    case "direct costs":
-    case "expense":
-    case "overhead":
-    case "depreciation":
-      return "profit-and-loss";
     // GST is owed in one direction or the other and crosses between them within
     // a year, so it is placed by where it actually sits on the day.
     case "gst":
       return balance > 0 ? "current-asset" : "current-liability";
-    // Rounding is a current liability, signed, whichever way it runs: where
-    // Xero's chart and balance sheet put it, so total assets and total
-    // liabilities read as Xero's do. Kept out of equity, so net assets and
-    // retained earnings tie to the statements the books came from.
-    case "rounding":
-      return "current-liability";
-    // Transfers between tracking categories: nothing, once each is matched.
-    // A balance left there is a current liability, as Xero places it; left off
-    // the sheet, the sheet would not balance by it.
-    case "tracking":
-      return "current-liability";
     default:
-      return "ignore";
+      return found.place;
   }
+}
+
+/**
+ * A code that reads as a chart code -- 470, 260DPH, 4-1000 -- rather than a
+ * bank account's id. A posting to one that the chart does not hold has no
+ * type, and is not a bank line.
+ */
+function looksLikeChartCode(code: string): boolean {
+  return /^\d{1,6}(?:[.-]\d{1,6})?[A-Za-z]{0,8}$/.test(code.trim());
 }
 
 export function computeBalanceSheet(options: {
@@ -249,6 +244,14 @@ export function computeBalanceSheet(options: {
    * carry -- and on a day with none, only the id.
    */
   nameFor?: (code: string) => string | undefined;
+  /**
+   * The books' bank accounts, by the id their lines post under. A posting to a
+   * code the chart does not hold is taken as a bank line -- this app posts the
+   * bank side against the account itself -- unless it reads as a chart code
+   * and is not one of these: then it is an account missing from the chart,
+   * and is set out as not placed.
+   */
+  bankAccounts?: ReadonlySet<string> | readonly string[];
 }): BalanceSheet {
   const { asAt, openingBalances, journals, chart } = options;
   const byCode = new Map(chart.map((a) => [a.code, a]));
@@ -283,6 +286,7 @@ export function computeBalanceSheet(options: {
   const shareholder = { opening: 0, movement: 0, closing: 0 };
   let profitForPeriod = 0;
   let profitEarlierYears = 0;
+  const notPlaced: NotPlacedLine[] = [];
 
   for (const code of [...codes].sort()) {
     const openingAmount = openingOf.get(code) ?? 0;
@@ -296,7 +300,10 @@ export function computeBalanceSheet(options: {
     // It is the only such posting, which is what makes the fallback safe --
     // but for depreciation on an asset type the chart has no contra account
     // for, posted by name: that belongs with the assets it wears down.
-    const type = account?.type ?? (/accumulated depreciation/i.test(code) ? "Fixed Asset" : "Bank");
+    const banks = options.bankAccounts;
+    const isBank = banks === undefined ? () => false : Array.isArray(banks) ? (c: string) => (banks as readonly string[]).includes(c) : (c: string) => (banks as ReadonlySet<string>).has(c);
+    const missing = account === undefined && !/accumulated depreciation/i.test(code) && looksLikeChartCode(code) && !isBank(code);
+    const type = missing ? "" : account?.type ?? (/accumulated depreciation/i.test(code) ? "Fixed Asset" : "Bank");
     const gathered = options.shareholderCurrentAccounts;
     if (
       (gathered === true || (typeof gathered === "function" && gathered(code))) &&
@@ -309,7 +316,18 @@ export function computeBalanceSheet(options: {
       continue;
     }
     const section = sectionFor(type, closing);
-    if (section === "ignore") continue;
+    if (section === "not-placed") {
+      notPlaced.push({
+        code,
+        name: account?.name ?? options.nameFor?.(code) ?? nameOf.get(code) ?? code,
+        type: account?.type.trim() ?? "",
+        inChart: account !== undefined,
+        opening: openingAmount,
+        movement,
+        closing,
+      });
+      continue;
+    }
 
     if (section === "profit-and-loss") {
       profitForPeriod += movement;
@@ -327,6 +345,24 @@ export function computeBalanceSheet(options: {
     const list = sections.get(section);
     if (list) list.push(line);
     else sections.set(section, [line]);
+  }
+
+  // Accounts nothing could place are on the sheet all the same, by which way
+  // their balance runs, so the sheet balances and says which they are: a debit
+  // among the current assets, a credit among the current liabilities.
+  for (const line of notPlaced) {
+    const section: Section = line.closing < 0 ? "current-liability" : "current-asset";
+    const shown: BalanceSheetLine = {
+      code: line.code,
+      name: `${line.name} (not placed: ${line.inChart ? "set its type" : "not in the chart"})`,
+      opening: line.opening,
+      movement: line.movement,
+      closing: line.closing,
+      notPlaced: true,
+    };
+    const list = sections.get(section);
+    if (list) list.push(shown);
+    else sections.set(section, [shown]);
   }
 
   if (shareholder.opening !== 0 || shareholder.movement !== 0 || shareholder.closing !== 0) {
@@ -426,6 +462,7 @@ export function computeBalanceSheet(options: {
     totalEquity: equity.total,
     profitForPeriod: flip(profitForPeriod),
     imbalance: netAssets - equity.total === 0 ? 0 : netAssets - equity.total,
+    notPlaced,
   };
 }
 

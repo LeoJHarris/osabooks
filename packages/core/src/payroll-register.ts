@@ -20,6 +20,7 @@
  * read back from the books (`w2Figures`). The employer's taxes, deductions and
  * contributions are one line each.
  */
+import { isCostType, placeOfType } from "./account-types.js";
 import type { Account } from "./chart.js";
 import { parseCsvRecords } from "./csv.js";
 import { parseDate } from "./dates.js";
@@ -422,8 +423,9 @@ export function findPayAccounts(chart: readonly Account[]): Partial<Record<PayAc
   for (const { id } of PAY_ACCOUNTS) {
     const rule = ACCOUNT_NAMES[id];
     const found = chart.find((a) => {
-      const expense = /expense|overhead|direct/i.test(a.type);
-      const liability = /liab/i.test(a.type);
+      const expense = isCostType(a.type);
+      const place = placeOfType(a.type)?.place;
+      const liability = place === "current-liability" || place === "non-current-liability";
       if (rule.expense ? !expense : !liability) return false;
       if (rule.not?.test(a.name) === true) return false;
       return rule.pattern.test(a.name);

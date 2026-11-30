@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType } from "./account-types.js";
 import type { Account } from "./chart.js";
 import type { Entity, EntityModel } from "./entities.js";
 import type { Cents } from "./money.js";
@@ -391,8 +392,8 @@ export function directionCaution(
   accountType: string,
 ): string | undefined {
   const type = accountType.trim().toLowerCase();
-  const spending = /expense|overhead|direct costs|cost of sales/.test(type);
-  const earning = /revenue|income|sales/.test(type);
+  const spending = isCostType(type);
+  const earning = isIncomeType(type);
   if (direction === "money in" && spending) {
     return "Money in to an expense account: correct only for a refund.";
   }

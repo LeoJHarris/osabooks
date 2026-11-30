@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { bookYears, record } from "../books.js";
 import { booksMoney, booksCurrency } from "../country.js";
@@ -18,8 +19,10 @@ import { parseAmount, localToday } from "@nzosa/core";
 // nothing is in this one yet, so the actual figures are not all 0.00.
 let year: number | null = null;
 
-const isIncome = (type: string): boolean => /revenue|income|sales/i.test(type);
-const isCost = (type: string): boolean => /expense|overhead|direct|cost/i.test(type);
+// By the one list of types: guessed from words, Unpaid Expense Claims -- a
+// liability -- was budgeted as an expense.
+const isIncome = (type: string): boolean => isIncomeType(type);
+const isCost = (type: string): boolean => isCostType(type);
 
 export function renderBudgets(): void {
   const body = $("budgets-body");

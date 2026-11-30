@@ -161,6 +161,13 @@ export interface StockCostJournal {
   cogsAccountCode?: string;
   /** Optional custom narration (used for single-item adjustments). */
   narration?: string;
+  /**
+   * Opening stock: what was already on hand when the books began, not bought
+   * or used up in the year. Its other side is the opening equity, never the
+   * cost of sales -- credited there, it made the year's cost of sales negative
+   * and the gross profit higher by the whole value of the stock.
+   */
+  opening?: true;
 }
 
 function itemFor(items: readonly StockItemLike[], code: string | undefined): StockItemLike | undefined {
@@ -267,9 +274,14 @@ export function trackStock(
           number: "",
           cost: -valueDelta as Cents,
           ...(move.item.inventoryAccountCode ? { inventoryAccountCode: move.item.inventoryAccountCode } : {}),
-          ...(adj.accountCode || move.item.cogsAccountCode
-            ? { cogsAccountCode: adj.accountCode ?? move.item.cogsAccountCode }
-            : {}),
+          // Opening stock goes against the opening equity (see `opening`), unless
+          // the adjustment itself names an account; the product's cost of sales
+          // account is for stock used up, not stock already there.
+          ...(adj.reason === "opening"
+            ? { opening: true as const, ...(adj.accountCode ? { cogsAccountCode: adj.accountCode } : {}) }
+            : adj.accountCode || move.item.cogsAccountCode
+              ? { cogsAccountCode: (adj.accountCode ?? move.item.cogsAccountCode) as string }
+              : {}),
           narration: `${REASON_LABELS[adj.reason]} — ${move.item.name}${adj.note?.trim() ? ` (${adj.note.trim()})` : ""}`,
         });
       }

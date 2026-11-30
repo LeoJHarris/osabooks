@@ -138,7 +138,7 @@ export {
   formatProfitAndLoss,
   summariseForOwner,
   formatOwnerSummary,
-  isKnownType,
+
   sectionForType,
   sectionsFromChart,
   gstWithin,
@@ -374,6 +374,7 @@ export {
 } from "./general-ledger.js";
 export type { GeneralLedgerRow, GeneralLedgerOptions } from "./general-ledger.js";
 export * from "./ir10.js";
+export * from "./account-types.js";
 export * from "./balance-sheet.js";
 export * from "./xero-check.js";
 export * from "./xero-history.js";

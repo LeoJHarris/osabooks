@@ -1,3 +1,4 @@
+import { isBalanceSheetType, isIncomeType } from "./account-types.js";
 import type { Cents } from "./money.js";
 import type { IsoDate } from "./dates.js";
 import type { Account } from "./chart.js";
@@ -133,7 +134,7 @@ export function defaultTier4Line(account: Pick<Account, "name" | "type">): Tier4
   const type = account.type.toLowerCase();
   if (/\bgst\b/.test(type) || /\bgst\b/.test(name)) return "gst";
   if (/income tax|resident withholding|\brwt\b/.test(name)) return "incomeTax";
-  if (/revenue|income|sales/.test(type) && !/expense/.test(type)) {
+  if (isIncomeType(type)) {
     if (/subscription|membership|levy|levies/.test(name)) return "membership";
     if (/service delivery|contract/.test(name)) return "serviceGrants";
     if (/grant|sponsor/.test(name)) return "generalGrants";
@@ -147,7 +148,9 @@ export function defaultTier4Line(account: Pick<Account, "name" | "type">): Tier4
   if (/loan|borrow|mortgage|overdraft/.test(name) || /non-current liability/.test(type)) return "loansReceived";
   if (/invest|shares|bonds|managed fund|unit trust/.test(name)) return "purchaseInvestments";
   if (/equity/.test(type)) return "otherReceived";
-  if (/liability|accounts (payable|receivable)|current asset|bank/.test(type)) {
+  // Any other balance-sheet account, by the one list of types: Unpaid
+  // Expense Claims is owed, not spent.
+  if (/liability|accounts (payable|receivable)|current asset|bank/.test(type) || isBalanceSheetType(type)) {
     if (/paye|kiwisaver|acc levy|wages payable|payroll/.test(name)) return "employee";
     return "otherReceived";
   }

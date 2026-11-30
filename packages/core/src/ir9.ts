@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType } from "./account-types.js";
 import type { Cents } from "./money.js";
 import type { IsoDate } from "./dates.js";
 import type { Account } from "./chart.js";
@@ -85,9 +86,10 @@ export function incomeAndExpenses(options: {
     const sum = totals.get(code);
     if (code === "" || sum === undefined || sum === 0) continue;
     if (options.only !== undefined && !options.only(account)) continue;
-    const type = account.type.toLowerCase();
-    if (/revenue|other income|sales/.test(type) && !/expense/.test(type)) income.push({ code, name: account.name, amount: -sum as Cents });
-    else if (/expense|overhead|direct cost|depreciation/.test(type)) expenses.push({ code, name: account.name, amount: sum as Cents });
+    // By the one list of types: guessed from words, Unpaid Expense Claims --
+    // a liability -- was counted among the expenses.
+    if (isIncomeType(account.type)) income.push({ code, name: account.name, amount: -sum as Cents });
+    else if (isCostType(account.type)) expenses.push({ code, name: account.name, amount: sum as Cents });
   }
   return { income, expenses };
 }

@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType, isProfitAndLossType } from "@nzosa/core";
 import { renderAuRentalSchedule, renderAuTax, renderBas, renderContractors, renderKrBusiness, renderKrRental, renderKrTax, renderKrVat, renderScheduleC, renderBudgetVsActual, renderProfitByClass, renderProfitByJob, renderPayrollTax, renderSalesTax, renderScheduleE, renderUsTax } from "./country-reports.js";
 import { attachmentsControl } from "./attachments-ui.js";
 import { renderDashboard } from "./dashboard-report.js";
@@ -258,8 +259,8 @@ function withEmptyAccounts(grouped: ReturnType<typeof groupProfitAndLoss>, showE
   for (const account of state.chart) {
     const code = account.code.trim();
     if (code === "" || shown.has(code) || account.inactive === true) continue;
-    const income = /revenue|sales|income/i.test(account.type);
-    const expense = /expense|overhead|direct cost|depreciation/i.test(account.type);
+    const income = isIncomeType(account.type);
+    const expense = isCostType(account.type);
     if (!income && !expense) continue;
     const label = `${account.name} - ${code}`;
     const kind = classOf(label);
@@ -1807,6 +1808,7 @@ export function balanceSheetOn(date: string): ReturnType<typeof computeBalanceSh
     chart: state.chart,
     shareholderCurrentAccounts: currentAccountsGathered(),
     profitInRetainedEarnings: company,
+    bankAccounts: banks().accounts,
   });
 }
 
@@ -1837,6 +1839,7 @@ function balanceSheetFor(year: number) {
       shareholderCurrentAccounts: gathered,
       currentYearFrom: taxYearStart(taxYearOf(date)),
       nameFor: bankName,
+      bankAccounts: banks().accounts,
     });
   // The same day a year earlier, as a column of its own; the opening and
   // movement columns make way for it.
@@ -2163,6 +2166,23 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
           "not balance; report this as a fault.";
   body.append(proof);
 
+  // Accounts no report could place: on the sheet so it balances, and named
+  // here, because until each has a type the profit may be wrong by them.
+  if (sheet.notPlaced.length > 0) {
+    const named = sheet.notPlaced
+      .slice(0, 6)
+      .map((l) => `${l.code} ${l.name}`.trim() + (l.inChart ? (l.type !== "" ? ` (type "${l.type}")` : " (no type)") : " (not in the chart)"))
+      .join("; ");
+    const more = sheet.notPlaced.length > 6 ? `, and ${sheet.notPlaced.length - 6} more` : "";
+    const warn = document.createElement("p");
+    warn.className = "journal-out";
+    warn.textContent =
+      `${sheet.notPlaced.length === 1 ? "One account is" : `${sheet.notPlaced.length} accounts are`} not placed: ${named}${more}. ` +
+      "Each is shown, marked, under current assets or liabilities so the sheet still balances. " +
+      "Set the type on Entities & accounts (or add the account to the chart); until then the profit may be wrong by them.";
+    body.append(warn);
+  }
+
   // Scope, said plainly.
   const entities = state.ledger.entities?.entities ?? [];
   if (entities.length > 1) {
@@ -2336,7 +2356,9 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
 /** An income or expense account: on the trial balance, its balance is the period's alone. */
 function periodAccount(code: string): boolean {
   const type = state.chart.find((a) => a.code.trim() === code.trim())?.type ?? "";
-  return /revenue|sales|income|expense|overhead|direct cost|depreciation/i.test(type) && !/current|fixed|asset|liabilit|equity/i.test(type);
+  // By the one list of types: guessed from words, Unpaid Expense Claims -- a
+  // liability -- showed only the period's movement, not its balance.
+  return isProfitAndLossType(type);
 }
 
 /**
@@ -5684,6 +5706,20 @@ export function renderReportsPage(): void {
   }
 
   if (report.unclassified.length > 0) {
+    // An account whose type no report knows is in neither statement's figures
+    // by its type: said where it cannot be missed, not only in the list.
+    const unplaced = report.unclassified.filter((line) => lineRoles()(line.code) === "No account type set");
+    if (unplaced.length > 0) {
+      const warn = document.createElement("p");
+      warn.className = "journal-out";
+      const total = unplaced.reduce((sum, line) => sum + line.net, 0);
+      warn.textContent =
+        `${unplaced.length === 1 ? "One account" : `${unplaced.length} accounts`} with ${money(total)} posted this period ` +
+        `${unplaced.length === 1 ? "has" : "have"} no type any report knows, so ${unplaced.length === 1 ? "it is" : "they are"} not in the profit: ` +
+        `${unplaced.slice(0, 6).map((line) => line.code).join("; ")}${unplaced.length > 6 ? ", and more" : ""}. ` +
+        "If it is income or an expense, set its type on Entities & accounts.";
+      body.append(warn);
+    }
     const h = document.createElement("h3");
     h.textContent = `Not in the profit figure (${report.unclassified.length})`;
     body.append(h);
@@ -6334,6 +6370,7 @@ function cashForecastFigures(today: string): { bank: number; buckets: ReturnType
     ...(opening ? { openingBalances: opening } : {}),
     journals: postedJournals(),
     chart: state.chart,
+    bankAccounts: ids,
   });
   let bank = 0;
   for (const part of [sheet.currentAssets, sheet.currentLiabilities]) {
@@ -6740,6 +6777,7 @@ function accountantPackage(year: number): { name: string; data: Uint8Array }[] {
       shareholderCurrentAccounts: currentAccountsGathered(),
       currentYearFrom: taxYearStart(taxYearOf(to)),
       nameFor: bankName,
+      bankAccounts: banks().accounts,
     });
     const sheetRows: (string | number)[][] = [[`Balance sheet as at ${to}`], ["Section", "Account", "Opening", "Movement", "Closing"]];
     for (const part of [sheet.currentAssets, sheet.nonCurrentAssets, sheet.currentLiabilities, sheet.nonCurrentLiabilities, sheet.equity]) {

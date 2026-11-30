@@ -1,3 +1,5 @@
+import { unknownTypesIn } from "@nzosa/core";
+import { unknownTypesSaid } from "../daily/account-type-notice.js";
 import { booksCountry, booksCurrency } from "../country.js";
 import { documentKey, jurisdictionOf, localToday } from "@nzosa/core";
 import {
@@ -165,7 +167,8 @@ function startupFiles(): StartupFile[] {
         state.persistent = await save(state.ledger);
         await applyChartColumns(parsed.accounts);
         await tidyChart();
-        return `${state.chart.length} accounts`;
+        const unknown = unknownTypesIn(parsed.accounts);
+        return `${state.chart.length} accounts${unknown.length > 0 ? `. ${unknownTypesSaid(unknown)}` : ""}`;
       },
     },
     {

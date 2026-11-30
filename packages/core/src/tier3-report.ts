@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType } from "./account-types.js";
 import type { Cents } from "./money.js";
 import type { IsoDate } from "./dates.js";
 import type { Account } from "./chart.js";
@@ -241,9 +242,9 @@ export function tier3Statements(options: {
     const end = atEnd.get(code) ?? 0;
     const start = atStart.get(code) ?? 0;
 
-    if (/revenue|other income|sales/.test(type) && !/expense/.test(type)) {
+    if (isIncomeType(type)) {
       if (year !== 0) push(revenue, tier3RevenueOf(account, ledgerLine), line(-year));
-    } else if (/expense|overhead|direct cost|depreciation/.test(type)) {
+    } else if (isCostType(type)) {
       if (year === 0) continue;
       if (ledgerLine === "incomeTax") incomeTax += year;
       else {

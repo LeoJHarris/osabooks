@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType } from "@nzosa/core";
 import { aiSuggest } from "./ai-backend.js";
 import { accountsFor, bankReach, gstLookups, invoiceBalanceMap, linesWithUncodedPart, nothingHasAnswered, unregisteredCode } from "./books.js";
 import { classificationToRate, knownCodes, rateLabel, suggest } from "./reconcile.js";
@@ -171,8 +172,6 @@ export function forgetAiSuggestions(): void {
 /** Where a suggestion came from when it was the list of known businesses. */
 export const DIRECTORY_VIA = "known business list";
 
-/** Account types money spent can be coded to. */
-const SPENDING = /expense|overhead|direct cost|cost of sales|depreciation/i;
 
 let directoryFor: { ledger: unknown; chart: unknown } | null = null;
 
@@ -196,7 +195,7 @@ export function suggestFromDirectory(): number {
   const model = state.ledger.entities ?? emptyEntityModel();
   const byId = new Map(model.entities.map((entity) => [entity.id, entity]));
   const labels = knownCodes(state.rules, state.ledger.overrides ?? {}, state.chart);
-  const spending = state.chart.filter((account) => SPENDING.test(account.type ?? "") && account.code.trim() !== "");
+  const spending = state.chart.filter((account) => isCostType(account.type ?? "") && account.code.trim() !== "");
   // The books' own country's list: New Zealand's, Australia's, the United States'.
   const country = booksCountry().id;
   let got = 0;
@@ -408,7 +407,7 @@ export function whatWouldBeAsked(lines: readonly Suggestion[], howMany = AI_BATC
  * back from Accept all, for somebody to choose the invoice instead.
  */
 function invoiceCaution(id: string, type: string): string | undefined {
-  if (!/revenue|income|sales/i.test(type)) return undefined;
+  if (!isIncomeType(type)) return undefined;
   const transaction = state.ledger.transactions.find((t) => t.id === id);
   if (transaction === undefined || transaction.amount <= 0) return undefined;
   const best = invoiceCandidates(transaction, {

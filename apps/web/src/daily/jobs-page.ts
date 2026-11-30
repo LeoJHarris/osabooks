@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { postedJournals, record } from "../books.js";
 import { booksMoney } from "../country.js";
@@ -39,12 +40,12 @@ export async function keepJobs(next: JobsHeld, what: string): Promise<void> {
 
 /** Which side of a profit an account is on, from its type. */
 export function profitSide(): (code: string) => "income" | "cost" | null {
-  const income = /revenue|income|sales/i;
-  const cost = /expense|overhead|direct|cost/i;
+  // By the one list of types: guessed from words, Unpaid Expense Claims -- a
+  // liability -- was counted as an expense.
   const sides = new Map<string, "income" | "cost">();
   for (const a of state.chart) {
-    if (income.test(a.type)) sides.set(a.code.trim(), "income");
-    else if (cost.test(a.type)) sides.set(a.code.trim(), "cost");
+    if (isIncomeType(a.type)) sides.set(a.code.trim(), "income");
+    else if (isCostType(a.type)) sides.set(a.code.trim(), "cost");
   }
   return (code) => sides.get(code) ?? null;
 }

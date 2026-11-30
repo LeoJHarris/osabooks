@@ -1,3 +1,4 @@
+import { isCostType, isIncomeType, isProfitAndLossType } from "@nzosa/core";
 import { moduleOn } from "../modules.js";
 import {
   AU_RENTAL_SCHEDULE,
@@ -304,7 +305,7 @@ export function renderPayrollTax(body: HTMLElement, year: number): void {
   const byCode = new Map<string, (typeof kinds)[number]["id"]>();
   for (const account of state.chart) {
     const liability = /liab/i.test(account.type);
-    const expense = /expense|overhead|direct/i.test(account.type);
+    const expense = isCostType(account.type);
     const found = kinds.find((k) => k.pattern.test(account.name));
     if (found === undefined) continue;
     // Wages are an expense; each tax is read from its payable account.
@@ -426,9 +427,9 @@ export function renderBudgetVsActual(body: HTMLElement, year: number): void {
     body.append(note(`No budget for ${year}. Set one on the Budgets page.`));
     return;
   }
-  const incomeType = /revenue|income|sales/i;
-  const costType = /expense|overhead|direct|cost/i;
-  const accounts = state.chart.filter((a) => incomeType.test(a.type) || costType.test(a.type));
+  // By the one list of types: guessed from words, Unpaid Expense Claims -- a
+  // liability -- was counted as an expense.
+  const accounts = state.chart.filter((a) => isProfitAndLossType(a.type));
   const actual = new Map<string, number>();
   // The books' own year, as the Reports page's year is: July to June in Australia.
   const from = taxYearStart(year);
@@ -478,7 +479,7 @@ export function renderBudgetVsActual(body: HTMLElement, year: number): void {
     tbody.append(tr);
   };
   for (const side of ["income", "cost"] as const) {
-    const rows = accounts.filter((a) => (side === "income" ? incomeType.test(a.type) : !incomeType.test(a.type) && costType.test(a.type)));
+    const rows = accounts.filter((a) => (side === "income" ? isIncomeType(a.type) : isCostType(a.type)));
     let b = 0;
     let a2 = 0;
     for (const account of rows) {
@@ -1391,9 +1392,9 @@ function profitByColumns(
   const title = document.createElement("h3");
   title.textContent = `Profit and loss by ${what} — ${from} to ${to}`;
   body.append(title);
-  const incomeType = /revenue|income|sales/i;
-  const costType = /expense|overhead|direct|cost/i;
-  const accounts = state.chart.filter((a) => incomeType.test(a.type) || costType.test(a.type));
+  // By the one list of types: guessed from words, Unpaid Expense Claims -- a
+  // liability -- was counted as an expense.
+  const accounts = state.chart.filter((a) => isProfitAndLossType(a.type));
   const codes = new Set(accounts.map((a) => a.code.trim()));
   const columns = profitAndLossByClass(postedJournals(), assigned, (code) => codes.has(code), {
     from,
@@ -1432,7 +1433,7 @@ function profitByColumns(
   const net = columns.map(() => 0);
   for (const side of ["income", "cost"] as const) {
     const rows = accounts.filter((a) =>
-      side === "income" ? incomeType.test(a.type) : !incomeType.test(a.type) && costType.test(a.type),
+      side === "income" ? isIncomeType(a.type) : isCostType(a.type),
     );
     const sums = columns.map(() => 0);
     for (const account of rows) {

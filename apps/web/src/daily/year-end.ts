@@ -1,3 +1,4 @@
+import { isCostType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { moduleOn } from "../modules.js";
 import {
@@ -91,7 +92,7 @@ function journalTable(journal: PostedJournal): HTMLTableElement {
 let vehicleDraft: VehicleUse | null = null;
 
 function isExpense(type: string): boolean {
-  return /expense|overhead|direct cost|depreciation/i.test(type);
+  return isCostType(type);
 }
 
 function vehicleEditor(draft: VehicleUse, entities: Entity[], year: number): HTMLElement {

@@ -1,3 +1,4 @@
+import { placeOfType } from "./account-types.js";
 import type { Cents } from "./money.js";
 import type { IsoDate } from "./dates.js";
 import { parseAmount } from "./money.js";
@@ -54,16 +55,22 @@ export interface TrialBalance {
  * without its Account Class column. Empty for a type not recognised.
  */
 export function classFromType(type: string): string {
-  const t = type.trim().toLowerCase();
-  if (t === "") return "";
-  if (["revenue", "sales", "other income", "income"].includes(t)) return "Revenue";
-  if (["direct costs", "expense", "expenses", "overhead", "overheads", "depreciation"].includes(t)) return "Expense";
-  if (t.includes("equity") || t === "retained earnings") return "Equity";
-  if (t.includes("liabilit") || t === "accounts payable" || t === "gst" || t === "historical" || t === "rounding" || t === "unpaid expense claims") {
-    return "Liability";
+  const found = placeOfType(type);
+  if (found === null) return "";
+  if (found.statement === "profit-and-loss") {
+    return found.place === "trading" || found.place === "otherIncome" ? "Revenue" : "Expense";
   }
-  if (t.includes("asset") || ["bank", "inventory", "prepayment", "accounts receivable", "tracking"].includes(t)) return "Asset";
-  return "";
+  switch (found.place) {
+    case "equity":
+      return "Equity";
+    case "current-liability":
+    case "non-current-liability":
+    // GST is owed more often than it is owing; a refund due reads as a negative liability.
+    case "gst":
+      return "Liability";
+    default:
+      return "Asset";
+  }
 }
 
 const REQUIRED = ["Account", "Account Type"];

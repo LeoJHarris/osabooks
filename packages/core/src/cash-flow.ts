@@ -1,3 +1,4 @@
+import { isProfitAndLossType } from "./account-types.js";
 import type { DateRange } from "./dates.js";
 import type { Cents } from "./money.js";
 import type { Transaction } from "./types.js";
@@ -87,7 +88,7 @@ export function cashFlowActivity(type: string | null, name = ""): CashFlowActivi
   if (/drawings|funds introduced|dividends? paid/.test(n)) return "financing";
   // Income and expenses are operating whatever they are called: "Mortgage
   // interest" is interest paid, not the mortgage, and went under financing.
-  if (/^(revenue|sales|income|other income|expense|expenses|overhead|direct costs?|cost of sales|depreciation)$/.test(t)) {
+  if (isProfitAndLossType(t)) {
     return "operating";
   }
   // The name first where it says more than the type: a "Loan" filed as a
