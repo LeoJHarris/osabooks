@@ -64,3 +64,18 @@ test("among Xero's exports, the report is still the coding history", () => {
   ]);
   assert.notEqual(identifyExport(text).kind, "bank");
 });
+
+test("Xero's Bank Revaluations account is not a bank, though it is named for one", () => {
+  // 497 Bank Revaluations is on the profit and loss: its rows are the other
+  // side of a revaluation, not money in a bank.
+  const text = file([
+    row("2025-08-31", "Revaluation", "", "Bank Revaluation", "", 0, 16.7, "497 - Bank Revaluations", "091", "USD Bank Account", "Asset"),
+    row("2025-08-31", "Revaluation", "", "Bank Revaluation", "", 16.7, 0, "USD Bank Account", "497", "Bank Revaluations", "Bank Revaluations"),
+    row("2025-09-01", "Coffee", "Totara Cafe", "Spend Money", "", 0, 6.5, "420 - Entertainment", "090", "Business Bank Account", "Asset"),
+  ]);
+  const result = importFile(text, { file: "all.csv", importer: "xero-bank" });
+  assert.deepEqual(
+    result.transactions.map((t) => t.extras.accountLabel),
+    ["USD Bank Account", "Business Bank Account"],
+  );
+});

@@ -1,3 +1,4 @@
+import { canonicalType, isProfitAndLossType } from "../account-types.js";
 import { findHeaderRow } from "../csv.js";
 import { parseAmount } from "../money.js";
 import { parseDate } from "../dates.js";
@@ -87,7 +88,10 @@ export const xeroBank: Importer = {
       // account Xero types as income, an expense or equity is never one.
       const type = cells.get("Account Type");
       if (/expense|overhead|direct|revenue|income|sales|equity|depreciation/i.test(type)) return false;
-      return /bank/i.test(type) || cells.get("Account Code").trim() === "" || BANKISH.test(name);
+      // Xero's currency accounts (Bank Revaluations and the rest) are on the
+      // profit and loss, though one is named for a bank.
+      if (isProfitAndLossType(type)) return false;
+      return canonicalType(type) === "bank" || cells.get("Account Code").trim() === "" || BANKISH.test(name);
     };
 
     for (const record of rows) {

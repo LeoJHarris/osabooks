@@ -78,6 +78,7 @@ import {
   documentSource,
   historicalAccountIn,
   isLiabilityType,
+  canonicalType,
 } from "@nzosa/core";
 import type {
   DocumentKey,
@@ -133,10 +134,12 @@ const RECEIPT_ACCOUNT_KEY = "nzosa.receiptAccount";
  * and not a control, tax or prepaid account.
  */
 function receiptAccounts(): { value: string; label: string }[] {
-  const fits = /current asset|bank|cash/i;
+  // By the one list of types: a bank or a current asset. Matched on the word
+  // "bank", Xero's 497 Bank Revaluations -- an expense -- was offered here.
+  const fits = (type: string): boolean => canonicalType(type) === "bank" || canonicalType(type) === "current asset";
   const never = /gst|vat|payable|receivable|tax|provision|prepay|inventory|stock|suspense|rounding|historical|tracking|bond|loan|depreciation|held by|manager|agent/i;
   return state.chart
-    .filter((a) => fits.test(a.type) && !never.test(`${a.type} ${a.name}`))
+    .filter((a) => fits(a.type) && !never.test(`${a.type} ${a.name}`))
     .filter((a) => (a.ledgerAccount ?? "").trim() === "")
     .map((a) => ({ value: a.code.trim() === "" ? a.name : `${a.name} - ${a.code.trim()}`, label: `${a.code ? `${a.code} ` : ""}${a.name}` }))
     .sort((a, b) => a.label.localeCompare(b.label));
