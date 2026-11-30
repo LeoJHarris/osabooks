@@ -200,7 +200,7 @@ function sectionFor(type: string, balance: Cents): Section {
  * bank account's id. A posting to one that the chart does not hold has no
  * type, and is not a bank line.
  */
-function looksLikeChartCode(code: string): boolean {
+export function looksLikeChartCode(code: string): boolean {
   return /^\d{1,6}(?:[.-]\d{1,6})?[A-Za-z]{0,8}$/.test(code.trim());
 }
 

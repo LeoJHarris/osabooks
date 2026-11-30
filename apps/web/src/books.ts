@@ -2514,6 +2514,35 @@ export async function addDisposalAccounts(): Promise<number> {
   return added.length;
 }
 
+/**
+ * Add one account the books already post to and the chart does not hold, so
+ * what is posted there is placed. It goes to the entity its code's ending
+ * belongs to (470KC beside 710KC), or the only entity. False when the chart
+ * has the code already.
+ */
+export async function addPostedAccount(code: string, name: string, type: string): Promise<boolean> {
+  const wanted = code.trim();
+  if (wanted === "" || state.chart.some((a) => a.code.trim() === wanted)) return false;
+  const account: Account = { code: wanted, name: name.trim() || wanted, type, taxCode: "No GST", description: "" };
+  const ending = (c: string): string => c.trim().replace(/^[0-9.-]+/, "");
+  const before = state.chart;
+  const chart = [...state.chart, account];
+  state.chart = chart;
+  const model = state.ledger.entities;
+  if (model !== undefined && model.entities.length > 0) {
+    const sibling = before.find((a) => a.code.trim() !== "" && ending(a.code) === ending(wanted) && model.accounts[accountEntityKey(a)] !== undefined);
+    const entity = sibling !== undefined ? model.accounts[accountEntityKey(sibling)] : model.entities.length === 1 ? model.entities[0]!.id : undefined;
+    const accounts = entity === undefined ? model.accounts : { ...model.accounts, [accountEntityKey(account)]: entity };
+    state.ledger = { ...state.ledger, chart, entities: { ...model, accounts } };
+    state.persistent = await savePart(state.ledger, "chart", "entities");
+  } else {
+    state.ledger = { ...state.ledger, chart };
+    state.persistent = await savePart(state.ledger, "chart");
+  }
+  await record("chartImport", `Added ${wanted} ${account.name} (${type}), already posted to`, before, chart);
+  return true;
+}
+
 function depreciationJournals(): PostedJournal[] {
   // The matching and the arithmetic are in core, where they are tested. The
   // `resolveAccount` this used to take was never read.

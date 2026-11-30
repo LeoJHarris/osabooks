@@ -5062,3 +5062,9 @@ tr.row-found td { background: color-mix(in srgb, var(--accent) 18%, transparent)
 .connect-buttons { display: flex; gap: 0.5rem; margin-top: 1rem; }
 .connect-signin { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.75rem; }
 .connect-said { color: var(--muted); min-height: 1.2em; }
+
+/* What needs attention in the books (daily/needs-attention.ts). */
+.needs-attention summary { cursor: pointer; font-weight: 600; }
+.needs-attention ul { margin: 0.5rem 0 0; padding-left: 1.25rem; }
+.needs-attention li { margin: 0.35rem 0; }
+.needs-attention-add { display: inline-flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }

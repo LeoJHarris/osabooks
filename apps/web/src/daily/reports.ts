@@ -18,6 +18,7 @@ import { anyModuleOn, moduleOn, previousSystem } from "../modules.js";
 import { agedCsv, agedFor, agedTotal, renderAged } from "./aged-report.js";
 import { renderBankReconcile, bankReconcileCsv } from "./bank-reconcile-report.js";
 import { redraw, showPage } from "../app.js";
+import { needsAttentionSection } from "./needs-attention.js";
 import {
   recordFiledReturn,
   varianceInput,
@@ -5224,6 +5225,8 @@ export function renderReportsPage(): void {
   if (home) {
     $("reports-hint").textContent =
       "Choose a report. Star the ones you use most and they stay at the top.";
+    const attentionHome = needsAttentionSection("reports");
+    if (attentionHome !== null) body.append(attentionHome);
     renderReportsHome(body);
     return;
   }
@@ -5241,6 +5244,9 @@ export function renderReportsPage(): void {
     redraw("reports");
   });
   body.append(back);
+  // What needs attention in the books, above every report it can reach.
+  const attention = needsAttentionSection("reports");
+  if (attention !== null) body.append(attention);
   // Amounts in another currency with no rate to convert them, or before the
   // first rate held, or no account for exchange differences: said above any
   // report they reach, not only on Currencies (code review of 20 November,
