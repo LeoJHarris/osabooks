@@ -512,15 +512,19 @@ if (typeof document !== "undefined") {
 export function keepingFocus(draw: () => void): void {
   const active = document.activeElement;
   const recent = (at: number): boolean => performance.now() - at < 1000;
-  const field =
-    active instanceof HTMLElement && active.matches(FIELDS)
-      ? active
-      : changing !== null && recent(changing.at) && changing.field.isConnected
-        ? changing.field
-        : null;
+  // Focus has left the field only while its change is handled: then the
+  // person is on the way somewhere, and the Tab or press says where. A field
+  // still focused is where they are, and stays theirs whatever was pressed
+  // before: a redraw while typing in it must not move them on.
+  const leaving = !(active instanceof HTMLElement && active.matches(FIELDS));
+  const field = !leaving
+    ? (active as HTMLElement)
+    : changing !== null && recent(changing.at) && changing.field.isConnected
+      ? changing.field
+      : null;
   const scope = field?.closest<HTMLElement>('section[id^="page-"]') ?? null;
   const index = field !== null && scope !== null ? focusable(scope).indexOf(field) : -1;
-  const move = going !== null && recent(going.at) ? going : null;
+  const move = leaving && going !== null && recent(going.at) ? going : null;
   draw();
   if (field === null || scope === null || index < 0 || field.isConnected) return;
   const wanted =

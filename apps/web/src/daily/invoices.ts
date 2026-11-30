@@ -1877,6 +1877,23 @@ export function renderInvoices(): void {
       ? invoice.entityId === state.entityFilter
       : invoice.lines.some((l) => model.accounts[l.accountCode.trim()] === state.entityFilter));
   const shows = (invoice: Invoice): boolean => (!billsAvailable() || invoice.kind === "sales") && inEntity(invoice);
+  // Invoices that belong to no entity at all are seen only under All entities: said, not hidden.
+  if (state.entityFilter !== "") {
+    const nobody = (state.ledger.invoices ?? []).filter(
+      (i) =>
+        (!billsAvailable() || i.kind === "sales") &&
+        i.entityId === undefined &&
+        !i.lines.some((l) => model.accounts[l.accountCode.trim()] !== undefined),
+    ).length;
+    if (nobody > 0) {
+      body.append(
+        note(
+          `${nobody} ${nobody === 1 ? "invoice is" : "invoices are"} not shown: ${nobody === 1 ? "it belongs" : "they belong"} to no entity ` +
+            "(neither the invoice nor its accounts are given one). Choose All entities to see them, or give the accounts an entity on Entities & accounts.",
+        ),
+      );
+    }
+  }
   if (billsAvailable() && (state.ledger.invoices ?? []).some((i) => i.kind === "purchase")) {
     body.append(note("Bills are on the Bills page."));
   }
