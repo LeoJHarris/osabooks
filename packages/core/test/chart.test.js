@@ -29,7 +29,10 @@ test("tax codes in other words are read, not taken as standard-rated", async () 
   assert.deepEqual(accountTreatment(a("Non-taxable")), { treatment: "out-of-scope", side: "none" });
   assert.deepEqual(accountTreatment(a("N-T")), { treatment: "out-of-scope", side: "none" });
   assert.deepEqual(accountTreatment(a("FRE")), { treatment: "zero-rated" });
-  assert.deepEqual(accountTreatment(a("E")), { treatment: "exempt", side: "none" });
+  // "E" and "EXP" read like somebody's own code for expenses: named, not guessed.
+  assert.equal(accountTreatment(a("E")), null);
+  assert.equal(accountTreatment(a("Exp")), null);
+  assert.deepEqual(unreadTaxCodesIn([a("Exp")]), ["Exp"]);
   assert.deepEqual(accountTreatment(a("CAP")), { treatment: "standard", side: "purchases" });
   // What every chart online holds reads as it always has.
   assert.deepEqual(accountTreatment(a("15% GST on Expenses")), { treatment: "standard", side: "purchases" });

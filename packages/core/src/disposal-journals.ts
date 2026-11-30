@@ -200,9 +200,14 @@ export function disposalAccountsNeeded(
   return [...out.values()];
 }
 
-/** The letters after a code's number: "KC" in 710KC, "" in 710. */
-function codeEnding(code: string): string {
-  return code.trim().replace(/^[0-9]+/, "");
+/**
+ * The letters a code ends in, which name its entity: "KC" in 710KC, "" in 710
+ * -- and "" in 1-2000. Everything after the leading digits was taken, which
+ * made MYOB's 1-2000 end in "-2000": no other account ever shared it, so a
+ * sale's outcome never found the chart's own loss account.
+ */
+export function codeEnding(code: string): string {
+  return /[A-Za-z]+$/.exec(code.trim())?.[0] ?? "";
 }
 
 /**

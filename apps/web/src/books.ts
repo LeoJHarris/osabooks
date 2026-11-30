@@ -52,6 +52,7 @@ import {
   depreciationJournals as coreDepreciationJournals,
   disposalJournals as coreDisposalJournals,
   disposalAccountsNeeded as coreDisposalAccountsNeeded,
+  codeEnding,
   proceedsFromDisposalJournals,
   decodeText,
   invoiceBalancesFor,
@@ -2483,7 +2484,7 @@ export function disposalAccountsMissing(): { role: string; code: string; name: s
 export async function addDisposalAccounts(): Promise<number> {
   const missing = disposalAccountsMissing();
   if (missing.length === 0) return 0;
-  const ending = (code: string): string => code.trim().replace(/^[0-9]+/, "");
+  const ending = codeEnding;
   const model = state.ledger.entities;
   const added: Account[] = missing.map((m) => ({
     code: m.code,
@@ -2576,11 +2577,16 @@ export function stockAccounts(): { inventory?: { code: string; name: string }; c
  * retained earnings; failing both, an equity account by name.
  */
 export function openingStockAccount(): { code: string; name: string } | undefined {
-  const type = (a: Account): string => a.type.trim().toLowerCase();
+  // By the list's own names, so "Owner's Equity" is equity. Failing those by
+  // name, the chart's only equity account: with none found, opening stock was
+  // not posted at all, and nothing said so.
+  const type = (a: Account): string => canonicalType(a.type);
+  const equity = state.chart.filter((a) => a.code.trim() !== "" && type(a) === "equity");
   const found =
     state.chart.find((a) => type(a) === "historical") ??
     state.chart.find((a) => type(a) === "retained earnings") ??
-    state.chart.find((a) => type(a) === "equity" && /opening|retained/i.test(a.name));
+    equity.find((a) => /opening|retained/i.test(a.name)) ??
+    (equity.length === 1 ? equity[0] : undefined);
   return found === undefined ? undefined : { code: found.code.trim(), name: found.name };
 }
 
