@@ -110,3 +110,22 @@ test("the fingerprint changes with what is wrong, not with ordinary amounts", ()
   assert.equal(bookProblemsFingerprint(one), bookProblemsFingerprint(more));
   assert.notEqual(bookProblemsFingerprint(one), bookProblemsFingerprint(two));
 });
+
+test("a sale's stand-in carries the type it is added with; anything else carries none", () => {
+  const problems = bookProblems({
+    chart: CHART,
+    journals: [
+      journal("2027-01-15", "disposal", ["470", 45000, "Loss on Sale of Fixed Assets"], ["1-1100", -45000]),
+      journal("2027-01-16", "disposal", ["301", -2000, "Capital Gain (Loss) on Disposal of Assets"], ["1-1100", 2000]),
+      journal("2027-01-17", "disposal", ["300", -1000, "Depreciation Recovered"], ["1-1100", 1000]),
+      // The same name, posted by something other than a sale: not known.
+      journal("2027-01-18", "journal", ["471", 500, "Loss on Sale of Fixed Assets"], ["1-1100", -500]),
+    ],
+    bankAccounts: [],
+  });
+  const typeOf = (code) => problems.find((p) => p.code === code)?.type;
+  assert.equal(typeOf("470"), "Expense");
+  assert.equal(typeOf("301"), "Other Income");
+  assert.equal(typeOf("300"), "Other Income");
+  assert.equal(typeOf("471"), undefined);
+});

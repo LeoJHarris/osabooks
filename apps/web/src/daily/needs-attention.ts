@@ -92,7 +92,10 @@ function addAccountControl(problem: BookProblem, page: "reports" | "entities"): 
   const add = document.createElement("button");
   add.type = "button";
   add.textContent = `Add ${problem.code} to the chart`;
-  add.disabled = true;
+  // A stand-in the app posted to has a known type: chosen already, still
+  // open to change.
+  if (problem.type !== undefined && ACCOUNT_TYPES.some(([value]) => value === problem.type)) type.value = problem.type;
+  add.disabled = type.value === "";
   type.addEventListener("change", () => {
     add.disabled = type.value === "";
   });
