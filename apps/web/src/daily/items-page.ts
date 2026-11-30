@@ -1,6 +1,6 @@
 import { isCostType, isIncomeType, canonicalType } from "@nzosa/core";
 import { redraw } from "../app.js";
-import { postedJournals, reclassify, record, saveManualJournals, stockAccounts, stockTracked } from "../books.js";
+import { openingStockAccount, postedJournals, reclassify, record, saveManualJournals, stockAccounts, stockTracked } from "../books.js";
 import { booksCountry, booksCurrency, booksMoney, noSalesTax } from "../country.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
@@ -250,8 +250,17 @@ function openAdjustModal(stocked: readonly Item[], tracked: ReturnType<typeof st
     const inventory = stockAccounts().inventory;
     const opening = state.ledger.openingBalances?.accounts ?? {};
     const already = inventory !== undefined ? (opening[inventory.code] ?? 0) : 0;
+    const against = openingStockAccount();
+    if (against === undefined) {
+      // Nowhere to post it: said before it is saved, not found missing later.
+      openingHint.textContent =
+        "Opening stock is posted against the opening equity, and the chart has no account to take it: " +
+        "no Historical Adjustment or Retained Earnings account, and not one Equity account to use. " +
+        "Add one on Entities & accounts first, or it will not reach the books.";
+      return;
+    }
     openingHint.textContent =
-      "Opening stock is posted against the opening equity, not the cost of sales." +
+      `Opening stock is posted against ${against.code} ${against.name}, not the cost of sales.` +
       (already !== 0
         ? ` ${inventory?.code} ${inventory?.name} already has an opening balance of ${(already / 100).toFixed(2)}: ` +
           "if that already includes this stock, saving it here would count it twice."
