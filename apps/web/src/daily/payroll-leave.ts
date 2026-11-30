@@ -328,7 +328,7 @@ export function renderLeave(
   if (taken.length > 0) {
     const list = document.createElement("table");
     list.className = "report-table owner-table";
-    list.innerHTML = "<thead><tr><th>Employee</th><th>Kind</th><th>Dates</th><th>Days</th><th>Note</th><th></th></tr></thead>";
+    list.innerHTML = "<thead><tr><th>Employee</th><th>Kind</th><th>Dates</th><th class='report-amount'>Days</th><th>Note</th><th></th></tr></thead>";
     const lb = document.createElement("tbody");
     for (const entry of [...taken].sort((a, b) => b.from.localeCompare(a.from))) {
       const tr = document.createElement("tr");
