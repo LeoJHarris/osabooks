@@ -217,10 +217,11 @@ export function bookProblems(options: BookProblemsOptions): BookProblem[] {
 
 /**
  * A short fingerprint of the problems, for telling whether they changed since
- * they were last sent: kinds, codes and counts, not amounts, so ordinary
- * bookkeeping on an account already listed does not send them again.
+ * they were last sent: what each is, its name, its count and the accounts it
+ * touches -- not amounts, so ordinary bookkeeping on an account already
+ * listed does not send them again, but a rename does.
  */
 export function bookProblemsFingerprint(problems: readonly BookProblem[]): string {
-  return problems.map((p) => `${p.key}=${p.count}`).join("|");
+  return problems.map((p) => `${p.key}=${p.count}:${p.name}:${p.accounts.join(",")}`).join("|");
 }
 

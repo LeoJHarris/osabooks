@@ -59,8 +59,10 @@ declare
   keys text[] := '{}';
   open_count integer;
 begin
-  if not public.has_role(book, array['owner', 'bookkeeper', 'accountant', 'readonly']::public.book_role[]) then
-    raise exception 'not a member of these books' using errcode = '42501';
+  -- Those who keep the books. A read-only member's list is not taken: it
+  -- could otherwise mark every open problem resolved.
+  if not public.has_role(book, array['owner', 'bookkeeper', 'accountant']::public.book_role[]) then
+    raise exception 'not one who keeps these books' using errcode = '42501';
   end if;
   if problems is null or jsonb_typeof(problems) <> 'array' then
     raise exception 'problems must be a list' using errcode = '22023';

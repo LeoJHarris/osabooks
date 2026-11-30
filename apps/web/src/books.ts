@@ -1,4 +1,4 @@
-import { isCostOfSalesType, canonicalType } from "@nzosa/core";
+import { isCostOfSalesType, canonicalType, isProfitAndLossType } from "@nzosa/core";
 import { redraw, showPage } from "./app.js";
 import { filedByPeriod, filedKey, sameRegistration,
   betweenEntityJournals,
@@ -2523,15 +2523,27 @@ export async function addDisposalAccounts(): Promise<number> {
 export async function addPostedAccount(code: string, name: string, type: string): Promise<boolean> {
   const wanted = code.trim();
   if (wanted === "" || state.chart.some((a) => a.code.trim() === wanted)) return false;
-  const account: Account = { code: wanted, name: name.trim() || wanted, type, taxCode: "No GST", description: "" };
-  const ending = (c: string): string => c.trim().replace(/^[0-9.-]+/, "");
+  // No tax code for income or an expense: while missing, its lines were taken
+  // as standard-rated, and "No GST" here would quietly take them off the GST
+  // return. The person sets it; a balance-sheet account carries none.
+  const taxCode = isProfitAndLossType(type) ? "" : "No GST";
+  const account: Account = { code: wanted, name: name.trim() || wanted, type, taxCode, description: "" };
+  // The letters a code ends in name its entity (470KC beside 710KC).
+  const ending = (c: string): string => /[A-Za-z]+$/.exec(c.trim())?.[0] ?? "";
   const before = state.chart;
   const chart = [...state.chart, account];
   state.chart = chart;
   const model = state.ledger.entities;
   if (model !== undefined && model.entities.length > 0) {
-    const sibling = before.find((a) => a.code.trim() !== "" && ending(a.code) === ending(wanted) && model.accounts[accountEntityKey(a)] !== undefined);
-    const entity = sibling !== undefined ? model.accounts[accountEntityKey(sibling)] : model.entities.length === 1 ? model.entities[0]!.id : undefined;
+    // Whose its ending says, where it says one entity's; a plain code in books
+    // whose plain codes belong to several entities is left for the person.
+    const owners = new Set(
+      before
+        .filter((a) => a.code.trim() !== "" && ending(a.code) === ending(wanted))
+        .map((a) => model.accounts[accountEntityKey(a)])
+        .filter((id): id is string => id !== undefined),
+    );
+    const entity = owners.size === 1 ? [...owners][0] : model.entities.length === 1 ? model.entities[0]!.id : undefined;
     const accounts = entity === undefined ? model.accounts : { ...model.accounts, [accountEntityKey(account)]: entity };
     state.ledger = { ...state.ledger, chart, entities: { ...model, accounts } };
     state.persistent = await savePart(state.ledger, "chart", "entities");

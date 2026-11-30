@@ -17,11 +17,13 @@ import { state } from "../state.js";
 import { openCloudBookId } from "../store.js";
 import { ACCOUNT_TYPES } from "./entities.js";
 
-let cached: { ledger: unknown; chart: unknown; problems: BookProblem[] } | null = null;
+let cached: { ledger: unknown; chart: unknown; rules: unknown; problems: BookProblem[] } | null = null;
 
 /** The books' problems now, worked out once per change to them. */
 export function problemsNow(): BookProblem[] {
-  if (cached !== null && cached.ledger === state.ledger && cached.chart === state.chart) return cached.problems;
+  // The postings come from the ledger, the chart and the coding rules: a
+  // change to any of them can change what is wrong.
+  if (cached !== null && cached.ledger === state.ledger && cached.chart === state.chart && cached.rules === state.rules) return cached.problems;
   let problems: BookProblem[] = [];
   try {
     problems = bookProblems({ chart: state.chart, journals: postedJournals(), bankAccounts: banks().accounts });
@@ -30,7 +32,7 @@ export function problemsNow(): BookProblem[] {
     // page. Said in the console, where a fault report would look.
     console.error("needs attention:", error);
   }
-  cached = { ledger: state.ledger, chart: state.chart, problems };
+  cached = { ledger: state.ledger, chart: state.chart, rules: state.rules, problems };
   noteOnServer(problems);
   return problems;
 }
