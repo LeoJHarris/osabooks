@@ -14,6 +14,7 @@
  */
 import { isKnownType } from "./account-types.js";
 import { looksLikeChartCode } from "./balance-sheet.js";
+import { disposalStandInType } from "./disposal-journals.js";
 import { unreadTaxCodesIn, type Account } from "./chart.js";
 import type { PostedJournal } from "./posting.js";
 
@@ -50,6 +51,11 @@ export interface BookProblem {
   to?: string;
   /** In plain words, for the person keeping the books. */
   said: string;
+  /**
+   * For a missing account, the type it is known to be, where the app put it
+   * there as a stand-in (a sale's loss, gain or depreciation recovered).
+   */
+  type?: string;
 }
 
 export interface BookProblemsOptions {
@@ -103,7 +109,9 @@ export function bookProblems(options: BookProblemsOptions): BookProblem[] {
       // A bank line carries the bank account's id, and depreciation on an asset
       // type with no contra account is posted by name: neither is missing.
       if (banks.has(code) || /accumulated depreciation/i.test(code) || !looksLikeChartCode(code)) continue;
+      const knownType = had.sources.has("disposal") ? disposalStandInType(had.name) : undefined;
       out.push({
+        ...(knownType === undefined ? {} : { type: knownType }),
         key: `missing-account:${code}`,
         kind: "missing-account",
         code,

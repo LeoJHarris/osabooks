@@ -113,6 +113,19 @@ const OUTCOME_STANDARD: Record<DisposalOutcome, { code: string; name: string; ty
 };
 
 /**
+ * The type a sale's stand-in account is added with, read from its name: what
+ * the Assets page's "Add it" gives it, so adding it from elsewhere gives the
+ * same. Undefined for a name that is none of the three.
+ */
+export function disposalStandInType(name: string): string | undefined {
+  for (const role of ["loss", "gain", "recovered"] as const) {
+    const standard = OUTCOME_STANDARD[role];
+    if (standard.pattern.test(name) && !(standard.not?.test(name) ?? false)) return standard.type;
+  }
+  return undefined;
+}
+
+/**
  * Where each part of a sale's outcome goes, for an asset carried in
  * `assetCode`: the chart's own account, or a stand-in where it has none.
  *
