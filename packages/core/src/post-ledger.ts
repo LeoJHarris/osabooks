@@ -1,3 +1,4 @@
+import { canonicalType } from "./account-types.js";
 import type { Account } from "./chart.js";
 import type { GstClassification } from "./gst.js";
 import type { Invoice } from "./invoices.js";
@@ -167,7 +168,7 @@ export function postLedger(options: PostLedgerOptions): PostedJournal[] {
     if (bankLabels.has(wanted)) return wanted;
     for (const [id, name] of bankLabels) if (tidy(name) === tidy(wanted)) return id;
     const account = chart.find(
-      (a) => /bank/i.test(a.type) && tidy(a.name) === tidy(wanted),
+      (a) => canonicalType(a.type) === "bank" && tidy(a.name) === tidy(wanted),
     );
     const linked = account?.ledgerAccount?.trim() ?? "";
     return linked !== "" && linked.toLowerCase() !== "none" ? linked : null;

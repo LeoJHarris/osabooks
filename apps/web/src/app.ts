@@ -1,6 +1,7 @@
 import { markSidebar } from "./menu.js";
 import { returnBorrowed } from "./borrow.js";
 import { $, state } from "./state.js";
+import { keepingFocus } from "./ui.js";
 
 /**
  * Asking another page to redraw itself.
@@ -133,7 +134,8 @@ const drawnWhenShown: Partial<Record<PageName, string>> = {
 export function redraw(page: PageName): void {
   const section = drawnWhenShown[page];
   if (section !== undefined && document.getElementById(section)?.hidden === true) return;
-  pages[page]?.();
+  // A page drawn again keeps the field the person is in (see keepingFocus).
+  keepingFocus(() => pages[page]?.());
 }
 
 /**

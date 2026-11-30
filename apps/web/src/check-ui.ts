@@ -96,7 +96,8 @@ export function isBankAccountNamed(name: string, accountCode: string, accountTyp
   const charted = state.chart.find((a) =>
     code !== "" ? a.code.trim() === code : a.name.trim().toLowerCase() === named,
   );
-  if (charted !== undefined) return /bank/i.test(charted.type);
+  // By its type as the list names it: "Bank Revaluations" is an expense.
+  if (charted !== undefined) return canonicalType(charted.type) === "bank";
   if (code === "" && BANKISH.test(name)) return true;
   return /\b(bank account|cheque|savings|credit card|business card)\b/i.test(name) && /asset|liabil|bank/i.test(accountType);
 }

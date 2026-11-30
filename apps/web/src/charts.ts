@@ -1,4 +1,6 @@
-import { formatAmount } from "@nzosa/core";
+// Amounts as the reports show them, with the books' separators: the plain
+// decimal read "12345.67" in the charts' keys and tips beside "12,345.67".
+import { booksMoney as formatAmount } from "./country.js";
 import type { Cents } from "@nzosa/core";
 
 /**

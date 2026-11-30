@@ -2,7 +2,7 @@ import { booksCurrency } from "../country.js";
 import { employeeDetailsFields, employeeDetailsFile } from "./payroll-employee-details.js";
 import { moduleOn } from "../modules.js";
 import { redraw } from "../app.js";
-import { childSupportFromNotices, employerDeductionsByMonth, nextPayPeriod, localToday } from "@nzosa/core";
+import { childSupportFromNotices, employerDeductionsByMonth, nextPayPeriod, localToday, isCostType, isLiabilityType } from "@nzosa/core";
 import { itemsEditor } from "./payroll-items.js";
 import type { DeductionNotice, PayDeduction, PayItem } from "@nzosa/core";
 import { noticesEditor } from "./payroll-notices.js";
@@ -14,7 +14,7 @@ import { payrollAccounts, reclassify, record, yearsChangedBy, yearsSaid } from "
 import { taxYearOf } from "../tax-year.js";
 import { $, state } from "../state.js";
 import { savePart, partChanged } from "../store.js";
-import { askOnPage, download, escapeHtml, note, tellOnPage } from "../ui.js";
+import { askOnPage, download, escapeHtml, keepingFocus, note, tellOnPage } from "../ui.js";
 import { nzAccountDoubt } from "../nz-account.js";
 import {
   accountEntityKey,
@@ -161,8 +161,30 @@ async function addPayrollAccounts(payroll: PayrollData, entityId: string): Promi
   // The employer's own code suffix, as its other accounts have (477MS, say),
   // where these books give each entity one.
   const suffix = model.entities.find((e) => e.id === entityId)?.codeSuffix ?? "";
+  const matched: string[] = [];
+  const taken = new Set(Object.values(accounts).filter((c) => c !== ""));
   for (const spec of PAYROLL_ACCOUNTS) {
     if ((accounts[spec.key] ?? "") !== "") continue;
+    // The chart's own account for it first -- the one this page suggests --
+    // of the right kind and the employer's: 477 Wages and Salaries, 825 PAYE
+    // Payable. Made new beside them, they came out as 479 and 826, a second
+    // wages account and a second PAYE payable.
+    const expense = spec.make.type === "Expense";
+    const own = chart.find(
+      (a) =>
+        a.code.trim() !== "" &&
+        !taken.has(a.code) &&
+        spec.find.test(a.name) &&
+        (expense ? isCostType(a.type) : isLiabilityType(a.type)) &&
+        (entityId === "" || model.accounts[accountEntityKey(a)] === undefined || model.accounts[accountEntityKey(a)] === entityId) &&
+        (suffix === "" || a.code.trim().endsWith(suffix)),
+    );
+    if (own !== undefined) {
+      accounts[spec.key] = own.code;
+      taken.add(own.code);
+      matched.push(`${own.code} ${own.name}`);
+      continue;
+    }
     const used = new Set(chart.map((a) => a.code));
     let n = Number(spec.make.code);
     while (used.has(`${n}${suffix}`)) n += 1;
@@ -178,11 +200,13 @@ async function addPayrollAccounts(payroll: PayrollData, entityId: string): Promi
     accounts[spec.key] = account.code;
     added.push(`${account.code} ${account.name}`);
   }
-  if (added.length === 0) return;
-  state.chart = chart;
-  state.ledger = { ...state.ledger, chart, entities: { ...model, accounts: assigned } };
-  state.persistent = await savePart(state.ledger, "chart", "entities");
-  await record("chart", `Payroll accounts added: ${added.join(", ")}`, null, added);
+  if (added.length === 0 && matched.length === 0) return;
+  if (added.length > 0) {
+    state.chart = chart;
+    state.ledger = { ...state.ledger, chart, entities: { ...model, accounts: assigned } };
+    state.persistent = await savePart(state.ledger, "chart", "entities");
+    await record("chart", `Payroll accounts added: ${added.join(", ")}`, null, added);
+  }
   payroll.accounts = accounts;
   await commitPayroll(payroll, "Payroll accounts chosen");
 }
@@ -348,7 +372,8 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
     }
     const add = document.createElement("button");
     add.type = "button";
-    add.textContent = `Add the ${missing.length} not chosen to the chart`;
+    // The chart's own account is used where it has one; only the rest are added.
+    add.textContent = `Use or add the ${missing.length} not chosen`;
     add.addEventListener("click", () => {
       add.disabled = true;
       void addPayrollAccounts(payroll, entity.value);
@@ -1181,7 +1206,8 @@ function renderPayRunCreator(container: HTMLElement): void {
     return e.finishDate >= payRunDraft.periodStart;
   });
 
-  const recalculateAndRenderRows = () => {
+  const recalculateAndRenderRows = (): void => keepingFocus(renderRows);
+  const renderRows = (): void => {
     tbody.textContent = "";
 
     const inputs: PayLineInput[] = [];
@@ -1226,7 +1252,9 @@ function renderPayRunCreator(container: HTMLElement): void {
         hInput.className = "payroll-tiny-input";
         const currentHours = payRunDraft.inputs.get(emp.id)?.hoursWorked ?? emp.standardHours ?? 40;
         hInput.value = String(currentHours);
-        hInput.addEventListener("input", () => {
+        // On leaving the field, not on each key: drawn again mid-number, the
+        // box lost its focus and the rest of what was typed.
+        hInput.addEventListener("change", () => {
           const val = Number(hInput.value) || 0;
           const current = payRunDraft.inputs.get(emp.id) ?? {};
           payRunDraft.inputs.set(emp.id, { ...current, hoursWorked: val });

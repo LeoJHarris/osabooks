@@ -78,6 +78,7 @@ import {
   documentSource,
   historicalAccountIn,
   isLiabilityType,
+  canonicalType,
 } from "@nzosa/core";
 import type {
   DocumentKey,
@@ -133,10 +134,12 @@ const RECEIPT_ACCOUNT_KEY = "nzosa.receiptAccount";
  * and not a control, tax or prepaid account.
  */
 function receiptAccounts(): { value: string; label: string }[] {
-  const fits = /current asset|bank|cash/i;
+  // By the one list of types: a bank or a current asset. Matched on the word
+  // "bank", Xero's 497 Bank Revaluations -- an expense -- was offered here.
+  const fits = (type: string): boolean => canonicalType(type) === "bank" || canonicalType(type) === "current asset";
   const never = /gst|vat|payable|receivable|tax|provision|prepay|inventory|stock|suspense|rounding|historical|tracking|bond|loan|depreciation|held by|manager|agent/i;
   return state.chart
-    .filter((a) => fits.test(a.type) && !never.test(`${a.type} ${a.name}`))
+    .filter((a) => fits(a.type) && !never.test(`${a.type} ${a.name}`))
     .filter((a) => (a.ledgerAccount ?? "").trim() === "")
     .map((a) => ({ value: a.code.trim() === "" ? a.name : `${a.name} - ${a.code.trim()}`, label: `${a.code ? `${a.code} ` : ""}${a.name}` }))
     .sort((a, b) => a.label.localeCompare(b.label));
@@ -1865,7 +1868,32 @@ export function renderInvoices(): void {
   // Where the books have a Bills page, bills live there and this page is the
   // sales side. Elsewhere -- books whose bills arrived in a Xero export --
   // they stay here, as the only place they can be seen.
-  const shows = (invoice: Invoice): boolean => !billsAvailable() || invoice.kind === "sales";
+  // And with an entity chosen at the top, that entity's only, as Bills and the
+  // aged reports have it: by the invoice's own entity, or its lines' accounts.
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const inEntity = (invoice: Invoice): boolean =>
+    state.entityFilter === "" ||
+    (invoice.entityId !== undefined
+      ? invoice.entityId === state.entityFilter
+      : invoice.lines.some((l) => model.accounts[l.accountCode.trim()] === state.entityFilter));
+  const shows = (invoice: Invoice): boolean => (!billsAvailable() || invoice.kind === "sales") && inEntity(invoice);
+  // Invoices that belong to no entity at all are seen only under All entities: said, not hidden.
+  if (state.entityFilter !== "") {
+    const nobody = (state.ledger.invoices ?? []).filter(
+      (i) =>
+        (!billsAvailable() || i.kind === "sales") &&
+        i.entityId === undefined &&
+        !i.lines.some((l) => model.accounts[l.accountCode.trim()] !== undefined),
+    ).length;
+    if (nobody > 0) {
+      body.append(
+        note(
+          `${nobody} ${nobody === 1 ? "invoice is" : "invoices are"} not shown: ${nobody === 1 ? "it belongs" : "they belong"} to no entity ` +
+            "(neither the invoice nor its accounts are given one). Choose All entities to see them, or give the accounts an entity on Entities & accounts.",
+        ),
+      );
+    }
+  }
   if (billsAvailable() && (state.ledger.invoices ?? []).some((i) => i.kind === "purchase")) {
     body.append(note("Bills are on the Bills page."));
   }

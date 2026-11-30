@@ -366,7 +366,7 @@ export function renderPayrollTax(body: HTMLElement, year: number): void {
   const table = document.createElement("table");
   table.className = "report-table";
   table.innerHTML =
-    "<thead><tr><th></th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Year</th></tr></thead>";
+    "<thead><tr><th></th><th class='report-amount'>Q1</th><th class='report-amount'>Q2</th><th class='report-amount'>Q3</th><th class='report-amount'>Q4</th><th class='report-amount'>Year</th></tr></thead>";
   const tbody = document.createElement("tbody");
   const rows: [string, (q: (typeof quarters)[number]) => number, boolean?][] = [
     ["Wages paid (line 2)", (q) => q.wages],

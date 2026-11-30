@@ -101,8 +101,10 @@ export function renderDashboard(body: HTMLElement, year: number): void {
 
 /** The bank accounts in scope: the chosen entity's, or every one. */
 function bankIds(): Set<string> {
-  const mine = entityBankAccounts();
-  return new Set(mine.length > 0 ? mine : banks().accounts);
+  // An entity with no bank account of its own has no money in or out here:
+  // falling back to every account showed the other entities' cash under it.
+  if (state.entityFilter !== "") return new Set(entityBankAccounts());
+  return new Set(banks().accounts);
 }
 
 /** Every bank account's balance on a day, as the balance sheet has it. */
@@ -400,10 +402,15 @@ function profitAndLoss(grouped: ReturnType<typeof groupProfitAndLoss>): HTMLElem
   const group = (g: ReturnType<typeof groupProfitAndLoss>["trading"], most = 99): void => {
     if (g.lines.length === 0) return;
     row(g.title, null, "report-section");
+    // Each line signed as the group's total adds it (groupProfitAndLoss): a
+    // refund credited to an expense reads as a minus, as on the profit and
+    // loss. Shown without its sign, the rows added to more than the total.
+    const income = g.key === "trading" || g.key === "otherIncome";
+    const shown = (net: Cents): Cents => (income ? net : -net) as Cents;
     const sorted = [...g.lines].sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
-    for (const line of sorted.slice(0, most)) row(line.code, Math.abs(line.net));
+    for (const line of sorted.slice(0, most)) row(line.code, shown(line.net));
     const rest = sorted.slice(most);
-    if (rest.length > 0) row(`${rest.length} more`, rest.reduce((s, l) => s + Math.abs(l.net), 0));
+    if (rest.length > 0) row(`${rest.length} more`, rest.reduce((s, l) => s + shown(l.net), 0) as Cents);
     row(`Total ${g.title.toLowerCase()}`, g.total, "report-total");
   };
   group(grouped.trading);

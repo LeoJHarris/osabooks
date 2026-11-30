@@ -855,7 +855,7 @@ function stockSection(body: HTMLElement): void {
   box.append(dateLabel);
   const table = document.createElement("table");
   table.className = "report-table owner-table";
-  table.innerHTML = "<thead><tr><th>Product</th><th>Avg unit cost</th><th>Counted</th><th>Value</th></tr></thead>";
+  table.innerHTML = '<thead><tr><th>Product</th><th class="report-amount">Avg unit cost</th><th>Counted</th><th class="report-amount">Value</th></tr></thead>';
   const tbody = document.createElement("tbody");
   const boxes: { item: Item; unitCost: number; input: HTMLInputElement; value: HTMLTableCellElement }[] = [];
   const before = new Map((last?.lines ?? []).map((l) => [l.itemId, l.quantity]));
@@ -873,6 +873,9 @@ function stockSection(body: HTMLElement): void {
     const input = document.createElement("input");
     input.type = "text";
     input.inputMode = "decimal";
+    // A box the size of a count: the page's full-width text box ran over the
+    // product's name beside it.
+    input.className = "payroll-tiny-input";
     const currentQty = tracked?.onHand.get(item.id)?.quantity ?? before.get(item.id) ?? 0;
     input.placeholder = String(round(currentQty));
     cell.append(input);

@@ -217,10 +217,22 @@ export function addEntityForm(): HTMLElement {
       return;
     }
     name.value = "";
+    // Books of one entity show every bank account nobody was asked about as
+    // that entity's, without it being saved. Adding a second took that away,
+    // and the accounts read "nobody yet": so it is saved now, as it was shown.
+    const only = model.entities.length === 1 ? model.entities[0]?.id : undefined;
+    const owned = { ...model.banks };
+    if (only !== undefined) {
+      // The accounts the bank table lists: those the transactions are on.
+      for (const account of new Set(state.ledger.transactions.map((t) => t.account))) {
+        if ((owned[account] ?? []).length === 0) owned[account] = [only];
+      }
+    }
     // Straight to its accounts: an entity with none is the next thing to fix.
     openStandardAccounts(id);
     void saveEntities({
       ...model,
+      banks: owned,
       entities: [
         ...model.entities,
         {
