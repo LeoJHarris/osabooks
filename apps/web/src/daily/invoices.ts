@@ -1879,7 +1879,9 @@ export function renderInvoices(): void {
   const shows = (invoice: Invoice): boolean => (!billsAvailable() || invoice.kind === "sales") && inEntity(invoice);
   // Invoices that belong to no entity at all are seen only under All entities: said, not hidden.
   if (state.entityFilter !== "") {
-    const nobody = (state.ledger.invoices ?? []).filter(
+    // Of those in play: one settled before the books start is not shown under
+    // All entities either, so is not one to send the person there for.
+    const nobody = invoicesInPlay().filter(
       (i) =>
         (!billsAvailable() || i.kind === "sales") &&
         i.entityId === undefined &&

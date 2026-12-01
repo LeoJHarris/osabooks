@@ -2623,9 +2623,11 @@ export function openingStockAccount(): { code: string; name: string } | undefine
   // not posted at all, and nothing said so.
   const type = (a: Account): string => canonicalType(a.type);
   const equity = state.chart.filter((a) => a.code.trim() !== "" && type(a) === "equity");
+  // Only an account with a code: a journal to a blank code is no posting at all.
+  const coded = state.chart.filter((a) => a.code.trim() !== "");
   const found =
-    state.chart.find((a) => type(a) === "historical") ??
-    state.chart.find((a) => type(a) === "retained earnings") ??
+    coded.find((a) => type(a) === "historical") ??
+    coded.find((a) => type(a) === "retained earnings") ??
     equity.find((a) => /opening|retained/i.test(a.name)) ??
     (equity.length === 1 ? equity[0] : undefined);
   return found === undefined ? undefined : { code: found.code.trim(), name: found.name };

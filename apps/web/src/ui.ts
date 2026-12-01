@@ -463,9 +463,15 @@ function focusable(scope: HTMLElement): HTMLElement[] {
 /**
  * Where the person was going when a field's change came: Tab or Shift+Tab, or
  * a press on another field. A browser sends the change before it moves focus,
- * so a page drawn again in that change loses the move unless it is noted.
+ * so a page drawn again in that change loses the move unless it is noted. A
+ * press anywhere else -- blank page, a label's words, the menu -- is noted as
+ * going away: the person has left the field, and is not put back in it.
  */
-let going: { at: number; step: 1 | -1 } | { at: number; scope: HTMLElement; index: number } | null = null;
+let going:
+  | { at: number; step: 1 | -1 }
+  | { at: number; scope: HTMLElement; index: number }
+  | { at: number; away: true }
+  | null = null;
 /**
  * The field whose change is being handled. By the time a change comes, focus
  * has already left the field (to nowhere yet), so it is taken from the event,
@@ -492,7 +498,10 @@ if (typeof document !== "undefined") {
     (event) => {
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>(FIELDS) : null;
       const scope = target?.closest<HTMLElement>('section[id^="page-"]') ?? null;
-      going = target !== null && target !== undefined && scope !== null ? { at: performance.now(), scope, index: focusable(scope).indexOf(target) } : null;
+      going =
+        target !== null && target !== undefined && scope !== null
+          ? { at: performance.now(), scope, index: focusable(scope).indexOf(target) }
+          : { at: performance.now(), away: true };
     },
     true,
   );
@@ -527,6 +536,11 @@ export function keepingFocus(draw: () => void): void {
   const move = leaving && going !== null && recent(going.at) ? going : null;
   draw();
   if (field === null || scope === null || index < 0 || field.isConnected) return;
+  // Pressed somewhere that is not a field: where focus goes is the browser's.
+  if (move !== null && "away" in move) {
+    going = null;
+    return;
+  }
   const wanted =
     move === null ? index : "step" in move ? index + move.step : move.scope === scope && move.index >= 0 ? move.index : index;
   const put = (): void => {

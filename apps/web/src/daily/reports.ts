@@ -5712,9 +5712,12 @@ export function renderReportsPage(): void {
   }
 
   if (report.unclassified.length > 0) {
+    // Worked out once, for the warning and the list: it reads every bank line
+    // to know the banks' names.
+    const roleOf = lineRoles();
     // An account whose type no report knows is in neither statement's figures
     // by its type: said where it cannot be missed, not only in the list.
-    const unplaced = report.unclassified.filter((line) => lineRoles()(line.code) === "No account type set");
+    const unplaced = report.unclassified.filter((line) => roleOf(line.code) === "No account type set");
     if (unplaced.length > 0) {
       const warn = document.createElement("p");
       warn.className = "journal-out";
@@ -5738,7 +5741,6 @@ export function renderReportsPage(): void {
     const other = document.createElement("table");
     other.className = "report-table";
     const otherBody = document.createElement("tbody");
-    const roleOf = lineRoles();
     for (const line of report.unclassified) {
       const tr = document.createElement("tr");
       const name = document.createElement("td");

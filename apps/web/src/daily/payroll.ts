@@ -155,6 +155,21 @@ const PAYROLL_ACCOUNTS: {
   { key: "kiwiSaverPayable", label: "KiwiSaver payable (liability)", required: false, find: /kiwisaver.*payable/i, make: { code: "826", name: "KiwiSaver Payable", type: "Current Liability" } },
 ];
 
+/**
+ * Whether an account could be the one for this payroll purpose: in use, with a
+ * code, of the right kind, and named for it. The suggestion on the page and the
+ * account "Add" picks use the same test, so they cannot point at different
+ * accounts -- 804 Wages Payable offered for the wages expense, say.
+ */
+function suits(spec: (typeof PAYROLL_ACCOUNTS)[number], account: Account): boolean {
+  return (
+    account.inactive !== true &&
+    account.code.trim() !== "" &&
+    spec.find.test(account.name) &&
+    (spec.make.type === "Expense" ? isCostType(account.type) : isLiabilityType(account.type))
+  );
+}
+
 /** Add whichever payroll accounts are not chosen, for the entity that employs. */
 async function addPayrollAccounts(payroll: PayrollData, entityId: string): Promise<void> {
   const chart = [...state.chart];
@@ -173,13 +188,10 @@ async function addPayrollAccounts(payroll: PayrollData, entityId: string): Promi
     // of the right kind and the employer's: 477 Wages and Salaries, 825 PAYE
     // Payable. Made new beside them, they came out as 479 and 826, a second
     // wages account and a second PAYE payable.
-    const expense = spec.make.type === "Expense";
     const own = chart.find(
       (a) =>
-        a.code.trim() !== "" &&
+        suits(spec, a) &&
         !taken.has(a.code) &&
-        spec.find.test(a.name) &&
-        (expense ? isCostType(a.type) : isLiabilityType(a.type)) &&
         (entityId === "" || model.accounts[accountEntityKey(a)] === undefined || model.accounts[accountEntityKey(a)] === entityId) &&
         (suffix === "" || a.code.trim().endsWith(suffix)),
     );
@@ -349,7 +361,7 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
     }
     // A likely account, offered rather than chosen.
     if ((chosen[spec.key] ?? "") === "") {
-      const guess = state.chart.find((a) => spec.find.test(a.name));
+      const guess = state.chart.find((a) => suits(spec, a));
       if (guess !== undefined) label.textContent += ` (perhaps ${guess.code} ${guess.name})`;
     }
     pick.addEventListener("change", () => {
