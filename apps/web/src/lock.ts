@@ -1,4 +1,4 @@
-import { postedJournals, varianceInput } from "./books.js";
+import { postedJournals, resetPostedSyncBaseline, varianceInput } from "./books.js";
 import { computeOurReturns } from "./variance.js";
 import { state } from "./state.js";
 import { booksReadOnly, setRulesGuard, setSaveGuard } from "./store.js";
@@ -111,6 +111,7 @@ function figuresOf(
 /** Start again from the books as they are: on opening, restoring or clearing them. */
 export function resetLockBaseline(): void {
   baseline = { ledger: state.ledger, chart: state.chart, rules: state.rules, figures: null, key: "" };
+  resetPostedSyncBaseline(state.ledger);
 }
 
 /**

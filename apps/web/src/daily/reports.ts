@@ -19,7 +19,8 @@ import { agedCsv, agedFor, agedTotal, renderAged } from "./aged-report.js";
 import { renderBankReconcile, bankReconcileCsv } from "./bank-reconcile-report.js";
 import { redraw, showPage } from "../app.js";
 import { needsAttentionSection } from "./needs-attention.js";
-import { syncSourceToPosted } from "../posted-gl.js";
+import { isPersistedGl, syncSourceToPosted } from "../posted-gl.js";
+import { activeEntries, formatJournalNumber } from "@nzosa/core";
 import {
   agentStatementPostedJournalFor,
   betweenJournalsFor,
@@ -2500,12 +2501,75 @@ function closingTrialBalance(
   return [...rows.values()].filter((r) => r.balance !== 0 || r.lines > 0);
 }
 
+let showAuditReversals = false;
+
 function renderJournal(body: HTMLElement, year: number): void {
   const { from, to, view, journals, balance, listed } = trialBalanceFor(year);
 
   const heading = document.createElement("h3");
   heading.textContent = `Journal and trial balance, ${periodHeading(year)}`;
   body.append(heading);
+
+  if (isPersistedGl(state.ledger) && state.ledger.posted !== undefined) {
+    const posted = state.ledger.posted;
+    const revCount = Object.keys(posted.reversals).length;
+    const bar = document.createElement("div");
+    bar.className = "report-controls";
+    const label = document.createElement("label");
+    label.style.display = "inline-flex";
+    label.style.alignItems = "center";
+    label.style.gap = "0.4rem";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = showAuditReversals;
+    box.addEventListener("change", () => {
+      showAuditReversals = box.checked;
+      redraw("reports");
+    });
+    label.append(
+      box,
+      document.createTextNode(
+        `Show audit reversals (${revCount} reversed entr${revCount === 1 ? "y" : "ies"} in General Ledger)`,
+      ),
+    );
+    bar.append(label);
+    body.append(bar);
+
+    if (showAuditReversals) {
+      const entries = activeEntries(posted, { includeReversals: true }).filter(
+        (e) => e.date >= from && e.date <= to,
+      );
+      const revTable = document.createElement("table");
+      revTable.className = "report-table";
+      revTable.innerHTML =
+        "<thead><tr><th>Journal #</th><th>Date</th><th>Source</th><th>Narration</th><th>Posted by</th><th>Status</th></tr></thead>";
+      const tb = document.createElement("tbody");
+      for (const e of entries) {
+        const tr = document.createElement("tr");
+        const status =
+          e.reversesId !== undefined
+            ? "Reversal"
+            : e.id in posted.reversals
+              ? "Reversed"
+              : "Active";
+        for (const text of [
+          formatJournalNumber(e.seq),
+          e.date,
+          e.source,
+          e.narration,
+          e.postedBy ?? "",
+          status,
+        ]) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.append(td);
+        }
+        tb.append(tr);
+      }
+      revTable.append(tb);
+      body.append(revTable);
+    }
+  }
 
   if (journals.length === 0) {
     body.append(note("No transactions in this year for the chosen entity."));

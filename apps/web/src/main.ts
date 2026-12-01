@@ -34,6 +34,7 @@ import {
   storeBetweenChoices,
   keepConfirmedGst,
   storeConfirmedGst,
+  syncBankAndDocumentChangesToPosted,
   record,
   tidyStaleTreatments,
   settleBankOpeningBalances,
@@ -269,7 +270,7 @@ async function init(): Promise<void> {
   // The choice for money between entities is stored with each line as it is confirmed.
   // Every confirmed line keeps its own GST, and its choice for money between
   // entities, stored by the save that confirmed it.
-  setBeforeSave((ledger) => storeBetweenChoices(storeConfirmedGst(ledger)));
+  setBeforeSave((ledger) => syncBankAndDocumentChangesToPosted(storeBetweenChoices(storeConfirmedGst(ledger))));
   // A save refused because somebody else saved these books first takes in
   // what they changed, here, and tries again with this change on top.
   keepBooksInMemory({

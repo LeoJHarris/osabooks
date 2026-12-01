@@ -1,12 +1,14 @@
 import { redraw } from "../app.js";
-import { bankLabel, reconcileRows, record, settledAlready } from "../books.js";
+import { bankLabel, derivedJournalsNow, postDepreciationRun, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready } from "../books.js";
+import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
+import { taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
 import { state } from "../state.js";
 import { backendKind, openCloudBookId, save } from "../store.js";
 import { addTransactions } from "./bank-import.js";
 import { askOnPage, nameCell, note, tellOnPage } from "../ui.js";
 import { booksLocale, moneyPlaces, noSalesTax, sayTax } from "../country.js";
-import { firstOpenDay, furthestLocks, localToday } from "@nzosa/core";
+import { firstOpenDay, formatJournalNumber, furthestLocks, localToday } from "@nzosa/core";
 import { numberPadSettings } from "../number-pad.js";
 import { stripeSettings } from "./stripe-ui.js";
 import type { IsoDate, LockDates, LockedChange, Transaction } from "@nzosa/core";
@@ -205,11 +207,123 @@ export function renderLockDates(): void {
     void setLocks(next);
   });
   body.append(saveIt, said);
+  body.append(persistedGlPanel());
   body.append(lockedChangesList());
   // Books online: what the server noticed changing in a locked period.
   if (backendKind() === "cloud" && openCloudBookId() !== "") body.append(serverWatch());
   body.append(numberPadSettings());
   body.append(stripeSettings());
+}
+
+/**
+ * Immutable General Ledger (Option 2): one-click 0-cent parity upgrade for
+ * existing derived books, plus explicit posting actions (depreciation, FX
+ * revaluation, year-end adjustments) once active.
+ */
+function persistedGlPanel(): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "locked-changes";
+  const heading = document.createElement("h4");
+  heading.textContent = "Immutable General Ledger";
+  box.append(heading);
+
+  if (!isPersistedGl(state.ledger) || state.ledger.posted === undefined) {
+    box.append(
+      note(
+        "These books currently derive their General Ledger on the fly. Upgrade to store every confirmed " +
+          "posting as an immutable, sequentially numbered journal entry (JNL-0001+) with append-only reversals " +
+          "so future settings changes can never shift prior periods.",
+      ),
+    );
+    const upgrade = document.createElement("button");
+    upgrade.type = "button";
+    upgrade.className = "primary-button";
+    upgrade.textContent = "Upgrade to immutable General Ledger";
+    const status = document.createElement("p");
+    status.className = "note";
+    upgrade.addEventListener("click", () => {
+      void (async () => {
+        const ok = await askOnPage(
+          "Upgrade these books to the immutable General Ledger? Existing confirmed postings will be " +
+            "committed with a 0-cent parity check across all accounts and GST returns.",
+          "Upgrade",
+        );
+        if (!ok) return;
+        const derived = derivedJournalsNow();
+        const res = migrateBookToPosted(state.ledger, derived);
+        if (!res.parityOk) {
+          await tellOnPage(
+            `Migration aborted: parity check found ${res.diffs.length} difference(s):\n${res.diffs.slice(0, 10).join("\n")}`,
+          );
+          return;
+        }
+        state.ledger = res.ledger;
+        state.persistent = await save(state.ledger);
+        const count = Object.keys(res.ledger.posted?.entries ?? {}).length;
+        await record("settings", `Upgraded to immutable General Ledger (${count} entries, 0c parity)`, null, { count });
+        status.textContent = `Upgraded cleanly: ${count} entries committed with 0c parity.`;
+        redraw("settings");
+      })();
+    });
+    box.append(upgrade, status);
+    return box;
+  }
+
+  const posted = state.ledger.posted;
+  const total = Object.keys(posted.entries).length;
+  const revCount = Object.keys(posted.reversals).length;
+  const lastSeq = Math.max(0, posted.nextSeq - 1);
+  box.append(
+    note(
+      `Active — ${total} immutable journal entr${total === 1 ? "y" : "ies"} ` +
+        (lastSeq > 0 ? `(${formatJournalNumber(1)}–${formatJournalNumber(lastSeq)})` : "") +
+        (revCount > 0 ? `, ${revCount} reversal${revCount === 1 ? "" : "s"}` : "") +
+        ". Edits in unlocked periods append mirror reversals; locked periods are enforced on client and server.",
+    ),
+  );
+
+  const actions = document.createElement("div");
+  actions.style.display = "flex";
+  actions.style.flexWrap = "wrap";
+  actions.style.gap = "0.5rem";
+
+  const depBtn = document.createElement("button");
+  depBtn.type = "button";
+  depBtn.textContent = `Post depreciation to ${today()}`;
+  depBtn.addEventListener("click", () => {
+    void (async () => {
+      const n = await postDepreciationRun(today() as IsoDate);
+      await tellOnPage(n > 0 ? `Posted ${n} depreciation entr${n === 1 ? "y" : "ies"}.` : "No new depreciation to post.");
+      redraw("settings");
+    })();
+  });
+
+  const fxBtn = document.createElement("button");
+  fxBtn.type = "button";
+  fxBtn.textContent = `Post FX revaluation (${today()})`;
+  fxBtn.addEventListener("click", () => {
+    void (async () => {
+      const n = await postFxRevaluationRun(today() as IsoDate);
+      await tellOnPage(n > 0 ? `Posted ${n} FX revaluation entr${n === 1 ? "y" : "ies"}.` : "No FX revaluation due for today.");
+      redraw("settings");
+    })();
+  });
+
+  const fy = taxYearOf(today() as IsoDate);
+  const yeBtn = document.createElement("button");
+  yeBtn.type = "button";
+  yeBtn.textContent = `Post FY${fy} year-end adjustments`;
+  yeBtn.addEventListener("click", () => {
+    void (async () => {
+      const n = await postYearEndAdjustmentsRun(fy);
+      await tellOnPage(n > 0 ? `Posted ${n} year-end adjustment entr${n === 1 ? "y" : "ies"} for FY${fy}.` : `No year-end adjustments due for FY${fy}.`);
+      redraw("settings");
+    })();
+  });
+
+  actions.append(depBtn, fxBtn, yeBtn);
+  box.append(actions);
+  return box;
 }
 
 /**

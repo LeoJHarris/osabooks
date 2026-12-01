@@ -36,11 +36,11 @@ import { clearStore, emptyLedger, save, saveEvents, savePart, saveRules } from "
 import { takeLockedMove } from "./locked-changes.js";
 import { currentSession } from "./cloud.js";
 import { accountingDocument, accountingLines, accountingSplitParts, exchangeAccounts, fxRates, paymentInDocumentCurrency } from "./fx-books.js";
-import { documentRevaluationJournals, isForeign, postManualJournal, postedPartToJournals, realisedFxJournals, revaluationJournals, relabelOpeningBalances } from "@nzosa/core";
+import { documentRevaluationJournals, isForeign, PostedLedgerError, postManualJournal, postedPartToJournals, realisedFxJournals, revaluationJournals, relabelOpeningBalances } from "@nzosa/core";
 import type { DocumentPayment } from "@nzosa/core";
 import type { StoredLedger } from "./store.js";
-import { resetLockBaseline } from "./lock.js";
-import { chartPostingOptions, postExplicitBatch, syncManualJournalsDiff } from "./posted-gl.js";
+import { LockedChange, resetLockBaseline } from "./lock.js";
+import { chartPostingOptions, isPersistedGl, postExplicitBatch, syncManualJournalsDiff, syncSourceToPosted } from "./posted-gl.js";
 import { applyModules } from "./modules.js";
 import { chosenStartDate } from "./migrate/onboarding-state.js";
 import {
@@ -3424,6 +3424,128 @@ export async function postYearEndAdjustmentsRun(year: number): Promise<number> {
   state.ledger = res.ledger;
   state.persistent = await savePart(state.ledger, "posted");
   return res.created.length;
+}
+
+/**
+ * Diff-based commit/reversal hook for bank lines, splits, transfers, invoices,
+ * bills, outside payments, perpetual COGS, and Undo (Principles P2, P3, P4, P6).
+ *
+ * Only commits/reverses records whose own source state changed between saves,
+ * so editing rules, chart, payroll accounts, asset rates, or FX rates never
+ * retroactively alters already-posted GL entries.
+ */
+let postedSyncBaseline: StoredLedger | null = null;
+
+export function resetPostedSyncBaseline(ledger: StoredLedger): void {
+  postedSyncBaseline = ledger;
+}
+
+export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): StoredLedger {
+  if (!isPersistedGl(ledger)) {
+    postedSyncBaseline = ledger;
+    return ledger;
+  }
+  if (postedSyncBaseline === null || postedSyncBaseline.posted?.migratedAt !== ledger.posted?.migratedAt) {
+    postedSyncBaseline = ledger;
+    return ledger;
+  }
+
+  const prev = postedSyncBaseline;
+  const changedTxIds = new Set<string>();
+  const prevOv = prev.overrides ?? {};
+  const nextOv = ledger.overrides ?? {};
+  for (const id of new Set([...Object.keys(prevOv), ...Object.keys(nextOv)])) {
+    if (JSON.stringify(prevOv[id]) !== JSON.stringify(nextOv[id])) changedTxIds.add(id);
+  }
+  const prevSp = prev.splits ?? {};
+  const nextSp = ledger.splits ?? {};
+  for (const id of new Set([...Object.keys(prevSp), ...Object.keys(nextSp)])) {
+    if (JSON.stringify(prevSp[id]) !== JSON.stringify(nextSp[id])) changedTxIds.add(id);
+  }
+  const prevIm = prev.invoiceMatches ?? {};
+  const nextIm = ledger.invoiceMatches ?? {};
+  for (const id of new Set([...Object.keys(prevIm), ...Object.keys(nextIm)])) {
+    if (prevIm[id] !== nextIm[id]) changedTxIds.add(id);
+  }
+
+  const changedTransfers = new Set<string>();
+  const prevTr = prev.transfers ?? {};
+  const nextTr = ledger.transfers ?? {};
+  for (const id of new Set([...Object.keys(prevTr), ...Object.keys(nextTr)])) {
+    if (prevTr[id] !== nextTr[id]) changedTransfers.add(id);
+  }
+
+  const changedDocKeys = new Set<DocumentKey>();
+  const prevDocs = new Map((prev.invoices ?? []).map((inv) => [documentKey(inv), inv]));
+  const nextDocs = new Map((ledger.invoices ?? []).map((inv) => [documentKey(inv), inv]));
+  for (const key of new Set([...prevDocs.keys(), ...nextDocs.keys()])) {
+    if (JSON.stringify(prevDocs.get(key)) !== JSON.stringify(nextDocs.get(key))) {
+      changedDocKeys.add(key);
+    }
+  }
+
+  if (changedTxIds.size === 0 && changedTransfers.size === 0 && changedDocKeys.size === 0) {
+    postedSyncBaseline = ledger;
+    return ledger;
+  }
+
+  // Derive fresh journals once against `ledger` to extract exact lines ONLY for changed IDs.
+  const heldLedger = state.ledger;
+  state.ledger = ledger;
+  let derived: PostedJournal[] = [];
+  try {
+    derived = derivedJournalsNow();
+  } finally {
+    state.ledger = heldLedger;
+  }
+
+  let current = ledger;
+  try {
+    for (const txId of changedTxIds) {
+      const confirmed = nextOv[txId]?.confirmed === true || (nextIm[txId] ?? "") !== "";
+      const matching = confirmed
+        ? derived.filter(
+            (j) =>
+              j.source !== "between" &&
+              j.source !== "transfer" &&
+              (j.transactionId === txId || j.transactionId.startsWith(`${txId}:`)),
+          )
+        : [];
+      current = syncSourceToPosted(current, `tx:${txId}`, matching, {
+        companions: betweenJournalsFor,
+        ...(nextOv[txId]?.claimIn !== undefined ? { claimIn: nextOv[txId]!.claimIn } : {}),
+        reason: confirmed ? `Confirmed bank line ${txId}` : `Unconfirmed bank line ${txId}`,
+      }).ledger;
+    }
+
+    for (const fromId of changedTransfers) {
+      const matching = (nextTr[fromId] ?? "") !== ""
+        ? derived.filter((j) => j.source === "transfer" && j.transactionId === fromId)
+        : [];
+      current = syncSourceToPosted(current, `xfer:${fromId}`, matching, {
+        companions: betweenJournalsFor,
+        reason: matching.length > 0 ? `Paired transfer ${fromId}` : `Unpaired transfer ${fromId}`,
+      }).ledger;
+    }
+
+    for (const docKey of changedDocKeys) {
+      const matching = derived.filter(
+        (j) => j.source !== "between" && j.document === docKey,
+      );
+      current = syncSourceToPosted(current, `doc:${docKey}`, matching, {
+        companions: betweenJournalsFor,
+        reason: matching.length > 0 ? `Posted document ${docKey}` : `Removed/voided document ${docKey}`,
+      }).ledger;
+    }
+  } catch (err) {
+    if (err instanceof PostedLedgerError) {
+      throw new LockedChange(err.message);
+    }
+    throw err;
+  }
+
+  postedSyncBaseline = current;
+  return current;
 }
 
 /**
