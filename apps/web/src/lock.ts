@@ -1,11 +1,11 @@
 import { postedJournals, varianceInput } from "./books.js";
 import { computeOurReturns } from "./variance.js";
 import { state } from "./state.js";
-import { booksReadOnly, setSaveGuard } from "./store.js";
-import type { StoredLedger } from "./store.js";
+import { booksReadOnly, setRulesGuard, setSaveGuard } from "./store.js";
+import type { StoredLedger, StoredRules } from "./store.js";
 import { accountEntityKey, emptyEntityModel, lockBroken, lockedDifferences, lockedFigures } from "@nzosa/core";
 import { noteLockedMove } from "./locked-changes.js";
-import type { Account, LockDates, LockedFigures } from "@nzosa/core";
+import type { Account, LockDates, LockedFigures, RuleSet } from "@nzosa/core";
 import { tellOnPage } from "./ui.js";
 
 /**
@@ -30,6 +30,7 @@ export class ReadOnlyChange extends Error {}
 interface Baseline {
   ledger: StoredLedger;
   chart: Account[];
+  rules: RuleSet | undefined;
   /** The figures of `ledger`, under the locks named by `key`. */
   figures: LockedFigures | null;
   key: string;
@@ -88,21 +89,28 @@ function accountDescriber(): (code: string) => string {
 }
 
 /** The figures of some other books, worked out by borrowing the state for a moment. */
-function figuresOf(ledger: StoredLedger, chart: Account[], locks: LockDates | undefined): LockedFigures {
-  const held = { ledger: state.ledger, chart: state.chart };
+function figuresOf(
+  ledger: StoredLedger,
+  chart: Account[],
+  rules: RuleSet | undefined,
+  locks: LockDates | undefined,
+): LockedFigures {
+  const held = { ledger: state.ledger, chart: state.chart, rules: state.rules };
   state.ledger = ledger;
   state.chart = chart;
+  state.rules = rules;
   try {
     return figuresNow(locks);
   } finally {
     state.ledger = held.ledger;
     state.chart = held.chart;
+    state.rules = held.rules;
   }
 }
 
 /** Start again from the books as they are: on opening, restoring or clearing them. */
 export function resetLockBaseline(): void {
-  baseline = { ledger: state.ledger, chart: state.chart, figures: null, key: "" };
+  baseline = { ledger: state.ledger, chart: state.chart, rules: state.rules, figures: null, key: "" };
 }
 
 /**
@@ -118,10 +126,35 @@ function noteOnceLocked(ledger: StoredLedger): void {
   const now = ledger.lockDates;
   // Nothing beyond the locks in force: those the guard itself keeps.
   if ((high?.year ?? "") <= (now?.year ?? "") && (high?.gst ?? "") <= (now?.gst ?? "")) return;
-  const before = figuresOf(baseline.ledger, baseline.chart, high);
-  const after = ledger === state.ledger ? figuresNow(high) : figuresOf(ledger, state.chart, high);
+  const before = figuresOf(baseline.ledger, baseline.chart, baseline.rules, high);
+  const after = ledger === state.ledger ? figuresNow(high) : figuresOf(ledger, state.chart, state.rules, high);
   const moved = lockedDifferences(before, after);
   if (moved.length > 0) noteLockedMove(moved);
+}
+
+function lockedLineUnconfirmed(
+  was: StoredLedger,
+  now: StoredLedger,
+  locks: LockDates | undefined,
+): string | null {
+  const upto =
+    locks?.year && locks?.gst
+      ? locks.year > locks.gst
+        ? locks.year
+        : locks.gst
+      : (locks?.year || locks?.gst || "");
+  if (upto === "") return null;
+  const oldOv = was.overrides ?? {};
+  const newOv = now.overrides ?? {};
+  for (const tx of was.transactions) {
+    if (tx.date > upto) continue;
+    if (oldOv[tx.id]?.confirmed === true && newOv[tx.id]?.confirmed !== true) {
+      return locks?.year && tx.date <= locks.year
+        ? `That would unconfirm a bank line on ${tx.date}, which is inside the year lock (${locks.year}).`
+        : `That would unconfirm a bank line on ${tx.date}, which is inside the GST lock (${locks?.gst}).`;
+    }
+  }
+  return null;
 }
 
 function guard(ledger: StoredLedger): void {
@@ -130,29 +163,56 @@ function guard(ledger: StoredLedger): void {
   if (booksReadOnly() && baseline !== null) {
     state.ledger = baseline.ledger;
     state.chart = baseline.chart;
+    state.rules = baseline.rules;
     throw new ReadOnlyChange("You can read these books but not change them.");
   }
   const locks = ledger.lockDates;
   if (baseline === null || (!hasLocks(locks) && !hasLocks(baseline.ledger.lockDates))) {
     noteOnceLocked(ledger);
-    baseline = { ledger, chart: state.chart, figures: null, key: "" };
+    baseline = { ledger, chart: state.chart, rules: state.rules, figures: null, key: "" };
     return;
   }
   const key = keyOf(locks);
   const before =
     baseline.figures !== null && baseline.key === key
       ? baseline.figures
-      : figuresOf(baseline.ledger, baseline.chart, locks);
-  const after = ledger === state.ledger ? figuresNow(locks) : figuresOf(ledger, state.chart, locks);
-  const broken = lockBroken(locks, before, after);
+      : figuresOf(baseline.ledger, baseline.chart, baseline.rules, locks);
+  const after = ledger === state.ledger ? figuresNow(locks) : figuresOf(ledger, state.chart, state.rules, locks);
+  const broken = lockBroken(locks, before, after) ?? lockedLineUnconfirmed(baseline.ledger, ledger, locks);
   if (broken !== null) {
     // Back as they were, so what is on the screen is what is on file.
     state.ledger = baseline.ledger;
     state.chart = baseline.chart;
+    state.rules = baseline.rules;
     throw new LockedChange(broken);
   }
   noteOnceLocked(ledger);
-  baseline = { ledger, chart: state.chart, figures: after, key };
+  baseline = { ledger, chart: state.chart, rules: state.rules, figures: after, key };
+}
+
+function rulesGuard(stored: StoredRules | null): void {
+  if (booksReadOnly() && baseline !== null) {
+    state.rules = baseline.rules;
+    throw new ReadOnlyChange("You can read these books but not change them.");
+  }
+  const nextRules = stored?.rules;
+  const locks = state.ledger.lockDates;
+  if (baseline === null || !hasLocks(locks)) {
+    if (baseline !== null) baseline = { ...baseline, rules: nextRules, figures: null, key: "" };
+    return;
+  }
+  const key = keyOf(locks);
+  const before =
+    baseline.figures !== null && baseline.key === key
+      ? baseline.figures
+      : figuresOf(baseline.ledger, baseline.chart, baseline.rules, locks);
+  const after = figuresOf(state.ledger, state.chart, nextRules, locks);
+  const broken = lockBroken(locks, before, after);
+  if (broken !== null) {
+    state.rules = baseline.rules;
+    throw new LockedChange(broken);
+  }
+  baseline = { ...baseline, rules: nextRules, figures: after, key };
 }
 
 /**
@@ -163,6 +223,7 @@ function guard(ledger: StoredLedger): void {
  */
 export function installLockGuard(redrawPage: () => void): void {
   setSaveGuard(guard);
+  setRulesGuard(rulesGuard);
   window.addEventListener("unhandledrejection", (event) => {
     // The page is put back first, so what is behind the message is the books
     // as they still are.

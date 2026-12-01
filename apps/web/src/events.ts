@@ -33,9 +33,8 @@ import type { StoredLedger } from "./store.js";
  * auditor means. Saying so plainly is better than implying a guarantee the
  * design cannot make.
  *
- * The log is deliberately local. It is not carried by an exported ledger,
- * because history belongs to the machine the work was done on rather than to
- * the figures themselves.
+ * The log is persisted alongside the books (`events` part in folder and cloud
+ * storage, and in backups) so every collaborator shares one history.
  */
 
 export type EventKind =

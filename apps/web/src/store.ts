@@ -20,7 +20,7 @@ import type {
   Ir3Details,
   FiledIncomeReturn,
   Account, BalanceSection, Cents, LineChoice, DonationReceipt, Grant, Ir9Inputs, Ir7Inputs, Ir4Inputs, SocietyInputs, TrustInputs, PerformanceInputs, PropertyCare, Tier4Line, Employee, EntityModel, FixedAsset, Invoice, Journal, LockDates, ManualJournal, OpeningDocuments,
-  PayRun, PaymentAllocation, Payout, PayrollContact, RecurringInvoice, TaxExtra,
+  PayRun, PaymentAllocation, Payout, PayrollContact, PostedPart, RecurringInvoice, TaxExtra,
 } from "@nzosa/core";
 
 import type {
@@ -543,6 +543,8 @@ export interface StoredLedger {
   usPayroll?: UsPayroll;
   /** Invoices set to repeat. Kept with the decisions: a person chose them. */
   recurring?: RecurringInvoice[];
+  /** Append-only persisted General Ledger (`posted` part). */
+  posted?: PostedPart;
 }
 
 export function emptyLedger(): StoredLedger {
@@ -684,6 +686,7 @@ const PARTS = [
   "reference",
   "taxExtras",
   "payroll",
+  "posted",
 ] as const;
 
 
@@ -966,6 +969,7 @@ const FOLDER_PARTS = [
   "filed",
   "events",
   "payroll",
+  "posted",
 ] as const;
 
 /** The decisions file: everything a person chose, kept together and small. */
@@ -1080,6 +1084,7 @@ function partValue(ledger: StoredLedger, part: string): unknown {
   if (part === "decisions") return decisionsOf(ledger);
   if (part === "filed") return ledger.filedReturns ?? [];
   if (part === "payroll") return ledger.payroll ?? { employerIrd: "", employees: [], payRuns: [] };
+  if (part === "posted") return ledger.posted;
   if (part === "rules" || part === "rulesarchive" || part === "events") return undefined;
   return (ledger as unknown as Record<string, unknown>)[part];
 }
@@ -1229,6 +1234,12 @@ export function ledgerFromParts(
     }
     if (part === "payroll") {
       ledger["payroll"] = held.data ?? { employerIrd: "", employees: [], payRuns: [] };
+      continue;
+    }
+    if (part === "posted") {
+      if (held.data && typeof held.data === "object" && "entries" in (held.data as object)) {
+        ledger["posted"] = held.data;
+      }
       continue;
     }
     if (part === "rules" || part === "rulesarchive" || part === "events") continue;
@@ -2108,6 +2119,18 @@ export function setSaveGuard(guard: (ledger: StoredLedger) => void): void {
 }
 
 /**
+ * Asked before rules are written, and able to refuse by throwing.
+ *
+ * Rules live in their own part, outside StoredLedger, but unconfirmed lines
+ * derive their coding and GST from them — so a rule edit must pass the same
+ * read-only and lock-date guard as a ledger save.
+ */
+let rulesGuard: ((stored: StoredRules | null) => void) | null = null;
+export function setRulesGuard(guard: (stored: StoredRules | null) => void): void {
+  rulesGuard = guard;
+}
+
+/**
  * Asked before anything is written, and able to add to it: the choices for
  * lines just confirmed are stored with the same save that confirmed them.
  */
@@ -2431,6 +2454,8 @@ export async function loadRules(): Promise<StoredRules | null> {
 }
 
 export async function saveRules(stored: StoredRules | null): Promise<boolean> {
+  rulesGuard?.(stored);
+  if (readOnly) return false;
   if (backend === "cloud") return putCloudPart("rules", stored ?? {});
   if (backend === "folder") return putPart("rules", stored ?? {});
   return put(RULES_KEY, stored);
