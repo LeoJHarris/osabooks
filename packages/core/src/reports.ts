@@ -1,3 +1,4 @@
+import { canonicalType } from "./account-types.js";
 import { spreadsheetCell } from "./csv.js";
 import type { Cents } from "./money.js";
 import type { DateRange } from "./dates.js";
@@ -151,7 +152,9 @@ export function plClassForType(type: string): PlClass | null {
  * account waiting to be cleared.
  */
 export function balanceSheetRole(type: string, name: string, authority = "Inland Revenue"): string {
-  const t = type.trim().toLowerCase();
+  // By the list's own name for the type: "Fixed Assets", "Current Liabilities",
+  // "Owner's Equity" are known types, not "no account type set".
+  const t = canonicalType(type);
   const n = name.toLowerCase();
   if (t === "bank") return "Bank account — money in and out";
   if (t === "gst" || /\bgst\b/.test(n)) return "GST — settled with each GST return";
@@ -175,8 +178,9 @@ export function balanceSheetRole(type: string, name: string, authority = "Inland
   if (/suspense/.test(n)) return "Suspense — waiting to be sorted";
   if (t === "tracking") return "Tracking transfers";
   if (t === "historical") return "Adjustment from moving to this system";
-  if (t === "current asset") return "Other asset";
-  if (t === "current liability" || t === "non-current liability" || t === "liability") {
+  if (t === "prepayment") return "Paid in advance";
+  if (t === "current asset" || t === "non-current asset") return "Other asset";
+  if (t === "current liability" || t === "non-current liability" || t === "term liability" || t === "liability") {
     return "Other amount owed";
   }
   if (t === "equity") return "Owner's equity";

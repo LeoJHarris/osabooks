@@ -145,6 +145,14 @@ test("a line off the profit and loss says what it is", () => {
   assert.match(balanceSheetRole("Current Liability", "PAYE Payable"), /PAYE/);
   assert.match(balanceSheetRole("Current Liability", "Suspense"), /Suspense/);
   assert.equal(balanceSheetRole("From the rules", "Something"), "No account type set");
+  // Other programs' names for known types are known types too: not "no type".
+  assert.match(balanceSheetRole("Fixed Assets", "Camera Equipment"), /Asset cost/);
+  assert.equal(balanceSheetRole("Non-current Asset", "Shares in Acme"), "Other asset");
+  assert.equal(balanceSheetRole("Prepayment", "Insurance paid ahead"), "Paid in advance");
+  assert.equal(balanceSheetRole("Term Liability", "Hire purchase"), "Other amount owed");
+  assert.equal(balanceSheetRole("Current Liabilities", "Accrued audit fee"), "Other amount owed");
+  assert.match(balanceSheetRole("Owner's Equity", "Owner Drawings"), /drawings/);
+  assert.equal(balanceSheetRole("Owner's Equity", "Capital"), "Owner's equity");
 });
 
 test("the lookups say what each balance-sheet code is, and nothing for a profit one", () => {

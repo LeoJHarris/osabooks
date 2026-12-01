@@ -24,13 +24,16 @@ export function problemsNow(): BookProblem[] {
   // The postings come from the ledger, the chart and the coding rules: a
   // change to any of them can change what is wrong.
   if (cached !== null && cached.ledger === state.ledger && cached.chart === state.chart && cached.rules === state.rules) return cached.problems;
-  let problems: BookProblem[] = [];
+  let problems: BookProblem[];
   try {
     problems = bookProblems({ chart: state.chart, journals: postedJournals(), bankAccounts: banks().accounts });
   } catch (error) {
     // The list is a check on the books; failing to make it must never stop a
-    // page. Said in the console, where a fault report would look.
+    // page. Said in the console, where a fault report would look. Not kept and
+    // not sent: an empty list sent now would mark every open problem resolved
+    // on the server at the very moment something went wrong.
     console.error("needs attention:", error);
+    return [];
   }
   cached = { ledger: state.ledger, chart: state.chart, rules: state.rules, problems };
   noteOnServer(problems);
