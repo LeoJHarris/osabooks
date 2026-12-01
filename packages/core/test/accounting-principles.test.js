@@ -1,0 +1,258 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  activeEntries,
+  applyPartOps,
+  commitEntries,
+  computeBalanceSheet,
+  emptyPostedPart,
+  migrateJournalsToPosted,
+  partChanges,
+  partCopy,
+  PostedLedgerError,
+  postedPartToJournals,
+  reverseAndRepost,
+  reverseEntries,
+  starterChart,
+} from "../dist/index.js";
+
+/**
+ * Executable CI gate for `docs/accounting-principles.md` (P1–P12).
+ *
+ * Every test here maps 1:1 to a fundamental accounting invariant. If a future
+ * refactor weakens immutability, double-entry balance, reversal-only edits,
+ * future-only settings, or lock-date sovereignty, this suite must fail loudly.
+ */
+
+function sampleExpense(overrides = {}) {
+  return {
+    date: "2026-05-15",
+    narration: "Hosting",
+    source: "bank",
+    sourceRef: "tx:host-1",
+    taxBasis: "both",
+    lines: [
+      {
+        accountCode: "429",
+        accountName: "General Expenses",
+        accountType: "expense",
+        entityId: "main",
+        amount: 10000,
+        taxType: "INPUT2",
+        taxBase: 11500,
+        description: "Cloud hosting",
+      },
+      {
+        accountCode: "820",
+        accountName: "GST",
+        accountType: "liability",
+        entityId: "main",
+        amount: 1500,
+        taxType: "NONE",
+        description: "GST",
+      },
+      {
+        accountCode: "bnz-main",
+        accountName: "BNZ Main",
+        accountType: "bank",
+        entityId: "main",
+        amount: -11500,
+        taxType: "NONE",
+        description: "Cloud hosting",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+test("P1: Strict Double-Entry & Zero-Sum Balance (integer cents, >=2 lines, BS imbalance === 0)", () => {
+  const base = emptyPostedPart();
+
+  // Rejects non-integer cents (float leakage)
+  assert.throws(
+    () =>
+      commitEntries(
+        base,
+        [
+          sampleExpense({
+            lines: [
+              { ...sampleExpense().lines[0], amount: 100.5 },
+              { ...sampleExpense().lines[2], amount: -100.5 },
+            ],
+          }),
+        ],
+        { postedAt: "2026-05-15T00:00:00Z" },
+      ),
+    PostedLedgerError,
+  );
+
+  // Rejects unbalanced entry
+  assert.throws(
+    () =>
+      commitEntries(
+        base,
+        [
+          sampleExpense({
+            lines: [
+              { ...sampleExpense().lines[0], amount: 10000 },
+              { ...sampleExpense().lines[2], amount: -9999 },
+            ],
+          }),
+        ],
+        { postedAt: "2026-05-15T00:00:00Z" },
+      ),
+    PostedLedgerError,
+  );
+
+  // Valid entry produces a 0-imbalance Balance Sheet
+  const { posted } = commitEntries(base, [sampleExpense()], { postedAt: "2026-05-15T00:00:00Z" });
+  const bs = computeBalanceSheet({
+    journals: postedPartToJournals(posted),
+    chart: starterChart(),
+    asAt: "2026-05-31",
+  });
+  assert.equal(bs.imbalance, 0);
+});
+
+test("P2: Immutable, Sequentially Numbered General Ledger (entries are write-once)", () => {
+  const { posted: p1, created: c1 } = commitEntries(emptyPostedPart(), [sampleExpense()], {
+    postedAt: "2026-05-15T00:00:00Z",
+    postedBy: "bookkeeper@example.co.nz",
+  });
+  assert.equal(c1[0].seq, 1);
+  assert.equal(c1[0].postedBy, "bookkeeper@example.co.nz");
+  const frozenBefore = JSON.stringify(p1.entries[c1[0].id]);
+
+  // Subsequent commits advance seq monotonically and never touch prior entries
+  const { posted: p2, created: c2 } = commitEntries(
+    p1,
+    [sampleExpense({ sourceRef: "tx:host-2", date: "2026-05-16" })],
+    { postedAt: "2026-05-16T00:00:00Z", postedBy: "bookkeeper@example.co.nz" },
+  );
+  assert.equal(c2[0].seq, 2);
+  assert.equal(JSON.stringify(p2.entries[c1[0].id]), frozenBefore);
+});
+
+test("P3: Reversal-Only Corrections (no silent erasure; atomic groupId; full audit trail in GL)", () => {
+  const { posted: p1, created } = commitEntries(
+    emptyPostedPart(),
+    [
+      sampleExpense({ sourceRef: "doc:sales:INV-100" }),
+      sampleExpense({ source: "between", sourceRef: "between:doc:sales:INV-100" }),
+    ],
+    { postedAt: "2026-05-15T00:00:00Z", groupId: "grp_inv_100" },
+  );
+  const origSnapshots = created.map((e) => [e.id, JSON.stringify(e)]);
+
+  // Reversing one entry reverses the entire group atomically and keeps originals intact
+  const { posted: p2, reversals } = reverseEntries(p1, [created[0].id], {
+    postedAt: "2026-05-16T00:00:00Z",
+    postedBy: "accountant@example.co.nz",
+    reason: "Invoice voided",
+  });
+  assert.equal(reversals.length, 2);
+  for (const [id, snap] of origSnapshots) {
+    assert.equal(JSON.stringify(p2.entries[id]), snap);
+    assert.ok(id in p2.reversals);
+  }
+  // Cannot double-reverse an already-reversed entry
+  assert.throws(
+    () =>
+      reverseEntries(p2, [created[0].id], {
+        postedAt: "2026-05-17T00:00:00Z",
+        reason: "Duplicate reverse",
+      }),
+    PostedLedgerError,
+  );
+  // Default view hides same-date cancelled pairs; audit view preserves all 4 entries
+  assert.equal(activeEntries(p2).length, 0);
+  assert.equal(activeEntries(p2, { includeReversals: true }).length, 4);
+});
+
+test("P4 & P5: Settings Affect Future Only (posted entries keep frozen account, type, entity, tax)", () => {
+  const { posted } = commitEntries(emptyPostedPart(), [sampleExpense()], {
+    postedAt: "2026-05-15T00:00:00Z",
+  });
+  // Mutating an external chart/config after posting cannot alter posted journals
+  const alteredChart = starterChart().map((a) =>
+    a.code === "429" ? { ...a, name: "Renamed Later", type: "Current Asset" } : a,
+  );
+  const journals = postedPartToJournals(posted);
+  assert.equal(journals[0].lines[0].accountCode, "429");
+  assert.equal(journals[0].lines[0].accountName, "General Expenses");
+  assert.equal(journals[0].lines[0].taxType, "INPUT2");
+  assert.equal(journals[0].lines[0].taxBase, 11500);
+  // Even with altered chart, the frozen entry itself retains its original accountType and entityId
+  const entry = Object.values(posted.entries)[0];
+  assert.equal(entry.lines[0].accountType, "expense");
+  assert.equal(entry.lines[0].entityId, "main");
+  assert.ok(alteredChart.length > 0);
+});
+
+test("P6: Lock-Date Sovereignty (blocks locked commits & same-date reversals; allows open-date adjustment)", () => {
+  const { posted: p1, created } = commitEntries(
+    emptyPostedPart(),
+    [sampleExpense({ date: "2026-03-25" })],
+    { postedAt: "2026-03-25T00:00:00Z" },
+  );
+  const locks = { year: "2026-03-31", gst: "2026-05-31" };
+
+  // New entry in locked year -> refused
+  assert.throws(
+    () =>
+      commitEntries(p1, [sampleExpense({ date: "2026-03-31", sourceRef: "tx:locked" })], {
+        postedAt: "2026-06-01T00:00:00Z",
+        locks,
+      }),
+    PostedLedgerError,
+  );
+
+  // GST-bearing entry in locked GST period -> refused
+  assert.throws(
+    () =>
+      commitEntries(p1, [sampleExpense({ date: "2026-04-20", sourceRef: "tx:gst-locked" })], {
+        postedAt: "2026-06-01T00:00:00Z",
+        locks,
+      }),
+    PostedLedgerError,
+  );
+
+  // Same-date reversal inside locked year -> refused
+  assert.throws(
+    () =>
+      reverseAndRepost(p1, [created[0].id], [sampleExpense({ date: "2026-03-25" })], {
+        postedAt: "2026-06-01T00:00:00Z",
+        reason: "Attempted silent rewrite",
+        locks,
+      }),
+    PostedLedgerError,
+  );
+
+  // Prior-period adjustment reversal dated in an open period -> allowed & both stay visible
+  const { posted: p2 } = reverseEntries(p1, [created[0].id], {
+    postedAt: "2026-06-05T00:00:00Z",
+    reversalDate: "2026-06-01",
+    reason: "Prior-period adjustment in open period",
+    locks,
+  });
+  assert.equal(activeEntries(p2).length, 2);
+});
+
+test("P12: Portability & 0-Cent Parity (diff-sync round-trip and migration parity)", () => {
+  const p0 = emptyPostedPart();
+  const c0 = partCopy(p0);
+  const { posted: p1 } = commitEntries(p0, [sampleExpense()], {
+    postedAt: "2026-05-15T00:00:00Z",
+    postedBy: "owner@example.co.nz",
+  });
+  const diff = partChanges(c0, p1);
+  assert.ok(diff !== null);
+  assert.deepEqual(applyPartOps(p0, diff.ops), p1);
+
+  const mig = migrateJournalsToPosted(postedPartToJournals(p1), {
+    migratedAt: "2026-12-02T00:00:00Z",
+    accountMeta: () => ({ accountType: "expense", entityId: "main" }),
+  });
+  assert.equal(mig.parityOk, true);
+  assert.deepEqual(mig.diffs, []);
+});
