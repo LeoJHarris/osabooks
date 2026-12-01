@@ -19,7 +19,10 @@ import { agedCsv, agedFor, agedTotal, renderAged } from "./aged-report.js";
 import { renderBankReconcile, bankReconcileCsv } from "./bank-reconcile-report.js";
 import { redraw, showPage } from "../app.js";
 import { needsAttentionSection } from "./needs-attention.js";
+import { syncSourceToPosted } from "../posted-gl.js";
 import {
+  agentStatementPostedJournalFor,
+  betweenJournalsFor,
   recordFiledReturn,
   varianceInput,
   accountsFor,
@@ -3290,8 +3293,17 @@ function agentEditor(draft: AgentDraft, rentals: readonly Entity[]): HTMLElement
 async function saveAgentStatement(statement: AgentStatement): Promise<void> {
   const before = state.ledger.agentStatements ?? [];
   const agentStatements = [...before.filter((s) => s.id !== statement.id), statement];
-  state.ledger = { ...state.ledger, agentStatements };
-  state.persistent = await savePart(state.ledger);
+  const postedJournal = agentStatementPostedJournalFor(statement);
+  state.ledger = syncSourceToPosted(
+    { ...state.ledger, agentStatements },
+    `agent:${statement.id}`,
+    postedJournal !== null ? [postedJournal] : [],
+    {
+      companions: betweenJournalsFor,
+      reason: `${statement.agent}: statement for ${statement.from} to ${statement.to}`,
+    },
+  ).ledger;
+  state.persistent = await savePart(state.ledger, "posted");
   await record(
     "agentStatements",
     `${statement.agent}: statement for ${statement.from} to ${statement.to}`,
@@ -3307,8 +3319,11 @@ async function removeAgentStatement(statement: AgentStatement): Promise<void> {
   }
   const before = state.ledger.agentStatements ?? [];
   const agentStatements = before.filter((s) => s.id !== statement.id);
-  state.ledger = { ...state.ledger, agentStatements };
-  state.persistent = await savePart(state.ledger);
+  state.ledger = syncSourceToPosted({ ...state.ledger, agentStatements }, `agent:${statement.id}`, [], {
+    companions: betweenJournalsFor,
+    reason: `${statement.agent}: statement for ${statement.from} to ${statement.to} removed`,
+  }).ledger;
+  state.persistent = await savePart(state.ledger, "posted");
   await record(
     "agentStatements",
     `${statement.agent}: statement for ${statement.from} to ${statement.to} removed`,

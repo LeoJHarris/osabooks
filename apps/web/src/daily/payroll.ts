@@ -10,7 +10,8 @@ import { renderLeave } from "./payroll-leave.js";
 import { renderPortalAccessSection } from "./payroll-portal-ui.js";
 import { emailPayslip, employerName, openPayslips, payslipsFor } from "./payslips-ui.js";
 import { openPaymentFile } from "./payment-file-ui.js";
-import { payrollAccounts, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { betweenJournalsFor, nzPayRunJournalFor, payrollAccounts, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { isPersistedGl, syncPayRunsDiff } from "../posted-gl.js";
 import { taxYearOf } from "../tax-year.js";
 import { $, state } from "../state.js";
 import { savePart, partChanged } from "../store.js";
@@ -112,7 +113,7 @@ async function commitPayroll(payroll: PayrollData, what = "Payroll changed"): Pr
   const before = committed === null ? null : (JSON.parse(committed) as PayrollData);
   // Pay runs post to the accounts chosen here each time the books are worked
   // out, so choosing another moves every pay run already posted.
-  if (what === "Payroll accounts chosen" && before !== null) {
+  if (what === "Payroll accounts chosen" && before !== null && !isPersistedGl(state.ledger)) {
     const thisYear = taxYearOf(localToday());
     const past = yearsChangedBy({ ...state.ledger, payroll }, { ...state.ledger, payroll: before }).filter((y) => y < thisYear);
     if (
@@ -131,8 +132,16 @@ async function commitPayroll(payroll: PayrollData, what = "Payroll changed"): Pr
   // change made in place was noted in History but never saved.
   payroll = { ...payroll };
   state.ledger = { ...state.ledger, payroll };
+  state.ledger = syncPayRunsDiff(
+    state.ledger,
+    "nz",
+    before?.payRuns ?? [],
+    payroll.payRuns,
+    nzPayRunJournalFor,
+    { companions: betweenJournalsFor, reason: what },
+  );
   partChanged("payroll");
-  state.persistent = await savePart(state.ledger, "payroll");
+  state.persistent = await savePart(state.ledger, "payroll", "posted");
   await record("payroll", what, before, payroll);
   committed = JSON.stringify(payroll);
   // A pay run posts a journal, so what the books say has changed.

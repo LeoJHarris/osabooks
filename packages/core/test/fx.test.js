@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  accountingInvoice, accountingSplits, accountingTransactions, convert, foreignInUse, isForeign, missingRates,
+  accountingInvoice, accountingSplits, accountingTransactions, convert, documentRevaluationJournals, foreignInUse, isForeign, missingRates,
   rateOn, realisedFxJournals, revaluationJournals, trialBalance,
 } from "../dist/index.js";
 
@@ -107,4 +107,31 @@ test("a conversion between two own accounts: the legs differ in NZD, the differe
   assert.deepEqual(j.lines.map((l) => [l.accountCode, l.amount]), [["bnz", -170500], ["wise-USD-1", 170000], ["499", 500]]);
   const plain = postTransfer({ from: nzdOut, to: line({ id: "n", amount: 170500, currency: "NZD", account: "kiwi" }) }, { exchangeAccount: { code: "499", name: "x" } });
   assert.equal(plain.lines.length, 2, "two NZD accounts: as before");
+});
+
+test("open foreign AR and AP invoices are revalued at balance date and reverse when settled (P9)", () => {
+  const ar = invoice({ number: "INV-FX-1", kind: "sales", issued: "2026-01-15", total: 100000 }); // USD 1,000 @ 1.6 = 1,600 NZD
+  const ap = invoice({ number: "BILL-FX-1", kind: "purchase", issued: "2026-01-15", total: 100000 }); // USD 1,000 @ 1.6 = 1,600 NZD
+  const opts = {
+    controlFor: (inv) => (inv.kind === "sales" ? { code: "610", name: "AR" } : { code: "800", name: "AP" }),
+    account: { code: "498", name: "Unrealised FX" },
+  };
+  // At 2026-03-31 (rate 1.75): USD 1,000 is 1,750 NZD (+150 gain on AR, +150 loss on AP).
+  const revals = documentRevaluationJournals([ar, ap], [], "NZD", rates, ["2026-03-31"], opts);
+  assert.equal(revals.length, 2);
+  assert.deepEqual(revals[0].lines.map((l) => [l.accountCode, l.amount]), [["610", 15000], ["498", -15000]]);
+  assert.deepEqual(revals[1].lines.map((l) => [l.accountCode, l.amount]), [["800", -15000], ["498", 15000]]);
+
+  // Once AR is paid in full on 2026-04-10, next balance date reverses the prior unrealised balance back to 0.
+  const laterRates = { USD: [...rates.USD, { date: "2027-03-31", rate: 1.8 }] };
+  const twoYears = documentRevaluationJournals(
+    [ar],
+    [{ invoice: ar, date: "2026-04-10", amount: 100000, currency: "USD", id: "p1" }],
+    "NZD",
+    laterRates,
+    ["2026-03-31", "2027-03-31"],
+    opts,
+  );
+  assert.equal(twoYears.length, 2);
+  assert.deepEqual(twoYears[1].lines.map((l) => [l.accountCode, l.amount]), [["610", -15000], ["498", 15000]]);
 });

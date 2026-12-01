@@ -36,10 +36,11 @@ import { clearStore, emptyLedger, save, saveEvents, savePart, saveRules } from "
 import { takeLockedMove } from "./locked-changes.js";
 import { currentSession } from "./cloud.js";
 import { accountingDocument, accountingLines, accountingSplitParts, exchangeAccounts, fxRates, paymentInDocumentCurrency } from "./fx-books.js";
-import { isForeign, realisedFxJournals, revaluationJournals, relabelOpeningBalances } from "@nzosa/core";
+import { documentRevaluationJournals, isForeign, postManualJournal, postedPartToJournals, realisedFxJournals, revaluationJournals, relabelOpeningBalances } from "@nzosa/core";
 import type { DocumentPayment } from "@nzosa/core";
 import type { StoredLedger } from "./store.js";
 import { resetLockBaseline } from "./lock.js";
+import { chartPostingOptions, postExplicitBatch, syncManualJournalsDiff } from "./posted-gl.js";
 import { applyModules } from "./modules.js";
 import { chosenStartDate } from "./migrate/onboarding-state.js";
 import {
@@ -1615,6 +1616,10 @@ function exchangeJournals(): PostedJournal[] {
       nameOf: (account) => bankLabel(account),
       account: accounts.unrealised,
     }),
+    ...documentRevaluationJournals([...foreignDocs.values()], payments, books, rates, balanceDates, {
+      controlFor: (invoice) => documentControl(invoice) ?? (invoice.kind === "sales" ? { code: "610", name: "Accounts Receivable" } : { code: "800", name: "Accounts Payable" }),
+      account: accounts.unrealised,
+    }),
   ];
 }
 
@@ -1940,7 +1945,7 @@ export function betweenTagFor(transaction: Transaction, code: string | null): Be
 /** The between-entity journals for what has been posted, on the chart's accounts. */
 let lastChoices: { ledger: unknown; choices: Map<string, LineChoice> } | null = null;
 
-function betweenJournalsFor(posted: readonly PostedJournal[]): PostedJournal[] {
+export function betweenJournalsFor(posted: readonly PostedJournal[]): PostedJournal[] {
   const model = state.ledger.entities ?? emptyEntityModel();
   if (model.entities.length < 2) return [];
   const held = new Set(state.ledger.transactions.map((t) => t.account));
@@ -2786,7 +2791,53 @@ const NO_BANK_LINES: CodingEngine = {
   classify: () => ({ treatment: "standard", side: "none" }) as never,
 };
 
-export function postedJournals(): PostedJournal[] {
+export function postedJournals(options?: { includeReversals?: boolean; includeProvisional?: boolean }): PostedJournal[] {
+  // Persisted-GL mode (Option 2): read immutable posted entries directly from
+  // `state.ledger.posted` (O(N)), optionally overlaying live-derived journals
+  // ONLY for unconfirmed bank lines that have not yet been committed.
+  if (state.ledger.posted?.migratedAt !== undefined) {
+    const frozen = postedPartToJournals(state.ledger.posted, {
+      ...(options?.includeReversals !== undefined ? { includeReversals: options.includeReversals } : {}),
+    });
+    if (options?.includeProvisional === false) return frozen;
+    const engine = reportEngine();
+    if (engine === null) return frozen;
+    const overrides = state.ledger.overrides ?? {};
+    const settled = invoiceAssignments();
+    const transfers = state.ledger.transfers ?? {};
+    const unconfirmed = engine.transactions.filter(
+      (t) => overrides[t.id]?.confirmed !== true && !settled.has(t.id) && !(t.id in transfers),
+    );
+    if (unconfirmed.length === 0) return frozen;
+    const provisional = postLedger({
+      transactions: unconfirmed,
+      codeOf: engine.codeOf,
+      classify: engine.classify,
+      chart: state.chart,
+      bankLabels: new Map(
+        state.ledger.transactions.map((t) => [
+          t.account,
+          String(t.extras?.["accountLabel"] ?? t.account),
+        ]),
+      ),
+      byId: new Map(accountingLines().map((t) => [t.id, t])),
+      invoices: [],
+      settled: new Map(),
+      controlFor: documentControl,
+      gstAccount: gstAccount(),
+      gstAccountFor: gstAccountForEntities(),
+      ...(booksStartKnown() !== undefined ? { startDate: booksStartKnown()! } : {}),
+      transfers: {},
+      manualJournals: [],
+      assetJournals: [],
+    });
+    return [...frozen, ...provisional, ...betweenJournalsFor(provisional)];
+  }
+  return derivedJournalsNow();
+}
+
+/** Legacy full-derivation posting pipeline (used by unmigrated books and parity migration). */
+export function derivedJournalsNow(): PostedJournal[] {
   // Composition is in core, where the three rules that go expensively wrong --
   // a settled invoice not counting as a fresh sale, a transfer posting once
   // rather than twice, judgements coming last -- are tested. This gathers what
@@ -3013,12 +3064,57 @@ export function payrollAccounts(): PayrollAccounts | null {
   };
 }
 
+export function nzPayRunJournalFor(run: NonNullable<StoredLedger["payroll"]>["payRuns"][number]): PostedJournal | null {
+  const accounts = payrollAccounts();
+  return accounts === null ? null : payrollJournal(run, accounts);
+}
+
 function payrollJournals(): PostedJournal[] {
   const accounts = payrollAccounts();
   if (accounts === null) return [];
   return (state.ledger.payroll?.payRuns ?? [])
     .map((run) => payrollJournal(run, accounts))
     .filter((j): j is PostedJournal => j !== null);
+}
+
+export function usPayRunPostedJournalFor(run: NonNullable<StoredLedger["usPayroll"]>["payRuns"][number]): PostedJournal | null {
+  const payroll = state.ledger.usPayroll;
+  if (payroll === undefined) return null;
+  const accounts = payroll.accounts ?? {};
+  const nameOf = (id: string): string => payroll.employees.find((e) => e.id === id)?.name ?? id;
+  const manual = payrollRegisterJournal(usPayRunAsPayday(run, nameOf), accounts, "OsaBooks");
+  if (manual === null) return null;
+  return postManualJournal(
+    {
+      ...manual,
+      id: `us-payrun-${run.id}`,
+      narration: `Pay run, ${run.periodStart} to ${run.periodEnd}, paid ${run.payDate}`,
+      source: "Payroll",
+    },
+    chartPostingOptions({ gstAccountFor: gstAccountForEntities() }),
+  );
+}
+
+export function auPayRunJournalFor(run: NonNullable<StoredLedger["auPayroll"]>["payRuns"][number]): PostedJournal | null {
+  const chosen = state.ledger.auPayroll?.accounts ?? {};
+  const find = (code: string): { code: string; name: string } => ({ code, name: state.chart.find((a) => a.code === code)?.name ?? code });
+  const accounts = {
+    wages: find(chosen.wages ?? "477"),
+    superExpense: find(chosen.superExpense ?? "478"),
+    paygPayable: find(chosen.paygPayable ?? "825"),
+    superPayable: find(chosen.superPayable ?? "826"),
+    wagesPayable: find(chosen.wagesPayable ?? "804"),
+  };
+  return auPayRunJournal(run, accounts);
+}
+
+export function agentStatementPostedJournalFor(statement: NonNullable<StoredLedger["agentStatements"]>[number]): PostedJournal | null {
+  if (agentStatementProblems(statement).length > 0) return null;
+  const manual = agentStatementJournal(statement);
+  return postManualJournal(
+    manual,
+    chartPostingOptions({ gstAccountFor: gstAccountForEntities() }),
+  );
 }
 
 /**
@@ -3244,11 +3340,90 @@ function vehicleBox9(accounts: readonly string[]): (period: { from: string; to: 
  */
 export async function saveManualJournals(journals: ManualJournal[], what: string): Promise<void> {
   const before = state.ledger.manualJournals ?? null;
-  state.ledger = { ...state.ledger, manualJournals: journals };
-  state.persistent = await savePart(state.ledger);
+  let nextLedger: StoredLedger = { ...state.ledger, manualJournals: journals };
+  nextLedger = syncManualJournalsDiff(nextLedger, before ?? [], journals, {
+    postingOptions: chartPostingOptions({ gstAccountFor: gstAccountForEntities() }),
+    companions: betweenJournalsFor,
+    reason: what,
+  });
+  state.ledger = nextLedger;
+  state.persistent = await savePart(state.ledger, "posted");
   await record("manualJournal", what, before, journals, "manualJournals");
   reclassify();
   redraw("reports");
+}
+
+/**
+ * Explicit PR 2 posting runners (Principle P5 — no silent calendar drift):
+ * In persisted-GL mode, Depreciation, Disposals, FX Revaluation (foreign banks
+ * + open foreign AR/AP), and Year-End Adjustments commit explicitly into
+ * `posted` with append-only reversals on re-run.
+ */
+export async function postDepreciationRun(asAt: IsoDate): Promise<number> {
+  const due = depreciationJournals().filter((j) => j.date <= asAt);
+  const postedThrough: Record<string, IsoDate> = {
+    ...(state.ledger.posted?.watermarks?.assetPostedThrough ?? {}),
+  };
+  for (const asset of state.ledger.assets ?? []) postedThrough[asset.number] = asAt;
+  const res = postExplicitBatch(state.ledger, `dep:${asAt}`, due, {
+    companions: betweenJournalsFor,
+    reason: `Depreciation run through ${asAt}`,
+    watermarks: { ...(state.ledger.posted?.watermarks ?? {}), assetPostedThrough: postedThrough },
+  });
+  state.ledger = res.ledger;
+  state.persistent = await savePart(state.ledger, "posted");
+  return res.created.length;
+}
+
+export async function postDisposalRun(assetNumber: string): Promise<number> {
+  const byName = new Map(state.chart.map((a) => [a.name.trim().toLowerCase(), a]));
+  const resolveAccount = (code: string): { code: string; name: string } => {
+    const { code: digits, name } = splitAccountLabel(code);
+    const account = byName.get(name.toLowerCase());
+    return { code: digits || account?.code || "", name: account?.name ?? name };
+  };
+  const journals = disposalJournals({ resolveAccount }).filter(
+    (j) => j.transactionId.includes(assetNumber),
+  );
+  const res = postExplicitBatch(state.ledger, `disp:${assetNumber}`, journals, {
+    companions: betweenJournalsFor,
+    reason: `Asset disposal ${assetNumber}`,
+  });
+  state.ledger = res.ledger;
+  state.persistent = await savePart(state.ledger, "posted");
+  return res.created.length;
+}
+
+export async function postFxRevaluationRun(asAt: IsoDate): Promise<number> {
+  const revals = exchangeJournals().filter((j) => j.adjusting === true && j.date === asAt);
+  const fxPosted: Record<string, IsoDate> = {
+    ...(state.ledger.posted?.watermarks?.fxRevalPostedThrough ?? {}),
+    all: asAt,
+  };
+  const res = postExplicitBatch(state.ledger, `fx:reval:${asAt}`, revals, {
+    companions: betweenJournalsFor,
+    reason: `FX revaluation as at ${asAt}`,
+    watermarks: { ...(state.ledger.posted?.watermarks ?? {}), fxRevalPostedThrough: fxPosted },
+  });
+  state.ledger = res.ledger;
+  state.persistent = await savePart(state.ledger, "posted");
+  return res.created.length;
+}
+
+export async function postYearEndAdjustmentsRun(year: number): Promise<number> {
+  const yearEndDate = taxYearEnd(year);
+  const nextYearStart = `${year}-04-01`;
+  const base = postedJournals({ includeProvisional: false });
+  const ye = yearEndJournals(base).filter(
+    (j) => j.date === yearEndDate || j.date === nextYearStart,
+  );
+  const res = postExplicitBatch(state.ledger, `ye:${year}`, ye, {
+    companions: betweenJournalsFor,
+    reason: `Year-end adjustments for FY${year}`,
+  });
+  state.ledger = res.ledger;
+  state.persistent = await savePart(state.ledger, "posted");
+  return res.created.length;
 }
 
 /**

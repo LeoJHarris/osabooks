@@ -2,6 +2,8 @@ import type { Cents } from "./money.js";
 import type { IsoDate } from "./dates.js";
 import type { Transaction } from "./types.js";
 import type { Invoice } from "./invoices.js";
+import { isPosted } from "./invoices.js";
+import { documentKey } from "./document-key.js";
 import type { SplitPart } from "./splits.js";
 import type { PostedJournal, PostedLine } from "./posting.js";
 
@@ -343,6 +345,105 @@ export function revaluationJournals(
         source: "fx",
         taxBasis: "both",
         adjusting: true,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Open foreign-currency invoices and bills (AR / AP) revalued at each balance
+ * date (Principle P9): compares the unpaid foreign balance at the closing rate
+ * against its booked value at the issue rate (plus any prior balance-date
+ * revaluations). Cumulative, so each balance date posts only the delta; once
+ * settled on or before a later balance date, any prior unrealised balance
+ * reverses back to zero.
+ */
+export function documentRevaluationJournals(
+  invoices: readonly Invoice[],
+  payments: readonly DocumentPayment[],
+  books: string,
+  rates: FxRates,
+  dates: readonly IsoDate[],
+  options: {
+    controlFor: (invoice: Invoice) => { code: string; name: string };
+    account: { code: string; name: string };
+  },
+): PostedJournal[] {
+  const sortedDates = [...dates].sort();
+  if (sortedDates.length === 0) return [];
+
+  const paidByDoc = new Map<string, DocumentPayment[]>();
+  for (const p of payments) {
+    const key = documentKey(p.invoice);
+    paidByDoc.set(key, [...(paidByDoc.get(key) ?? []), p]);
+  }
+
+  const out: PostedJournal[] = [];
+  for (const invoice of invoices) {
+    if (!isPosted(invoice) || !isForeign(invoice.currency, books)) continue;
+    const currency = invoice.currency.trim().toUpperCase();
+    const issueRate = rateOn(rates, currency, invoice.issued, books);
+    if (issueRate === null) continue;
+
+    const key = documentKey(invoice);
+    const docPayments = paidByDoc.get(key) ?? [];
+    const control = options.controlFor(invoice);
+    const sales = invoice.kind === "sales";
+    let revalued = 0;
+
+    for (const date of sortedDates) {
+      if (date < invoice.issued) continue;
+      const closing = rateOn(rates, currency, date, books);
+      if (closing === null) continue;
+
+      let settledForeign = 0;
+      for (const p of docPayments) {
+        if (p.date > date) continue;
+        if (p.currency.trim().toUpperCase() === currency) {
+          settledForeign += p.amount;
+        } else {
+          // Payment recorded in books currency: convert back at payment-day rate to estimate foreign settled.
+          const pRate = rateOn(rates, currency, p.date, books) ?? closing;
+          if (pRate > 0) settledForeign += Math.round(p.amount / pRate);
+        }
+      }
+
+      const total = Math.abs(invoice.total);
+      const openForeign = Math.max(0, total - settledForeign);
+      const sign = invoice.total < 0 ? -1 : 1;
+      const targetUnrealised =
+        openForeign === 0
+          ? 0
+          : sign * (convert(openForeign, closing) - convert(openForeign, issueRate));
+      const change = targetUnrealised - revalued;
+      if (change === 0) continue;
+      revalued += change;
+
+      out.push({
+        transactionId: `fxreval:${key}:${date}`,
+        date,
+        narration: `${currency} ${sales ? "receivable" : "payable"} ${invoice.number} revalued at ${closing}`,
+        lines: [
+          {
+            accountCode: control.code,
+            accountName: control.name,
+            amount: (sales ? change : -change) as Cents,
+            taxType: "NONE",
+            description: `Revalued ${invoice.number} at ${closing}`,
+          },
+          {
+            accountCode: options.account.code,
+            accountName: options.account.name,
+            amount: (sales ? -change : change) as Cents,
+            taxType: "NONE",
+            description: `${currency} ${invoice.number} ${invoice.contact}`.trim(),
+          },
+        ],
+        source: "fx",
+        taxBasis: "both",
+        adjusting: true,
+        document: key,
       });
     }
   }
