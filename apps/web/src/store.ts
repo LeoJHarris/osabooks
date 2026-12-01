@@ -2203,12 +2203,15 @@ export async function savePart(
     // A named part still goes through the same routine, because the decisions
     // file has to be written whatever else changed: a coding and a chart edit
     // both arrive here naming only what the caller thought moved.
-    return writeFolder(ledger, [...parts, "transactions", "decisions"]);
+    const extra = changedParts.has("posted") ? ["posted"] : [];
+    return writeFolder(ledger, [...parts, "transactions", "decisions", ...extra]);
   }
   if (backend === "cloud") {
-    return writeCloud(ledger, [...parts, "transactions", "decisions"]);
+    const extra = changedParts.has("posted") ? ["posted"] : [];
+    return writeCloud(ledger, [...parts, "transactions", "decisions", ...extra]);
   }
-  return write(ledger, parts);
+  const idbExtra: LedgerPart[] = changedParts.has("posted") && !parts.includes("posted") ? ["posted"] : [];
+  return write(ledger, [...parts, ...idbExtra]);
 }
 
 async function write(

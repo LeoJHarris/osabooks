@@ -164,6 +164,19 @@ export function syncSourceToPosted(
   };
 }
 
+export function canonicalSourceRef(journal: PostedJournal): string {
+  if (journal.source === "transfer") return `xfer:${journal.transactionId}`;
+  if (journal.source === "bank") {
+    const colon = journal.transactionId.lastIndexOf(":");
+    const base = colon > 0 && /^\d+$/.test(journal.transactionId.slice(colon + 1))
+      ? journal.transactionId.slice(0, colon)
+      : journal.transactionId;
+    return `tx:${base}`;
+  }
+  if (journal.document !== undefined) return `doc:${journal.document}`;
+  return journal.transactionId;
+}
+
 /**
  * One-time 0-cent parity migration of a derived book into persisted-GL mode.
  */
@@ -180,6 +193,7 @@ export function migrateBookToPosted(
     migratedAt,
     postedBy,
     accountMeta: buildAccountMeta(ledger),
+    sourceRefFor: (j) => canonicalSourceRef(j),
     claimInFor: (j) => overrides[j.transactionId]?.claimIn,
     ...(options.watermarks !== undefined ? { watermarks: options.watermarks } : {}),
   });

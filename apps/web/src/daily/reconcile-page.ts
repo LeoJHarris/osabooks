@@ -2507,8 +2507,8 @@ export async function confirmLine(
     how: changed ? "changed" : "accepted",
     at: localToday(),
   };
-  const nextLedger = { ...state.ledger, overrides };
-  state.ledger = nextLedger;
+  const wasLedger = state.ledger;
+  state.ledger = { ...state.ledger, overrides };
   // Saved, and written to History, without waiting for the server before the
   // page moves on: two round trips of up to a second each, on every tick.
   // Writes go out one at a time in the order they were made, each carrying
@@ -2516,10 +2516,10 @@ export async function confirmLine(
   // any is still going is warned about.
   const saved = save(state.ledger);
   // If the lock or read-only guard refused synchronously, `state.ledger` has
-  // already been rolled back to the baseline. Return before logging to History
-  // or offering to change a rule, and let `saved`'s rejection surface to
-  // lock.ts's unhandledrejection handler so the user sees why it was refused.
-  if (state.ledger !== nextLedger) {
+  // already been rolled back to the baseline (`wasLedger`). Return before
+  // logging to History or offering to change a rule, and let `saved`'s
+  // rejection surface to lock.ts's unhandledrejection handler.
+  if (state.ledger === wasLedger) {
     void saved;
     return;
   }

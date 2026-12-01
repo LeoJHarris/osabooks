@@ -1,5 +1,5 @@
 import { redraw } from "../app.js";
-import { bankLabel, derivedJournalsNow, postDepreciationRun, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready } from "../books.js";
+import { bankLabel, confirmedDerivedJournalsNow, postDepreciationRun, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready } from "../books.js";
 import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
 import { taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
@@ -249,7 +249,7 @@ function persistedGlPanel(): HTMLElement {
           "Upgrade",
         );
         if (!ok) return;
-        const derived = derivedJournalsNow();
+        const derived = confirmedDerivedJournalsNow();
         const res = migrateBookToPosted(state.ledger, derived);
         if (!res.parityOk) {
           await tellOnPage(

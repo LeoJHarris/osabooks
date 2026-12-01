@@ -2836,7 +2836,32 @@ export function postedJournals(options?: { includeReversals?: boolean; includePr
   return derivedJournalsNow();
 }
 
-/** Legacy full-derivation posting pipeline (used by unmigrated books and parity migration). */
+/**
+ * Confirmed/posted derived journals only — excludes unconfirmed bank lines
+ * (and their between-entity companions) so migrating into `posted` never
+ * double-counts provisional lines overlaid by `postedJournals()`.
+ */
+export function confirmedDerivedJournalsNow(): PostedJournal[] {
+  const overrides = state.ledger.overrides ?? {};
+  const settled = invoiceAssignments();
+  const transfers = state.ledger.transfers ?? {};
+  const unconfirmedIds = new Set<string>();
+  const engine = reportEngine();
+  if (engine !== null) {
+    for (const t of engine.transactions) {
+      if (overrides[t.id]?.confirmed !== true && !settled.has(t.id) && !(t.id in transfers)) {
+        unconfirmedIds.add(t.id);
+      }
+    }
+  }
+  const all = derivedJournalsNow();
+  if (unconfirmedIds.size === 0) return all;
+  return all.filter((j) => {
+    if (j.source === "bank" && unconfirmedIds.has(j.transactionId)) return false;
+    if (j.source === "between" && unconfirmedIds.has(j.transactionId.replace(/^between:/, ""))) return false;
+    return true;
+  });
+}
 export function derivedJournalsNow(): PostedJournal[] {
   // Composition is in core, where the three rules that go expensively wrong --
   // a settled invoice not counting as a fresh sale, a transfer posting once
@@ -3539,12 +3564,17 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
     }
   } catch (err) {
     if (err instanceof PostedLedgerError) {
+      // Roll back state.ledger immediately so callers (like Reconcile) see the
+      // refusal synchronously and skip History logging / stale-rule prompts.
+      state.ledger = prev;
       throw new LockedChange(err.message);
     }
     throw err;
   }
 
   postedSyncBaseline = current;
+  // Keep in-memory state.ledger in sync with the newly committed `posted` part.
+  if (current !== ledger) state.ledger = current;
   return current;
 }
 
