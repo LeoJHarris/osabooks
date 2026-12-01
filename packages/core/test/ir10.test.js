@@ -261,3 +261,44 @@ test("an account is placed by what it is called, not by another chart's numberin
   // An account with no name falls back to the standard numbering.
   assert.equal(ir10BoxForAccount("416", "Overhead", 0, ""), 13);
 });
+
+test("an income account typed as another program names it is read for the year, as income", () => {
+  // "Income", "Expenses" and Xero's currency types are profit-and-loss types.
+  // Read as balances, an "Income" account put every year's sales in box 2, as
+  // a negative.
+  const chart = [
+    { code: "200", name: "Sales", type: "Income" },
+    { code: "400", name: "Advertising", type: "Expenses" },
+    { code: "499", name: "Realised Currency Gains", type: "Realised Currency Gains" },
+    { code: "090", name: "Bank", type: "Bank" },
+  ];
+  const journals = [
+    jn("2024-06-01", [ln("090", 50000), ln("200", -50000)]),
+    jn("2025-06-01", [ln("090", 100000), ln("200", -100000)]),
+    jn("2024-07-01", [ln("400", 3000), ln("090", -3000)]),
+    jn("2025-07-01", [ln("400", 2000), ln("090", -2000)]),
+    jn("2025-08-01", [ln("499", 700), ln("090", -700)]),
+  ];
+  const s = ir10Summary({ ...YEAR, chart, journals });
+  const typed = ir10Summary({
+    ...YEAR,
+    chart: chart.map((a) => ({ ...a, type: { Income: "Revenue", Expenses: "Overhead" }[a.type] ?? a.type })),
+    journals,
+  });
+  assert.equal(box(s, 2), 100000, "this year's sales, as income");
+  for (const n of Object.keys(s.boxes)) assert.equal(box(s, n), box(typed, n), `box ${n} as for Revenue and Overhead`);
+});
+
+test("a shareholder account typed Owner's Equity or Current Liabilities is one", () => {
+  // As the balance sheet reads it, so the two cannot set it out differently.
+  const chart = (type) => [
+    { code: "881", name: "Shareholder Current Account", type },
+    { code: "090", name: "Bank", type: "Bank" },
+  ];
+  const journals = [jn("2025-06-01", [ln("090", 400000), ln("881", -400000)])];
+  for (const [alias, base] of [["Owner's Equity", "Equity"], ["Current Liabilities", "Current Liability"]]) {
+    const a = ir10Summary({ ...YEAR, chart: chart(alias), journals });
+    const b = ir10Summary({ ...YEAR, chart: chart(base), journals });
+    for (const n of Object.keys(a.boxes)) assert.equal(box(a, n), box(b, n), `${alias}: box ${n} as for ${base}`);
+  }
+});

@@ -1,4 +1,4 @@
-import { canonicalType, isCostOfSalesType, isCostType, isIncomeType, placeOfType } from "./account-types.js";
+import { canonicalType, isCostOfSalesType, isCostType, isIncomeType, isProfitAndLossType, placeOfType } from "./account-types.js";
 import type { FixedAsset } from "./assets.js";
 import type { OpeningBalances } from "./balance-sheet.js";
 import type { Account } from "./chart.js";
@@ -143,7 +143,9 @@ function shareholderAccount(digits: string, name: string, type: string): boolean
  */
 export function isShareholderCurrentAccount(code: string, name: string, type: string): boolean {
   const digits = /(\d{3,4})/.exec(String(code))?.[1] ?? String(code);
-  return shareholderAccount(digits, name.trim().toLowerCase(), type.trim().toLowerCase());
+  // By the list's own name for the type, so "Owner's Equity" is equity and
+  // "Current Liabilities" a liability, as the balance sheet reads them.
+  return shareholderAccount(digits, name.trim().toLowerCase(), canonicalType(type));
 }
 
 /**
@@ -379,11 +381,12 @@ export function ir10Summary(options: Ir10Options): Ir10Summary {
     // against the account itself, which carries no code.
     const type = account?.type ?? "Bank";
     const name = account?.name ?? code;
-    const klass = type.trim().toLowerCase();
+    // The list's own name for the type: "Income", "Expenses", "Cost of Sales"
+    // and Xero's currency accounts are on the profit and loss too. Read as a
+    // balance, an income account put every year's sales in, as a negative.
+    const klass = canonicalType(type);
     const digits = /(\d{3,4})/.exec(code)?.[1] ?? code;
-    const isProfitAndLoss = [
-      "revenue", "sales", "other income", "direct costs", "expense", "overhead", "depreciation",
-    ].includes(klass);
+    const isProfitAndLoss = isProfitAndLossType(type);
     const balance = closing.get(code) ?? 0;
     const moved = movement.get(code) ?? 0;
     const box = ir10BoxForAccount(code, type, balance, name);
