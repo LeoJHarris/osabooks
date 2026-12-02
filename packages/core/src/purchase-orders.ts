@@ -40,6 +40,8 @@ export interface PurchaseOrder {
   tax: Cents;
   billedDocument?: DocumentKey;
   note?: string;
+  /** The entity the order is for, in books with several: its bill is that entity's. */
+  entityId?: string;
 }
 
 /** Next sequential PO number (PO-0001, PO-0002, ...). */

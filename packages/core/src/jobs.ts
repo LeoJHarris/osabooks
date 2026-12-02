@@ -66,10 +66,13 @@ export function jobProfits(
   for (const journal of journals) {
     if (range !== undefined && (journal.date < range.from || journal.date > range.to)) continue;
     const source = classSource(journal);
-    const id = assignedFor(held.assigned, source);
-    const tally = id === undefined ? undefined : byId.get(id);
-    if (tally === undefined) continue;
+    const docId = assignedFor(held.assigned, source);
     for (const line of journal.lines) {
+      // A line given a job of its own counts there, whatever the document's.
+      const own = line.jobId !== undefined && line.jobId.trim() !== "" ? line.jobId : undefined;
+      const id = own ?? docId;
+      const tally = id === undefined ? undefined : byId.get(id);
+      if (tally === undefined) continue;
       const what = side(line.accountCode.trim());
       if (what === null) continue;
       tally.sources.add(source);

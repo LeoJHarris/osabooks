@@ -38,6 +38,10 @@ export interface FrozenLine {
   /** GST-inclusive base for Box 5 / Box 11, frozen at posting time. */
   taxBase?: Cents;
   description: string;
+  /** Line-level Class, when the line has one of its own. */
+  className?: string;
+  /** Line-level Job id, when the line has one of its own. */
+  jobId?: string;
 }
 
 export interface LedgerEntry {
@@ -429,7 +433,7 @@ export function entriesMatchDrafts(entries: readonly LedgerEntry[], drafts: read
       e.taxBasis,
       e.adjusting === true,
       e.document ?? null,
-      e.lines.map((l) => [l.accountCode, l.accountName, l.amount, l.taxType, l.taxBase ?? null, l.description]),
+      e.lines.map((l) => [l.accountCode, l.accountName, l.amount, l.taxType, l.taxBase ?? null, l.description, l.className ?? null, l.jobId ?? null]),
     ]);
   const had = entries.map(said).sort();
   const wanted = drafts.map(said).sort();
@@ -445,6 +449,8 @@ export function toPostedJournal(entry: LedgerEntry): PostedJournal {
     taxType: line.taxType,
     ...(line.taxBase !== undefined ? { taxBase: line.taxBase } : {}),
     description: line.description,
+    ...(line.className !== undefined ? { className: line.className } : {}),
+    ...(line.jobId !== undefined ? { jobId: line.jobId } : {}),
   }));
   return {
     transactionId: entry.sourceRef,
@@ -493,6 +499,8 @@ export function fromPostedJournal(
       taxType: line.taxType,
       ...(line.taxBase !== undefined ? { taxBase: line.taxBase } : {}),
       description: line.description,
+      ...(line.className !== undefined ? { className: line.className } : {}),
+      ...(line.jobId !== undefined ? { jobId: line.jobId } : {}),
     };
   });
   return {

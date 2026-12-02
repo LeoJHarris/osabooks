@@ -4,7 +4,7 @@ import { moduleOn } from "../modules.js";
 import { redraw } from "../app.js";
 import { childSupportFromNotices, employerDeductionsByMonth, nextPayPeriod, localToday, isCostType, isLiabilityType } from "@nzosa/core";
 import { itemsEditor } from "./payroll-items.js";
-import type { DeductionNotice, PayDeduction, PayItem } from "@nzosa/core";
+import type { DeductionNotice, LeaveTaken, PayDeduction, PayItem } from "@nzosa/core";
 import { noticesEditor } from "./payroll-notices.js";
 import { renderLeave } from "./payroll-leave.js";
 import { renderPortalAccessSection } from "./payroll-portal-ui.js";
@@ -78,6 +78,14 @@ let payRunDraft = {
   payDate: "",
   inputs: new Map<string, Omit<PayLineInput, "employeeId">>(),
 };
+
+/**
+ * Annual leave paid out on leaving, by employee, from "Add termination leave
+ * payout" in the draft. Saving the pay run records it as cashed up, so the
+ * balance it paid is not owed (or paid) a second time.
+ */
+const paidOutOnLeaving = new Map<string, number>();
+const LEAVING_NOTE = "Paid out on leaving, pay run";
 
 const TAX_CODE_OPTIONS: Array<{ code: TaxCode; label: string }> = [
   { code: "M", label: "M - Primary employment (no student loan)" },
@@ -1117,11 +1125,21 @@ function extrasRow(employeeId: string, line: PayLine, refresh: () => void): HTML
       taken,
       ordinaryWeeklyPay: ordinaryWeeklyPayOf(employee),
     });
-    const payout = terminationLeavePayout(bal);
+    // One extra pay a line: a bonus already there is not written over.
+    if ((held.extraPay ?? 0) !== 0 && (held.extraPayKind ?? "bonus") !== "termination") {
+      void tellOnPage("This pay already has an extra pay that is not a termination payment. Pay it in its own pay run, or clear it first.");
+      return;
+    }
+    // The final period's own pay counts towards the 8% (it is not in a saved
+    // pay run yet), but not a termination payout already filled in here.
+    const finalPeriodGross = (line.gross - (line.extraPay ?? 0)) as Cents;
+    const payout = terminationLeavePayout(bal, { finalPeriodGross });
     if (payout === null) {
       void tellOnPage("No unpaid annual leave or 8% holiday pay is owing for this employee (or they are pay-as-you-go).");
       return;
     }
+    const daysPerWeek = settings?.daysPerWeek && settings.daysPerWeek > 0 ? settings.daysPerWeek : 5;
+    paidOutOnLeaving.set(employee.id, Math.max(0, bal.annualWeeks) * daysPerWeek);
     set({ extraPay: payout.gross, extraPayKind: payout.extraPayKind });
     noteBriefly(`${payout.description}: ${formatAmount(payout.gross)}`);
   });
@@ -1444,6 +1462,22 @@ function renderPayRunCreator(container: HTMLElement): void {
     });
 
     payroll.payRuns.unshift(payRun);
+    // Annual leave paid out on leaving comes off the balance, tied to this run
+    // so that deleting the run gives it back.
+    const cashedUp: LeaveTaken[] = [];
+    for (const input of inputs) {
+      const days = paidOutOnLeaving.get(input.employeeId);
+      if (days === undefined || days <= 0 || input.extraPayKind !== "termination" || (input.extraPay ?? 0) === 0) continue;
+      cashedUp.push({
+        employeeId: input.employeeId,
+        kind: "annual-cashup",
+        from: payRun.payDate,
+        days: Math.round(days * 100) / 100,
+        note: `${LEAVING_NOTE} ${payRun.id}`,
+      });
+    }
+    if (cashedUp.length > 0) payroll.leave = [...(payroll.leave ?? []), ...cashedUp];
+    paidOutOnLeaving.clear();
     creatingPayRun = false;
     payRunDraft.inputs.clear();
     await commitPayroll(payroll, `Pay run for ${payRun.payDate}`);
@@ -1455,6 +1489,7 @@ function renderPayRunCreator(container: HTMLElement): void {
   cancelBtn.addEventListener("click", () => {
     creatingPayRun = false;
     payRunDraft.inputs.clear();
+    paidOutOnLeaving.clear();
     renderPayRunCreator(container);
   });
 
@@ -1562,6 +1597,10 @@ function renderPayRunsList(container: HTMLElement): void {
       if (await askOnPage(`Delete the pay run for ${run.payDate}?`)) {
         // Its journal goes with it: journals are derived from the pay runs kept.
         payroll.payRuns = payroll.payRuns.filter((r) => r.id !== run.id);
+        // And the annual leave it paid out on leaving is owed again.
+        if ((payroll.leave ?? []).some((t) => t.note === `${LEAVING_NOTE} ${run.id}`)) {
+          payroll.leave = (payroll.leave ?? []).filter((t) => t.note !== `${LEAVING_NOTE} ${run.id}`);
+        }
         await commitPayroll(payroll, `Pay run for ${run.payDate} removed`);
       }
     });

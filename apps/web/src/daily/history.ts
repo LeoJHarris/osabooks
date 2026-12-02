@@ -1,14 +1,14 @@
 import { redraw } from "../app.js";
 import { persistRules, reclassify } from "../books.js";
 import { KIND_LABELS, MAX_EVENTS, canReverse, movableBooks, reverse, reverseRule } from "../events.js";
-import type { LedgerEvent } from "../events.js";
+import type { DepositHeld, LedgerEvent } from "../events.js";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
 import { save, saveEvents } from "../store.js";
 import { note, tellOnPage, download } from "../ui.js";
 import { currentSession } from "../cloud.js";
 import type { Account, Attachment, Invoice, RuleSet } from "@nzosa/core";
-import { isPosted, spreadsheetCell } from "@nzosa/core";
+import { depositUses, isPosted, spreadsheetCell } from "@nzosa/core";
 import { voidDocument } from "./invoices.js";
 import { deleteFile } from "../files.js";
 import { renameAccountBack } from "./entities.js";
@@ -106,6 +106,17 @@ export async function undo(event: LedgerEvent): Promise<void> {
     await saveEvents(state.events);
     redraw("history");
     return;
+  }
+
+  // A deposit recorded is not undone while an invoice is paid from it: the
+  // payment would be left drawing on a deposit that is gone.
+  if (event.kind === "deposit") {
+    const made = (event.after as DepositHeld | null)?.prepayment ?? null;
+    const was = (event.before as DepositHeld | null)?.prepayment ?? null;
+    if (made !== null && was === null && depositUses(made, state.ledger.invoices ?? []).length > 0) {
+      await tellOnPage("That deposit has been used on an invoice. Take it off the invoice on Invoices first.");
+      return;
+    }
   }
 
   // Accounts taken out together, with the GST treatments that went with them.

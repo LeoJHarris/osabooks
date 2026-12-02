@@ -1,5 +1,7 @@
 import {
+  accountEntityKey,
   annualToMonthly,
+  emptyEntityModel,
   isCostType,
   isIncomeType,
   localToday,
@@ -9,6 +11,7 @@ import {
 import type { Cents } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { bookYears, postedJournals, record } from "../books.js";
+import type { BudgetsHeld } from "../events.js";
 import { booksCurrency, booksMoney } from "../country.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
@@ -25,10 +28,43 @@ let mode: "annual" | "monthly" = "annual";
 const isIncome = (type: string): boolean => isIncomeType(type);
 const isCost = (type: string): boolean => isCostType(type);
 
+/**
+ * Both kinds of budget, for History. Undoing a monthly edit has to put the
+ * year's total back as well, and undoing an annual edit the months: recorded
+ * as annual budgets alone, undoing a monthly edit wrote the months into the
+ * annual budgets.
+ */
+function budgetsNow(): BudgetsHeld {
+  return { annual: state.ledger.budgets ?? {}, monthly: state.ledger.monthlyBudgets ?? {} };
+}
+
+/** The months of the year that have begun, for a year-to-date figure: all 12 of a past year. */
+function monthsBegun(fy: number): number {
+  const today = localToday();
+  const start = taxYearStart(fy);
+  const elapsed = (Number(today.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + (Number(today.slice(5, 7)) - Number(start.slice(5, 7))) + 1;
+  return Math.min(12, Math.max(1, elapsed));
+}
+
+/** Put focus back on the box it was in, after the page is drawn again. */
+function redrawKeepingFocus(): void {
+  const label = document.activeElement instanceof HTMLInputElement ? document.activeElement.getAttribute("aria-label") : null;
+  redraw("budgets");
+  if (label === null) return;
+  const again = [...$("budgets-body").querySelectorAll<HTMLInputElement>("input[aria-label]")].find((box) => box.getAttribute("aria-label") === label);
+  again?.focus();
+}
+
 export function renderBudgets(): void {
   const body = $("budgets-body");
   body.textContent = "";
-  const accounts = state.chart.filter((a) => isIncome(a.type) || isCost(a.type));
+  // With an entity chosen at the top, its own accounts and those given to none.
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const accounts = state.chart.filter(
+    (a) =>
+      (isIncome(a.type) || isCost(a.type)) &&
+      (state.entityFilter === "" || (model.accounts[accountEntityKey(a)] ?? state.entityFilter) === state.entityFilter),
+  );
   if (accounts.length === 0) {
     body.append(note("No income or expense accounts yet. Set up the chart of accounts first."));
     return;
@@ -70,7 +106,8 @@ export function renderBudgets(): void {
     splitBtn.type = "button";
     splitBtn.textContent = "Split annual budgets evenly across 12 months";
     splitBtn.addEventListener("click", () => {
-      const before = state.ledger.monthlyBudgets ?? {};
+      const held = budgetsNow();
+      const before = held.monthly;
       const nextForYear: Record<string, Cents[]> = { ...(before[yearKey] ?? {}) };
       for (const [code, annual] of Object.entries(heldAnnual)) {
         if (annual && annual !== 0) nextForYear[code] = annualToMonthly(annual as Cents);
@@ -78,7 +115,7 @@ export function renderBudgets(): void {
       const next = { ...before, [yearKey]: nextForYear };
       state.ledger = { ...state.ledger, monthlyBudgets: next };
       void savePart(state.ledger).then(() => {
-        void record("budgets", `Split annual budgets across 12 months for ${yearKey}`, before, next);
+        void record("budgets", `Split annual budgets across 12 months for ${yearKey}`, held, budgetsNow());
         redraw("budgets");
       });
     });
@@ -126,15 +163,23 @@ function renderAnnualTable(
         box.value = held[account.code] === undefined ? "" : (held[account.code]! / 100).toFixed(2);
         return;
       }
-      const before = state.ledger.budgets ?? {};
+      const both = budgetsNow();
+      const before = both.annual;
       const forYear = { ...(before[yearKey] ?? {}) };
       if (parsed === 0) delete forYear[account.code];
       else forYear[account.code] = parsed;
       const next = { ...before, [yearKey]: forYear };
-      state.ledger = { ...state.ledger, budgets: next };
+      // Months set for the account added to the old total: a new total is
+      // spread evenly again, rather than the months saying one thing and the
+      // year another.
+      const monthsForYear = { ...(both.monthly[yearKey] ?? {}) };
+      const hadMonths = monthsForYear[account.code] !== undefined;
+      delete monthsForYear[account.code];
+      const monthly = hadMonths ? { ...both.monthly, [yearKey]: monthsForYear } : both.monthly;
+      state.ledger = { ...state.ledger, budgets: next, monthlyBudgets: monthly };
       box.value = parsed === 0 ? "" : (parsed / 100).toFixed(2);
       void savePart(state.ledger).then(() =>
-        record("budgets", `Budget ${yearKey} for ${account.name}: ${booksMoney(parsed)}`, before, next),
+        record("budgets", `Budget ${yearKey} for ${account.name}: ${booksMoney(parsed)}`, both, budgetsNow()),
       );
     });
     cell.append(box);
@@ -165,6 +210,8 @@ function renderMonthlyTable(
     monthlyBudgetVsActual({ year: fy, accounts: combined }, postedJournals(), {
       yearStart: taxYearStart(fy),
       isIncome: (code) => isIncome(byCode.get(code)?.type ?? ""),
+      // Year to date against the budget for the same months, not the year's.
+      throughMonth: monthsBegun(fy),
     }).map((r) => [r.accountCode, r]),
   );
 
@@ -215,12 +262,13 @@ function renderMonthlyTable(
           box.value = rowMonths[i] === 0 ? "" : (rowMonths[i]! / 100).toFixed(2);
           return;
         }
-        const beforeMonthly = state.ledger.monthlyBudgets ?? {};
+        const held = budgetsNow();
+        const beforeMonthly = held.monthly;
         const nextMonths = [...rowMonths];
         nextMonths[i] = parsed;
         const forYear = { ...(beforeMonthly[yearKey] ?? {}), [account.code]: nextMonths };
         const annualSum = nextMonths.reduce((s, x) => s + x, 0);
-        const beforeAnnual = state.ledger.budgets ?? {};
+        const beforeAnnual = held.annual;
         const nextAnnualForYear = { ...(beforeAnnual[yearKey] ?? {}) };
         if (annualSum === 0) delete nextAnnualForYear[account.code];
         else nextAnnualForYear[account.code] = annualSum;
@@ -231,8 +279,8 @@ function renderMonthlyTable(
           budgets: { ...beforeAnnual, [yearKey]: nextAnnualForYear },
         };
         void savePart(state.ledger).then(() => {
-          void record("budgets", `Monthly budget ${yearKey} for ${account.name}`, beforeMonthly, state.ledger.monthlyBudgets);
-          redraw("budgets");
+          void record("budgets", `Monthly budget ${yearKey} for ${account.name}`, held, budgetsNow());
+          redrawKeepingFocus();
         });
       });
       td.append(box);
@@ -241,7 +289,8 @@ function renderMonthlyTable(
 
     const v = varianceRows.get(account.code);
     const annualTotal = rowMonths.reduce((s, x) => s + x, 0);
-    for (const val of [annualTotal, v?.ytdActual ?? 0, v?.ytdVariance ?? -annualTotal]) {
+    const ytdBudget = rowMonths.slice(0, monthsBegun(fy)).reduce((s, x) => s + x, 0);
+    for (const val of [annualTotal, v?.ytdActual ?? 0, v?.ytdVariance ?? -ytdBudget]) {
       const td = document.createElement("td");
       td.className = "report-amount";
       td.textContent = booksMoney(val);

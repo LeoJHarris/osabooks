@@ -1,6 +1,7 @@
 import type {
   Account,
   Cents,
+  CustomerPrepayment,
   ManualJournal,
   EntityModel,
   OpeningBalances,
@@ -62,8 +63,20 @@ export type EventKind =
   | "contacts"
   /** The statements a bank account has been reconciled to, whole. */
   | "reconciliation"
-  /** Budgets, whole. */
+  /**
+   * Budgets, whole: the annual figures, or (since monthly budgets) both the
+   * annual and the monthly ones as a `BudgetsHeld`, since editing a month
+   * changes the year's total too.
+   */
   | "budgets"
+  /** Purchase orders, whole. */
+  | "purchaseOrders"
+  /**
+   * A customer deposit recorded or removed, with its bank line's coding: the
+   * two are one act and are undone together. `id` is the bank line. See
+   * `DepositHeld`.
+   */
+  | "deposit"
   /** The AI reviews kept from the AI accounts check, whole. */
   | "aiReviews"
   /** What Xero's History and notes report says was done there, whole. */
@@ -233,6 +246,24 @@ export interface TransferPair {
   to: string;
 }
 
+/** Both kinds of budget, as a "budgets" event holds them. */
+export interface BudgetsHeld {
+  annual: NonNullable<StoredLedger["budgets"]>;
+  monthly: NonNullable<StoredLedger["monthlyBudgets"]>;
+}
+
+function isBudgetsHeld(value: unknown): value is BudgetsHeld {
+  // A year is never called "annual" or "monthly", so the old shape -- years to
+  // accounts -- cannot be mistaken for this one.
+  return typeof value === "object" && value !== null && "annual" in value && "monthly" in value;
+}
+
+/** A deposit and its bank line's coding, as a "deposit" event holds them. */
+export interface DepositHeld {
+  prepayment: CustomerPrepayment | null;
+  override: TransactionOverride | null;
+}
+
 export interface LedgerEvent {
   /** Sortable and unique: the timestamp with a counter, so order is total. */
   id: string;
@@ -308,6 +339,18 @@ export function appendEvent(
  * discard the newer decision. Refusing is better than surprising someone, and
  * the newer one can be undone first if that is what they meant.
  */
+/**
+ * Whether two events change the same thing. A deposit codes its bank line, so
+ * a deposit and a coding of the same line are changes to one thing, and each
+ * blocks undoing the other once it has come after.
+ */
+function sameThing(a: LedgerEvent, b: LedgerEvent): boolean {
+  if (a.targetId !== b.targetId) return false;
+  if (a.kind === b.kind) return true;
+  const line = (kind: EventKind): boolean => kind === "coding" || kind === "deposit";
+  return line(a.kind) && line(b.kind);
+}
+
 export function canReverse(
   events: readonly LedgerEvent[],
   event: LedgerEvent,
@@ -340,7 +383,7 @@ export function canReverse(
     (e, index) =>
       isLater(e, index) &&
       e.reverted !== true &&
-      (batchIds !== null ? touchesBatch(e) : e.kind === event.kind && e.targetId === event.targetId),
+      (batchIds !== null ? touchesBatch(e) : sameThing(e, event)),
   );
   if (newer.length > 0) {
     const one = newer[newer.length - 1];
@@ -383,8 +426,29 @@ export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger 
       return { ...ledger, classes: (event.before ?? { names: [], assigned: {} }) as NonNullable<StoredLedger["classes"]> };
     case "items":
       return { ...ledger, items: (event.before ?? []) as NonNullable<StoredLedger["items"]> };
-    case "budgets":
+    case "budgets": {
+      if (isBudgetsHeld(event.before)) {
+        return { ...ledger, budgets: event.before.annual, monthlyBudgets: event.before.monthly };
+      }
       return { ...ledger, budgets: (event.before ?? {}) as NonNullable<StoredLedger["budgets"]> };
+    }
+    case "purchaseOrders":
+      return { ...ledger, purchaseOrders: (event.before ?? []) as NonNullable<StoredLedger["purchaseOrders"]> };
+    case "deposit": {
+      const before = (event.before ?? { prepayment: null, override: null }) as DepositHeld;
+      const after = (event.after ?? { prepayment: null, override: null }) as DepositHeld;
+      const line = event.targetId ?? "";
+      const overrides = { ...(ledger.overrides ?? {}) };
+      if (before.override === null) delete overrides[line];
+      else overrides[line] = before.override;
+      const goes = after.prepayment?.id ?? before.prepayment?.id;
+      const kept = (ledger.customerPrepayments ?? []).filter((p) => p.id !== goes);
+      return {
+        ...ledger,
+        overrides,
+        customerPrepayments: before.prepayment === null ? kept : [...kept, before.prepayment],
+      };
+    }
     case "aiReviews":
       return { ...ledger, aiReviews: (event.before ?? []) as NonNullable<StoredLedger["aiReviews"]> };
     case "xeroHistory":
@@ -788,6 +852,8 @@ export const KIND_LABELS: Record<EventKind, string> = {
   jobs: "Jobs",
   chartImport: "Chart of accounts",
   fxRates: "Exchange rates",
+  purchaseOrders: "Purchase orders",
+  deposit: "Customer deposits",
 };
 
 /** How often one bank line's coding has been changed, and the latest change. */
@@ -819,6 +885,7 @@ export function changesByLine(events: readonly LedgerEvent[]): Map<string, LineC
   for (const event of events) {
     switch (event.kind) {
       case "coding":
+      case "deposit":
       case "split":
       case "invoiceMatch":
         touch(event.targetId, event);

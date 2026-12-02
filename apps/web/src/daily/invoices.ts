@@ -35,12 +35,14 @@ import { backendKind, booksReadOnly, openCloudBookId, save as saveLedger, savePa
 import { callFunction } from "../cloud.js";
 import { amountCell, askOnPage, askTextOnPage, download, invoiceCell, nameCell, note, noteBriefly, tellOnPage, wideTable } from "../ui.js";
 import { isPersistedGl, syncSourceToPosted } from "../posted-gl.js";
+import type { DepositHeld } from "../events.js";
 import {
   accountEntityKey,
   applySalesTax,
   billWarnings,
   canonicalCodeFor,
   emptyEntityModel,
+  lockedThrough,
   formatAmount,
   gstContent,
   invoiceDocument,
@@ -1108,6 +1110,15 @@ export function renderInvoiceEditor(): void {
         opt.selected = line.jobId === j.id;
         jobSel.append(opt);
       }
+      // A job no longer on the list is kept, as a class is, so saving the
+      // line does not quietly take it off.
+      if (line.jobId !== undefined && line.jobId !== "" && !jobs.some((j) => j.id === line.jobId)) {
+        const opt = document.createElement("option");
+        opt.value = line.jobId;
+        opt.textContent = line.jobId;
+        opt.selected = true;
+        jobSel.append(opt);
+      }
       extras.push(jobSel);
     }
     row.append(description, qty, account.element, tax, gross, ...extras, drop);
@@ -1289,7 +1300,11 @@ export function renderInvoiceEditor(): void {
   const asReceiptDocument = (built: Invoice): Invoice | null => {
     const account = into.value;
     if (account === "" || account === "new") return null;
-    const kept = (built.paidOutside ?? []).filter((p) => p.writeOff === true);
+    // A deposit used on it stays, and the money paid in is the rest: dropping
+    // it left the deposit unused and the sale paid twice.
+    const kept = (built.paidOutside ?? []).filter((p) => p.writeOff === true || p.deposit !== undefined);
+    const fromDeposits = kept.filter((p) => p.deposit !== undefined).reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    const rest = Math.abs(built.total) - fromDeposits;
     return {
       ...built,
       contact: built.contact === "" ? WALK_IN : built.contact,
@@ -1298,7 +1313,10 @@ export function renderInvoiceEditor(): void {
       paid: built.total,
       outstanding: 0,
       receipt: true,
-      paidOutside: [...kept, { date: built.issued, amount: Math.abs(built.total), accountCode: account, note: "Sales receipt" }],
+      paidOutside: [
+        ...kept,
+        ...(rest > 0 ? [{ date: built.issued, amount: rest as Cents, accountCode: account, note: "Sales receipt" }] : []),
+      ],
     };
   };
 
@@ -2760,6 +2778,35 @@ function depositLineHolds(p: CustomerPrepayment): boolean {
   return coded.trim() === wanted || splitAccountLabel(coded).code === wanted;
 }
 
+/** The entity a bank account belongs to, when it belongs to exactly one. */
+function bankEntityOf(bank: string): string | undefined {
+  const model = state.ledger.entities ?? emptyEntityModel();
+  if (model.entities.length <= 1) return undefined;
+  const owners = model.banks[bank] ?? [];
+  return owners.length === 1 ? owners[0] : undefined;
+}
+
+/** The entity an invoice is for: as it says, or as all its lines' accounts do. */
+function documentEntityOf(invoice: Invoice): string | undefined {
+  if (invoice.entityId !== undefined) return invoice.entityId;
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const owners = new Set(invoice.lines.map((l) => model.accounts[l.accountCode.trim()]).filter((id): id is string => id !== undefined));
+  return owners.size === 1 ? [...owners][0] : undefined;
+}
+
+/**
+ * Whether a deposit can pay an invoice: in books with several entities, only
+ * the same entity's. Its GST was returned by the entity whose bank it arrived
+ * in and is handed back by the invoice's; across two, one return would keep
+ * GST it never owed and the other give back GST it never had.
+ */
+function depositFitsInvoice(p: CustomerPrepayment, invoice: Invoice): boolean {
+  const mine = bankEntityOf(p.bankAccount);
+  if (mine === undefined) return true;
+  const theirs = documentEntityOf(invoice);
+  return theirs === undefined || theirs === mine;
+}
+
 /** Money received that is free to record as a deposit: in, unsettled, not yet coded by a person. */
 function depositLineChoices(): Transaction[] {
   const settled = invoiceAssignments();
@@ -2819,10 +2866,14 @@ function customerPrepaymentsSection(
   header.append(h3, toggleBtn);
   section.append(header);
 
-  const list = state.ledger.customerPrepayments ?? [];
+  const all = state.ledger.customerPrepayments ?? [];
   const invoices = state.ledger.invoices ?? [];
+  // With an entity chosen at the top, that entity's deposits: by the bank
+  // account each arrived in.
+  const list =
+    state.entityFilter === "" ? all : all.filter((p) => bankEntityOf(p.bankAccount) === state.entityFilter);
 
-  if (addingPrepayment) section.append(depositForm(list));
+  if (addingPrepayment) section.append(depositForm(all));
 
   if (list.length === 0) {
     if (!addingPrepayment) {
@@ -2889,12 +2940,13 @@ function customerPrepaymentsSection(
         ),
       );
       if (uses.length === 0) act.append(removeButton(p));
-    } else if (rem > 0 && openSales.length > 0) {
+    } else if (rem > 0 && openSales.some((b) => depositFitsInvoice(p, b.invoice))) {
       const sel = document.createElement("select");
-      const sameCustomer = openSales.filter(
+      const fits = openSales.filter((b) => depositFitsInvoice(p, b.invoice));
+      const sameCustomer = fits.filter(
         (b) => b.invoice.contact.trim().toLowerCase() === p.contact.trim().toLowerCase(),
       );
-      for (const b of sameCustomer.length > 0 ? sameCustomer : openSales) {
+      for (const b of sameCustomer.length > 0 ? sameCustomer : fits) {
         const opt = document.createElement("option");
         opt.value = documentKey(b.invoice);
         opt.textContent = `${b.invoice.number} — ${b.invoice.contact} (${booksMoney(b.remaining)} owing)`;
@@ -3035,6 +3087,14 @@ function depositForm(list: readonly CustomerPrepayment[]): HTMLElement {
     const who = customer.value.trim();
     if (t === undefined) return await tellOnPage("Choose the bank line the deposit arrived on.");
     if (who === "") return await tellOnPage("Enter a customer name.");
+    // Before anything is added: a line in a locked period cannot be coded, and
+    // a deposits account made for it would be left behind.
+    const locked = lockedThrough(state.ledger.lockDates);
+    if (locked !== undefined && t.date <= locked) {
+      return await tellOnPage(`That bank line is dated ${t.date}, in a period locked to ${locked}. A deposit cannot be recorded there.`);
+    }
+    if (saveBtn.disabled) return;
+    saveBtn.disabled = true;
     let code = account.value;
     if (code === NEW) {
       // Numbered as the entity's own accounts are, 835KC beside 820KC.
@@ -3043,9 +3103,13 @@ function depositForm(list: readonly CustomerPrepayment[]): HTMLElement {
       const free = ["835", "836", "837", "838", "839", "2350", "2351"]
         .map((c) => `${c}${ending}`)
         .find((c) => !used.has(c.toUpperCase()));
-      if (free === undefined) return await tellOnPage("Add a Customer deposits liability account to the chart first, then record the deposit.");
+      if (free === undefined) {
+        saveBtn.disabled = false;
+        return await tellOnPage("Add a Customer deposits liability account to the chart first, then record the deposit.");
+      }
       const type = state.chart.find((a) => canonicalType(a.type) === "current liability")?.type ?? "Current Liability";
-      await addPostedAccount(free, "Customer deposits", type);
+      // And given to that entity, whatever its code says.
+      await addPostedAccount(free, "Customer deposits", type, entityOfLine()?.id);
       code = free;
     }
     const taxable = taxSelect.value === "OUTPUT2" && !noSalesTax();
@@ -3079,9 +3143,19 @@ function depositForm(list: readonly CustomerPrepayment[]): HTMLElement {
       at: localToday(),
     };
     overrides[t.id] = coded;
+    const was = state.ledger;
     state.ledger = { ...state.ledger, overrides, customerPrepayments: [...list, prepayment] };
-    state.persistent = await savePart(state.ledger);
-    await record("coding", `${t.date} ${booksMoney(gross)} recorded as a deposit from ${who}`, before, coded, t.id);
+    try {
+      state.persistent = await savePart(state.ledger);
+    } catch (error) {
+      state.ledger = was;
+      saveBtn.disabled = false;
+      return await tellOnPage(error instanceof Error ? error.message : String(error));
+    }
+    // The deposit and its line's coding, as one change to undo.
+    const beforeHeld: DepositHeld = { prepayment: null, override: before };
+    const afterHeld: DepositHeld = { prepayment, override: coded };
+    await record("deposit", `${t.date} ${booksMoney(gross)} recorded as a deposit from ${who}`, beforeHeld, afterHeld, t.id);
     reclassify();
     addingPrepayment = false;
     noteBriefly(`Recorded deposit of ${booksMoney(gross)} from ${who}.`);
@@ -3109,6 +3183,10 @@ async function useDeposit(
   const invoices = state.ledger.invoices ?? [];
   const before = invoices.find((i) => documentKey(i) === key);
   if (target === undefined || before === undefined || p.liabilityAccount === undefined) return;
+  if (!depositFitsInvoice(p, before)) {
+    await tellOnPage(`${before.number} is another entity's invoice. A deposit pays only invoices of the entity whose bank it arrived in.`);
+    return;
+  }
   let payment: OutsidePayment;
   try {
     payment = depositPayment(p, invoices, {
@@ -3168,13 +3246,26 @@ async function removeDeposit(p: CustomerPrepayment): Promise<void> {
   if ((ledger.manualJournals ?? []).some((j) => own(j.id))) {
     ledger = { ...ledger, manualJournals: (ledger.manualJournals ?? []).filter((j) => !own(j.id)) };
   }
-  if (isPersistedGl(ledger)) {
-    const refs = new Set(Object.values(ledger.posted?.entries ?? {}).map((e) => e.sourceRef).filter(own));
-    for (const ref of refs) ledger = syncSourceToPosted(ledger, ref, [], { reason: `Deposit from ${p.contact} removed` }).ledger;
+  const prior = state.ledger;
+  try {
+    if (isPersistedGl(ledger)) {
+      const refs = new Set(Object.values(ledger.posted?.entries ?? {}).map((e) => e.sourceRef).filter(own));
+      for (const ref of refs) ledger = syncSourceToPosted(ledger, ref, [], { reason: `Deposit from ${p.contact} removed` }).ledger;
+    }
+    state.ledger = ledger;
+    state.persistent = await savePart(state.ledger, "journals");
+  } catch (error) {
+    // A first-version deposit whose journals sit in a locked period: refused
+    // as a whole, the books as they were.
+    state.ledger = prior;
+    await tellOnPage(error instanceof Error ? error.message : String(error));
+    return;
   }
-  state.ledger = ledger;
-  state.persistent = await savePart(state.ledger, "journals");
-  if (uncode) await record("coding", `Deposit from ${p.contact} removed; its bank line is uncoded`, was ?? null, null, line);
+  if (line !== undefined) {
+    const beforeHeld: DepositHeld = { prepayment: p, override: was ?? null };
+    const afterHeld: DepositHeld = { prepayment: null, override: uncode ? null : (was ?? null) };
+    await record("deposit", `Deposit from ${p.contact} removed${uncode ? "; its bank line is uncoded" : ""}`, beforeHeld, afterHeld, line);
+  }
   reclassify();
   redraw("invoices");
 }

@@ -12,6 +12,7 @@ import {
 } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
+import { numberingFor } from "../book-settings.js";
 import { amountCell, askOnPage, invoiceCell, nameCell, note, noteBriefly, tellOnPage } from "../ui.js";
 import { approveBill, creditNoteSection, editBill, startNewBill, voidDocument } from "./invoices.js";
 import { addPayableFor } from "./standard-accounts-panel.js";
@@ -695,6 +696,7 @@ function purchaseOrdersSection(): HTMLElement {
     const actions = document.createElement("div");
     actions.className = "invoice-actions";
     const savePo = button("Save Draft PO", async () => {
+      if (savePo.disabled) return;
       const sup = supplier.value.trim();
       const d = desc.value.trim();
       const q = Number(qty.value);
@@ -708,8 +710,12 @@ function purchaseOrdersSection(): HTMLElement {
       const net = Math.round(q * unitCents) as Cents;
       const tax = Math.round((net * ratePct) / 100) as Cents;
       const gross = (net + tax) as Cents;
+      const number = numInput.value.trim() || poNumber;
+      if (list.some((p) => p.number.trim().toLowerCase() === number.toLowerCase())) {
+        return await tellOnPage(`There is already a purchase order ${number}. Give this one another number.`);
+      }
       const po: PurchaseOrder = {
-        number: numInput.value.trim() || poNumber,
+        number,
         supplier: sup,
         reference: ref.value.trim(),
         issued: today(),
@@ -730,9 +736,13 @@ function purchaseOrdersSection(): HTMLElement {
         ],
         total: gross,
         tax,
+        ...(poEntity !== undefined && model.entities.length > 1 ? { entityId: poEntity } : {}),
       };
-      state.ledger = { ...state.ledger, purchaseOrders: [...list, po] };
+      savePo.disabled = true;
+      const next = [...list, po];
+      state.ledger = { ...state.ledger, purchaseOrders: next };
       state.persistent = await savePart(state.ledger);
+      await record("purchaseOrders", `Purchase order ${po.number} for ${po.supplier}`, list, next);
       addingPo = false;
       noteBriefly(`Saved purchase order ${po.number}.`);
       redraw("bills");
@@ -757,9 +767,11 @@ function purchaseOrdersSection(): HTMLElement {
   const tbody = document.createElement("tbody");
 
   const updatePo = async (target: PurchaseOrder, updated: PurchaseOrder, msg: string): Promise<void> => {
-    const next = (state.ledger.purchaseOrders ?? []).map((p) => (p === target ? updated : p));
+    const before = state.ledger.purchaseOrders ?? [];
+    const next = before.map((p) => (p === target ? updated : p));
     state.ledger = { ...state.ledger, purchaseOrders: next };
     state.persistent = await savePart(state.ledger);
+    await record("purchaseOrders", msg, before, next);
     noteBriefly(msg);
     redraw("bills");
   };
@@ -783,22 +795,27 @@ function purchaseOrdersSection(): HTMLElement {
     }
     if (po.status === "Approved" || po.status === "Sent") {
       const conv = button("Convert to Bill", async () => {
-        // The next free number in the bills' own series. Counting the bills
-        // gave BILL-0003 when a BILL-0003 was already there.
-        const billNumber = nextInvoiceNumber("purchase", state.ledger.invoices ?? []);
-        const entityId = state.entityFilter || billEntities()[0]?.id;
+        // Once: a second click while the first is saving made a second bill.
+        if (conv.disabled) return;
+        conv.disabled = true;
+        // The next free number in the bills' own series, as the books number
+        // them. Counting the bills gave BILL-0003 when a BILL-0003 was there.
+        const billNumber = nextInvoiceNumber("purchase", state.ledger.invoices ?? [], numberingFor("purchase"));
+        // The order's own entity, whichever is chosen on screen now.
+        const entityId = po.entityId ?? (state.entityFilter || billEntities()[0]?.id);
         const rawBill = convertPoToBill(po, { billNumber, issued: today() });
         const bill: Invoice = entityId !== undefined ? { ...rawBill, entityId } : rawBill;
         const billedDoc = documentKey(bill);
+        const ordersBefore = state.ledger.purchaseOrders ?? [];
+        const ordersAfter = ordersBefore.map((p) => (p === po ? { ...p, status: "Billed" as const, billedDocument: billedDoc } : p));
         state.ledger = {
           ...state.ledger,
           invoices: [...(state.ledger.invoices ?? []), bill],
-          purchaseOrders: (state.ledger.purchaseOrders ?? []).map((p) =>
-            p === po ? { ...p, status: "Billed", billedDocument: billedDoc } : p,
-          ),
+          purchaseOrders: ordersAfter,
         };
         state.persistent = await savePart(state.ledger, "invoices");
-        state.persistent = await savePart(state.ledger);
+        await record("invoice", `${bill.number} — ${bill.contact}: draft bill from ${po.number}`, null, bill, bill.number);
+        await record("purchaseOrders", `${po.number} billed as ${bill.number}`, ordersBefore, ordersAfter);
         noteBriefly(`Created Draft bill ${bill.number} from ${po.number}.`);
         redraw("bills");
       });

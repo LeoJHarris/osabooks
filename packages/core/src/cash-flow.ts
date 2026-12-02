@@ -219,6 +219,12 @@ export interface GlCashFlowOptions {
   typeOf: (code: string) => string | null;
   nameOf?: (code: string) => string;
   opening?: { asAt: string; accounts: Readonly<Record<string, Cents>> };
+  /**
+   * Bank accounts outside `banks` -- another entity's, or loans -- and what
+   * they are called. Money moved to or from one is a transfer, not income or
+   * a cost: a loan's is financing, and another entity's is between entities.
+   */
+  otherBanks?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -236,15 +242,20 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
   const banks = new Set([...options.banks].filter((b) => !loans.has(b)));
   const { period } = options;
 
+  // The opening balances are what the banks held when these books begin. A
+  // period starting before then starts from them too: nothing earlier is in
+  // the books to come before them. (Skipping them for a mid-year start left
+  // the period opening at nothing, and its closing cash short by all of it.)
   let openingCash = 0;
   let openingKnown = false;
-  if (options.opening !== undefined && options.opening.asAt <= period.from) {
-    for (const [acc, bal] of Object.entries(options.opening.accounts)) {
-      if (banks.has(acc)) {
-        openingCash += bal;
-        openingKnown = true;
-      }
+  if (options.opening !== undefined && options.opening.asAt <= period.to) {
+    const held = options.opening.accounts;
+    for (const [acc, bal] of Object.entries(held)) {
+      if (banks.has(acc)) openingCash += bal;
     }
+    // Known only when every bank has one: one account's balance says nothing
+    // about another's.
+    openingKnown = banks.size > 0 && [...banks].every((bank) => held[bank] !== undefined);
   }
   const openAt = options.opening?.asAt;
 
@@ -279,6 +290,12 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
       } else if (/in transit/i.test(line.accountName) || line.accountCode === "899") {
         label = "Transfers in transit";
         activity = "operating";
+      } else if (loans.has(line.accountCode)) {
+        label = options.otherBanks?.get(line.accountCode) ?? options.nameOf?.(line.accountCode) ?? line.accountCode;
+        activity = "financing";
+      } else if (options.otherBanks?.has(line.accountCode) === true) {
+        label = `Transfers with ${options.otherBanks.get(line.accountCode) ?? line.accountCode}`;
+        activity = "financing";
       } else {
         label = options.nameOf?.(line.accountCode) ?? line.accountName ?? line.accountCode;
         activity = cashFlowActivity(options.typeOf(line.accountCode), label);

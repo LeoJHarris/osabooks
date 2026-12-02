@@ -2534,7 +2534,7 @@ export async function addDisposalAccounts(): Promise<number> {
  * belongs to (470KC beside 710KC), or the only entity. False when the chart
  * has the code already.
  */
-export async function addPostedAccount(code: string, name: string, type: string): Promise<boolean> {
+export async function addPostedAccount(code: string, name: string, type: string, entityId?: string): Promise<boolean> {
   const wanted = code.trim();
   if (wanted === "" || state.chart.some((a) => a.code.trim() === wanted)) return false;
   // No tax code for income or an expense: while missing, its lines were taken
@@ -2557,7 +2557,10 @@ export async function addPostedAccount(code: string, name: string, type: string)
         .map((a) => model.accounts[accountEntityKey(a)])
         .filter((id): id is string => id !== undefined),
     );
-    const entity = owners.size === 1 ? [...owners][0] : model.entities.length === 1 ? model.entities[0]!.id : undefined;
+    // An entity the caller names is the one: a deposits account for the bank
+    // line's owner, whatever its code says.
+    const named = entityId !== undefined && model.entities.some((e) => e.id === entityId) ? entityId : undefined;
+    const entity = named ?? (owners.size === 1 ? [...owners][0] : model.entities.length === 1 ? model.entities[0]!.id : undefined);
     const accounts = entity === undefined ? model.accounts : { ...model.accounts, [accountEntityKey(account)]: entity };
     state.ledger = { ...state.ledger, chart, entities: { ...model, accounts } };
     state.persistent = await savePart(state.ledger, "chart", "entities");

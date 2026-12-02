@@ -68,3 +68,34 @@ test("a later change made on a computer whose clock is behind still blocks Undo"
   assert.equal(canReverse([second, first], first).ok, false);
   assert.deepEqual(canReverse([second, first], second), { ok: true });
 });
+
+const { reverse } = await import(pathToFileURL(bundle).href);
+
+test("undoing a monthly budget edit puts back both the months and the year, not months into the year", () => {
+  const before = { annual: { 2027: { 400: 120000 } }, monthly: {} };
+  const after = { annual: { 2027: { 400: 130000 } }, monthly: { 2027: { 400: [20000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000] } } };
+  const ledger = { transactions: [], budgets: after.annual, monthlyBudgets: after.monthly };
+  const undone = reverse(ledger, { id: "1", at: "1", who: "x", kind: "budgets", summary: "", before, after });
+  assert.deepEqual(undone.budgets, before.annual);
+  assert.deepEqual(undone.monthlyBudgets, before.monthly);
+  // An event from before monthly budgets still undoes the annual figures.
+  const old = reverse(ledger, { id: "2", at: "2", who: "x", kind: "budgets", summary: "", before: { 2027: { 400: 5 } }, after: null });
+  assert.deepEqual(old.budgets, { 2027: { 400: 5 } });
+});
+
+test("undoing a deposit takes the deposit and its line's coding together, and a removal puts both back", () => {
+  const deposit = { id: "dep-1", transactionId: "t1", gross: 115000 };
+  const coded = { code: "835", confirmed: true };
+  const made = { id: "3", at: "3", who: "x", kind: "deposit", targetId: "t1", summary: "", before: { prepayment: null, override: null }, after: { prepayment: deposit, override: coded } };
+  const withIt = { transactions: [], overrides: { t1: coded }, customerPrepayments: [deposit] };
+  const undone = reverse(withIt, made);
+  assert.deepEqual(undone.customerPrepayments, []);
+  assert.equal(undone.overrides.t1, undefined);
+  const removed = { id: "4", at: "4", who: "x", kind: "deposit", targetId: "t1", summary: "", before: { prepayment: deposit, override: coded }, after: { prepayment: null, override: null } };
+  const back = reverse({ transactions: [], overrides: {}, customerPrepayments: [] }, removed);
+  assert.deepEqual(back.customerPrepayments, [deposit]);
+  assert.deepEqual(back.overrides.t1, coded);
+  // A coding of the line after the deposit blocks undoing the deposit.
+  const later = coding("2026-10-07T00:00:00.000Z-0009", "t1");
+  assert.equal(canReverse([later, made], made).ok, false);
+});

@@ -27,6 +27,7 @@ import {
   nec1099Threshold,
   profitAndLossByClass,
   jobAssignments,
+  jobLabel,
   UNCLASSIFIED,
   selfEmploymentTax,
   auWithholding,
@@ -1396,10 +1397,16 @@ function profitByColumns(
   // liability -- was counted as an expense.
   const accounts = state.chart.filter((a) => isProfitAndLossType(a.type));
   const codes = new Set(accounts.map((a) => a.code.trim()));
-  const columns = profitAndLossByClass(postedJournals(), assigned, (code) => codes.has(code), {
-    from,
-    to,
-  });
+  // A line's own job is held as the job's id; its column is the job's label,
+  // the same one the documents given that job are counted under.
+  const jobLabels = new Map((state.ledger.jobs?.jobs ?? []).map((job) => [job.id, jobLabel(job)]));
+  const columns = profitAndLossByClass(
+    postedJournals(),
+    assigned,
+    (code) => codes.has(code),
+    { from, to },
+    what === "job" ? { lineField: "jobId", lineLabel: (id) => jobLabels.get(id) ?? id } : { lineField: "className" },
+  );
   if (columns.length === 0) {
     body.append(note("Nothing posted to income or expense in this year."));
     return;

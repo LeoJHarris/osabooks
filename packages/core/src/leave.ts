@@ -275,16 +275,31 @@ export interface TerminationLeavePayout {
 /**
  * Build a Holidays Act final-pay termination leave payout from `leaveBalance()`.
  * Returns null when nothing is owed (e.g. pay-as-you-go or zero balance).
+ *
+ * The 8% is of gross earnings since the last anniversary (ss 23 and 25), and
+ * gross earnings take in what the final pay brings: the ordinary pay of the
+ * last period, when it is not yet in the pay runs the balance was worked from,
+ * and the entitled annual holidays being paid out with it (s 25(2)). Leaving
+ * either out of the base underpays the 8%.
  */
-export function terminationLeavePayout(balance: LeaveBalance): TerminationLeavePayout | null {
-  if (balance.payAsYouGo || balance.owing <= 0) return null;
+export function terminationLeavePayout(
+  balance: LeaveBalance,
+  options: {
+    /** The final period's pay other than this payout, when it is not in `balance` yet. */
+    finalPeriodGross?: Cents;
+  } = {},
+): TerminationLeavePayout | null {
+  if (balance.payAsYouGo) return null;
   const entitledWeeksPay = Math.round(Math.max(balance.annualWeeks, 0) * balance.weeklyRate) as Cents;
-  const accrued8PercentPay = balance.accruedSinceAnniversary;
+  const base = balance.grossSinceAnniversary + Math.max(0, options.finalPeriodGross ?? 0) + entitledWeeksPay;
+  const accrued8PercentPay = Math.round(base * 0.08) as Cents;
+  const gross = (entitledWeeksPay + accrued8PercentPay) as Cents;
+  if (gross <= 0) return null;
   const parts: string[] = [];
   if (balance.annualWeeks > 0) parts.push(`${balance.annualWeeks.toFixed(2)} wks entitled`);
   if (accrued8PercentPay > 0) parts.push("8% accrued since anniversary");
   return {
-    gross: balance.owing,
+    gross,
     extraPayKind: "termination",
     description: `Final holiday pay (${parts.join(" + ") || "leave payout"})`,
     entitledWeeksPay,
