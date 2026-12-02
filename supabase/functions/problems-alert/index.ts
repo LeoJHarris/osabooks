@@ -116,6 +116,12 @@ Deno.serve(async (request: Request) => {
   } catch (error) {
     return reply({ sent: false, said: error instanceof Error ? error.message : "could not send" }, 502);
   } finally {
-    await client.close();
+    // A connection that will not close after the send is not the answer: the
+    // send's own outcome, sent or not, is.
+    try {
+      await client.close();
+    } catch {
+      // Nothing more to do with it.
+    }
   }
 });

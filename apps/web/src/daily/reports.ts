@@ -19,7 +19,11 @@ import { agedCsv, agedFor, agedTotal, renderAged } from "./aged-report.js";
 import { renderBankReconcile, bankReconcileCsv } from "./bank-reconcile-report.js";
 import { redraw, showPage } from "../app.js";
 import { needsAttentionSection } from "./needs-attention.js";
+import { isPersistedGl, syncSourceToPosted } from "../posted-gl.js";
+import { activeEntries, formatJournalNumber } from "@nzosa/core";
 import {
+  agentStatementPostedJournalFor,
+  betweenJournalsFor,
   recordFiledReturn,
   varianceInput,
   accountsFor,
@@ -2497,12 +2501,75 @@ function closingTrialBalance(
   return [...rows.values()].filter((r) => r.balance !== 0 || r.lines > 0);
 }
 
+let showAuditReversals = false;
+
 function renderJournal(body: HTMLElement, year: number): void {
   const { from, to, view, journals, balance, listed } = trialBalanceFor(year);
 
   const heading = document.createElement("h3");
   heading.textContent = `Journal and trial balance, ${periodHeading(year)}`;
   body.append(heading);
+
+  if (isPersistedGl(state.ledger) && state.ledger.posted !== undefined) {
+    const posted = state.ledger.posted;
+    const revCount = Object.keys(posted.reversals).length;
+    const bar = document.createElement("div");
+    bar.className = "report-controls";
+    const label = document.createElement("label");
+    label.style.display = "inline-flex";
+    label.style.alignItems = "center";
+    label.style.gap = "0.4rem";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = showAuditReversals;
+    box.addEventListener("change", () => {
+      showAuditReversals = box.checked;
+      redraw("reports");
+    });
+    label.append(
+      box,
+      document.createTextNode(
+        `Show audit reversals (${revCount} reversed entr${revCount === 1 ? "y" : "ies"} in General Ledger)`,
+      ),
+    );
+    bar.append(label);
+    body.append(bar);
+
+    if (showAuditReversals) {
+      const entries = activeEntries(posted, { includeReversals: true }).filter(
+        (e) => e.date >= from && e.date <= to,
+      );
+      const revTable = document.createElement("table");
+      revTable.className = "report-table";
+      revTable.innerHTML =
+        "<thead><tr><th>Journal #</th><th>Date</th><th>Source</th><th>Narration</th><th>Posted by</th><th>Status</th></tr></thead>";
+      const tb = document.createElement("tbody");
+      for (const e of entries) {
+        const tr = document.createElement("tr");
+        const status =
+          e.reversesId !== undefined
+            ? "Reversal"
+            : e.id in posted.reversals
+              ? "Reversed"
+              : "Active";
+        for (const text of [
+          formatJournalNumber(e.seq),
+          e.date,
+          e.source,
+          e.narration,
+          e.postedBy ?? "",
+          status,
+        ]) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.append(td);
+        }
+        tb.append(tr);
+      }
+      revTable.append(tb);
+      body.append(revTable);
+    }
+  }
 
   if (journals.length === 0) {
     body.append(note("No transactions in this year for the chosen entity."));
@@ -3290,8 +3357,17 @@ function agentEditor(draft: AgentDraft, rentals: readonly Entity[]): HTMLElement
 async function saveAgentStatement(statement: AgentStatement): Promise<void> {
   const before = state.ledger.agentStatements ?? [];
   const agentStatements = [...before.filter((s) => s.id !== statement.id), statement];
-  state.ledger = { ...state.ledger, agentStatements };
-  state.persistent = await savePart(state.ledger);
+  const postedJournal = agentStatementPostedJournalFor(statement);
+  state.ledger = syncSourceToPosted(
+    { ...state.ledger, agentStatements },
+    `agent:${statement.id}`,
+    postedJournal !== null ? [postedJournal] : [],
+    {
+      companions: betweenJournalsFor,
+      reason: `${statement.agent}: statement for ${statement.from} to ${statement.to}`,
+    },
+  ).ledger;
+  state.persistent = await savePart(state.ledger, "posted");
   await record(
     "agentStatements",
     `${statement.agent}: statement for ${statement.from} to ${statement.to}`,
@@ -3307,8 +3383,11 @@ async function removeAgentStatement(statement: AgentStatement): Promise<void> {
   }
   const before = state.ledger.agentStatements ?? [];
   const agentStatements = before.filter((s) => s.id !== statement.id);
-  state.ledger = { ...state.ledger, agentStatements };
-  state.persistent = await savePart(state.ledger);
+  state.ledger = syncSourceToPosted({ ...state.ledger, agentStatements }, `agent:${statement.id}`, [], {
+    companions: betweenJournalsFor,
+    reason: `${statement.agent}: statement for ${statement.from} to ${statement.to} removed`,
+  }).ledger;
+  state.persistent = await savePart(state.ledger, "posted");
   await record(
     "agentStatements",
     `${statement.agent}: statement for ${statement.from} to ${statement.to} removed`,
@@ -3328,11 +3407,31 @@ let gstFilerChoice = "";
 let gstReturnTab: "return" | "transactions" = "return";
 /** When a box was clicked, which lines the Transactions tab narrows to. */
 let gstBoxFocus: "sales" | "purchases" | "late" | null = null;
+/**
+ * Principle P8: GST returns exclude unconfirmed bank lines by default (like Xero)
+ * so uncoded owner drawings / loan repayments cannot over-claim GST. Users can
+ * toggle this on to preview the estimated impact of unconfirmed lines.
+ */
+let gstIncludeUnconfirmed = false;
+
+function gstVarianceInput(): ReturnType<typeof varianceInput> {
+  const base = varianceInput();
+  if (gstIncludeUnconfirmed) return base;
+  const overrides = state.ledger.overrides ?? {};
+  const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
+  const transfers = state.ledger.transfers ?? {};
+  return {
+    ...base,
+    transactions: base.transactions.filter(
+      (t) => overrides[t.id]?.confirmed === true || settled.has(t.id) || t.id in transfers,
+    ),
+  };
+}
 
 /** Every return a financial year holds, from the coding, at the filing frequency. */
 function gstReturnsFor(year: number): GstReturnResult[] {
   try {
-    return computeOurReturns(varianceInput(), taxYearStart(year), taxYearEnd(year)).filter(
+    return computeOurReturns(gstVarianceInput(), taxYearStart(year), taxYearEnd(year)).filter(
       (r) => r.period.to >= taxYearStart(year) && r.period.to <= taxYearEnd(year),
     );
   } catch {
@@ -3409,7 +3508,7 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   const result =
     filer === undefined
       ? whole
-      : (computeOurReturns({ ...varianceInput(), sharePercent: filer.percent }, whole.period.from, whole.period.to).find(
+      : (computeOurReturns({ ...gstVarianceInput(), sharePercent: filer.percent }, whole.period.from, whole.period.to).find(
           (r) => r.period.to === whole.period.to,
         ) ?? whole);
   const filed =
@@ -3442,6 +3541,19 @@ function renderGstReturn(body: HTMLElement, year: number): void {
     redraw("reports");
   });
   controls.append(period);
+  const previewLabel = document.createElement("label");
+  previewLabel.style.display = "inline-flex";
+  previewLabel.style.alignItems = "center";
+  previewLabel.style.gap = "0.35rem";
+  const previewBox = document.createElement("input");
+  previewBox.type = "checkbox";
+  previewBox.checked = gstIncludeUnconfirmed;
+  previewBox.addEventListener("change", () => {
+    gstIncludeUnconfirmed = previewBox.checked;
+    redraw("reports");
+  });
+  previewLabel.append(previewBox, document.createTextNode("Include unconfirmed (preview)"));
+  controls.append(previewLabel);
   for (const [tab, caption] of [["return", "GST return"], ["transactions", "Transactions"]] as const) {
     const button = document.createElement("button");
     button.type = "button";
@@ -3518,7 +3630,30 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   heading.append(who, owed);
   body.append(heading);
 
-  // --- anything the figures are guessing at ---
+  // --- anything excluded or guessed at ---
+  if (!gstIncludeUnconfirmed) {
+    const overrides = state.ledger.overrides ?? {};
+    const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
+    const transfers = state.ledger.transfers ?? {};
+    const excluded = varianceInput().transactions.filter(
+      (t) =>
+        t.date >= result.period.from &&
+        t.date <= result.period.to &&
+        overrides[t.id]?.confirmed !== true &&
+        !settled.has(t.id) &&
+        !(t.id in transfers),
+    );
+    if (excluded.length > 0) {
+      const warn = document.createElement("p");
+      warn.className = "journal-out";
+      const total = excluded.reduce((sum, t) => sum + Math.abs(t.amount), 0);
+      warn.textContent =
+        `${excluded.length} unconfirmed bank line${excluded.length === 1 ? "" : "s"} ` +
+        `(${money(total)} gross) in this period ${excluded.length === 1 ? "is" : "are"} excluded from this return. ` +
+        `Confirm ${excluded.length === 1 ? "it" : "them"} on Reconcile before filing, or tick "Include unconfirmed (preview)".`;
+      body.append(warn);
+    }
+  }
   const assumed = result.lines.filter((line) => line.classification.assumed === true);
   if (assumed.length > 0) {
     const warn = document.createElement("p");
@@ -5712,9 +5847,12 @@ export function renderReportsPage(): void {
   }
 
   if (report.unclassified.length > 0) {
+    // Worked out once, for the warning and the list: it reads every bank line
+    // to know the banks' names.
+    const roleOf = lineRoles();
     // An account whose type no report knows is in neither statement's figures
     // by its type: said where it cannot be missed, not only in the list.
-    const unplaced = report.unclassified.filter((line) => lineRoles()(line.code) === "No account type set");
+    const unplaced = report.unclassified.filter((line) => roleOf(line.code) === "No account type set");
     if (unplaced.length > 0) {
       const warn = document.createElement("p");
       warn.className = "journal-out";
@@ -5738,7 +5876,6 @@ export function renderReportsPage(): void {
     const other = document.createElement("table");
     other.className = "report-table";
     const otherBody = document.createElement("tbody");
-    const roleOf = lineRoles();
     for (const line of report.unclassified) {
       const tr = document.createElement("tr");
       const name = document.createElement("td");

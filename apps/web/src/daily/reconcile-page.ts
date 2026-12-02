@@ -1,5 +1,6 @@
 import { isCostType, canonicalType } from "@nzosa/core";
 import { changesByLine } from "../events.js";
+import { LockedChange, ReadOnlyChange } from "../lock.js";
 import { afterNextFrame } from "../busy.js";
 import { xeroSettles } from "../migrate/coding-reconciliation.js";
 import { booksCountry, booksLocale, noSalesTax, gstPercent, sayTax, taxTypeLabel } from "../country.js";
@@ -2506,17 +2507,28 @@ export async function confirmLine(
     how: changed ? "changed" : "accepted",
     at: localToday(),
   };
+  const wasLedger = state.ledger;
   state.ledger = { ...state.ledger, overrides };
   // Saved, and written to History, without waiting for the server before the
   // page moves on: two round trips of up to a second each, on every tick.
   // Writes go out one at a time in the order they were made, each carrying
   // everything before it; one refused says so; and leaving the page while
   // any is still going is warned about.
-  void save(state.ledger).then(
+  const saved = save(state.ledger);
+  // If the lock or read-only guard refused synchronously, `state.ledger` has
+  // already been rolled back to the baseline (`wasLedger`). Return before
+  // logging to History or offering to change a rule, and let `saved`'s
+  // rejection surface to lock.ts's unhandledrejection handler.
+  if (state.ledger === wasLedger) {
+    void saved;
+    return;
+  }
+  void saved.then(
     (ok) => {
       state.persistent = ok;
     },
-    () => {
+    (err) => {
+      if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
       state.persistent = false;
     },
   );
@@ -2674,8 +2686,18 @@ async function ruleFromDecision(
   // override was written before any of this ran. So the difference is other
   // lines, all of it, with nothing to subtract.
   const before = codedNow();
-  state.rules = { ...file, rules: [...rules, rule] } as RuleSet;
+  const nextRules = { ...file, rules: [...rules, rule] } as RuleSet;
+  state.rules = nextRules;
   if (state.rulesName === "") state.rulesName = "rules.json";
+  const persisted = persistRules();
+  if (state.rules !== nextRules) {
+    void persisted;
+    return;
+  }
+  void persisted.catch((err) => {
+    if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
+    return undefined;
+  });
   reclassify();
   const alsoCoded = Math.max(0, codedNow() - before);
   state.lastRule = { keyword, code, alsoCoded, account: transaction.account };
@@ -2693,7 +2715,6 @@ async function ruleFromDecision(
     rule,
     String(rules.length),
   ).catch(() => undefined);
-  void persistRules().catch(() => undefined);
 }
 
 /** Add a rule, count what it now suggests, and say so. */

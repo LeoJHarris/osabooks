@@ -50,6 +50,7 @@ export const PARTS = [
   "filed",
   "events",
   "payroll",
+  "posted",
 ];
 
 const META = "ledger.json";
@@ -63,6 +64,7 @@ function emptyPart(part) {
   // plausible-looking value that fails at the point of use rather than here.
   if (part === "entities") return { entities: [], accounts: {}, banks: {} };
   if (part === "payroll") return { employerIrd: "", employees: [], payRuns: [] };
+  if (part === "posted") return { version: 1, nextSeq: 1, entries: {}, reversals: {} };
   return {};
 }
 

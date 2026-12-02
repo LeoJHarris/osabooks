@@ -112,3 +112,33 @@ test("regional anniversary days match Xero's 2026 holiday list", async () => {
   assert.equal(regionalAnniversary("Taranaki", 2026), "2026-03-09");
   assert.equal(regionalAnniversary("Otago", 2026), "2026-03-23");
 });
+
+test("Holidays Act s 8(2) & s 14: 4-week average OWP for variable hours and pro-rata AWE for < 12 months", () => {
+  // Employee started 10 weeks ago (70 days) earning $1,200/wk for 6 weeks then $1,600/wk for last 4 weeks.
+  const recentPays = [
+    { date: "2026-01-25", gross: 120000 },
+    { date: "2026-02-01", gross: 120000 },
+    { date: "2026-02-08", gross: 120000 },
+    { date: "2026-02-15", gross: 120000 },
+    { date: "2026-02-22", gross: 120000 },
+    { date: "2026-03-01", gross: 120000 },
+    { date: "2026-03-08", gross: 160000 },
+    { date: "2026-03-15", gross: 160000 },
+    { date: "2026-03-22", gross: 160000 },
+    { date: "2026-03-29", gross: 160000 },
+  ];
+  const b = leaveBalance({
+    employeeId: "e2",
+    startDate: "2026-01-20", // 70 days = 10 weeks before 2026-03-31
+    asAt: "2026-03-31",
+    pays: recentPays,
+    taken: [],
+    ordinaryWeeklyPay: 0, // variable/irregular hours -> 4-week OWP applies
+    settings: { employeeId: "e2", variableHours: true },
+  });
+  // Last 4 weeks: 4 x $1,600 = $6,400 / 4 = $1,600 OWP.
+  assert.equal(b.ordinaryWeeklyPay, 160000);
+  // Total 10 weeks: $13,600 / 10 weeks = $1,360 pro-rata AWE (not $13,600 / 52 = $261.54!).
+  assert.equal(b.averageWeeklyEarnings, 136000);
+  assert.equal(b.weeklyRate, 160000);
+});

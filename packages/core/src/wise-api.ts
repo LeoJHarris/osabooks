@@ -58,16 +58,35 @@ export interface WiseImportResult {
   problems: { line: number; row: string[]; message: string }[];
 }
 
+function dateInTimeZone(iso: string, timeZone: string | undefined): IsoDate | null {
+  if (!timeZone || timeZone === "Pacific/Auckland") return nzDate(iso) as IsoDate | null;
+  if (!iso || iso.trim() === "") return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(parsed);
+  const year = parts.find((p) => p.type === "year")?.value ?? "";
+  const month = parts.find((p) => p.type === "month")?.value ?? "";
+  const day = parts.find((p) => p.type === "day")?.value ?? "";
+  if (year.length !== 4 || month.length !== 2 || day.length !== 2) return null;
+  return `${year}-${month}-${day}` as IsoDate;
+}
+
 /**
  * Turn a Wise statement into transactions.
  *
- * Signed as a bank line is: money out negative. Dated in New Zealand, as the
- * bank feed's lines are, since the statement's times are UTC. The reference
- * number is kept on the line, so the same entry fetched twice is known.
+ * Signed as a bank line is: money out negative. Dated in the book's configured
+ * timezone (defaulting to Pacific/Auckland for NZ books), since Wise statement
+ * times are UTC. The reference number is kept on the line, so the same entry
+ * fetched twice is known.
  */
 export function fromWise(
   lines: readonly WiseStatementLine[],
-  options: { account: string; label?: string },
+  options: { account: string; label?: string; timeZone?: string },
 ): WiseImportResult {
   const transactions: Transaction[] = [];
   const problems: WiseImportResult["problems"] = [];
@@ -75,7 +94,7 @@ export function fromWise(
     const line = index + 1;
     const d = item.details ?? {};
     const row = [item.date ?? "", d.description ?? "", String(item.amount?.value ?? "")];
-    const date = nzDate(item.date ?? "") as IsoDate | null;
+    const date = dateInTimeZone(item.date ?? "", options.timeZone);
     if (date === null) {
       problems.push({ line, row, message: `unreadable date ${JSON.stringify(item.date)}` });
       return;

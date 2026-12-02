@@ -141,7 +141,13 @@ function shareholderAccount(digits: string, name: string, type: string): boolean
  * The one test the IR10 and the balance sheet both use, so the two cannot set
  * the same accounts out differently.
  */
-export function isShareholderCurrentAccount(code: string, name: string, type: string): boolean {
+export function isShareholderCurrentAccount(
+  code: string,
+  name: string,
+  type: string,
+  explicit?: boolean,
+): boolean {
+  if (explicit !== undefined) return explicit;
   const digits = /(\d{3,4})/.exec(String(code))?.[1] ?? String(code);
   // By the list's own name for the type, so "Owner's Equity" is equity and
   // "Current Liabilities" a liability, as the balance sheet reads them.

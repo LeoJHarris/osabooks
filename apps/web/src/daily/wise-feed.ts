@@ -8,7 +8,7 @@ import { askOnPage, note } from "../ui.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
 import { feedRequestFrom, fromWise, onOrAfter, wiseAccountId } from "@nzosa/core";
 import type { IsoDate, WiseStatementLine } from "@nzosa/core";
-import { booksCurrency, booksLocale } from "../country.js";
+import { booksCountry, booksCurrency, booksLocale, countryTimeZone } from "../country.js";
 import { bookSettings } from "../book-settings.js";
 import { record } from "../books.js";
 import { booksReadOnly, save as saveLedger } from "../store.js";
@@ -292,7 +292,8 @@ async function bringIn(
       ...(start ? { start: feedRequestFrom(start) } : {}),
     });
     const { transactions } = await call<{ transactions: WiseStatementLine[] }>(`/statement?${search.toString()}`);
-    const read = fromWise(transactions, { account: wiseAccountId(b), label: `Wise ${b.currency}` });
+    const tz = bookSettings().timeZone ?? countryTimeZone(booksCountry().id);
+    const read = fromWise(transactions, { account: wiseAccountId(b), label: `Wise ${b.currency}`, ...(tz ? { timeZone: tz } : {}) });
     const kept = onOrAfter(read.transactions, start);
     if (read.problems.length > 0) problems.push(`${read.problems.length} Wise ${b.currency} line(s) not read`);
     const before = state.ledger.transactions.length;

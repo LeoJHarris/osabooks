@@ -59,6 +59,8 @@ export interface LeaveSettings {
   region?: string;
   /** 8% added to every pay instead of annual holidays (casual, or fixed-term under a year). */
   payAsYouGo?: boolean;
+  /** Variable/irregular weekly hours: apply Holidays Act s 8(2) 4-week average OWP. */
+  variableHours?: boolean;
   /** Balances carried in from before these records, as at a date. */
   opening?: { asAt: IsoDate; annualWeeks: number; sickDays: number };
 }
@@ -197,11 +199,27 @@ export function leaveBalance(options: {
   // --- what it is worth ---
   const yearAgo = addMonths(asAt, -12);
   const lastYear = options.pays.filter((p) => p.date > yearAgo && p.date <= asAt).reduce((s, p) => s + p.gross, 0);
-  const averageWeeklyEarnings = Math.round(lastYear / 52);
-  const ordinaryWeeklyPay = options.ordinaryWeeklyPay;
+  // Holidays Act s 14: divide by 52 for >= 12 months service, or actual weeks
+  // employed (min 1) for employees with < 12 months service.
+  const daysEmployed = Math.max(
+    1,
+    Math.round((Date.parse(`${asAt}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000),
+  );
+  const weeksForAwe = startDate > yearAgo ? Math.min(52, Math.max(1, daysEmployed / 7)) : 52;
+  const averageWeeklyEarnings = Math.round(lastYear / weeksForAwe);
+
+  // Holidays Act s 8(2): 4-week average ordinary weekly pay for variable/irregular hours
+  // (or whenever no fixed salary/standard-hours OWP is set).
+  const fourWeeksAgo = new Date(Date.parse(`${asAt}T00:00:00Z`) - 28 * 86_400_000).toISOString().slice(0, 10) as IsoDate;
+  const lastFourWeeks = options.pays.filter((p) => p.date > fourWeeksAgo && p.date <= asAt).reduce((s, p) => s + p.gross, 0);
+  const fourWeekOwp = Math.round(lastFourWeeks / 4) as Cents;
+  const ordinaryWeeklyPay =
+    options.ordinaryWeeklyPay <= 0 || settings?.variableHours === true
+      ? (Math.max(options.ordinaryWeeklyPay, fourWeekOwp) as Cents)
+      : options.ordinaryWeeklyPay;
   const weeklyRate = Math.max(ordinaryWeeklyPay, averageWeeklyEarnings);
   if (startDate > yearAgo) {
-    notes.push("Employed less than 12 months: average weekly earnings are over a part year, so ordinary weekly pay usually applies.");
+    notes.push("Employed less than 12 months: average weekly earnings pro-rated over actual weeks employed.");
   }
   const owing = payAsYouGo ? 0 : Math.round(Math.max(annualWeeks, 0) * weeklyRate) + accruedSinceAnniversary;
 
