@@ -67,14 +67,18 @@ export function profitAndLossByClass(
   assignments: ClassAssignments,
   counts: (code: string) => boolean,
   range: { from: string; to: string },
+  options?: { lineField?: "className" | "jobId" },
 ): ClassColumn[] {
+  const field = options?.lineField ?? "className";
   const columns = new Map<string, ClassColumn>();
   for (const journal of journals) {
     if (journal.date < range.from || journal.date > range.to) continue;
-    const name = assignedFor(assignments, classSource(journal)) || UNCLASSIFIED;
+    const docDefault = assignedFor(assignments, classSource(journal)) || UNCLASSIFIED;
     for (const line of journal.lines) {
       const code = line.accountCode.trim();
       if (!counts(code)) continue;
+      const lineVal = field === "jobId" ? line.jobId : line.className;
+      const name = lineVal !== undefined && lineVal.trim() !== "" ? lineVal : docDefault;
       const column = columns.get(name) ?? { name, byAccount: new Map<string, number>() };
       column.byAccount.set(code, (column.byAccount.get(code) ?? 0) + line.amount);
       columns.set(name, column);

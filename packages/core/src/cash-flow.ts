@@ -2,6 +2,8 @@ import { isProfitAndLossType } from "./account-types.js";
 import type { DateRange } from "./dates.js";
 import type { Cents } from "./money.js";
 import type { Transaction } from "./types.js";
+import type { PostedJournal } from "./posting.js";
+import { isGstControlCode } from "./posting.js";
 
 /**
  * A statement of cash flows, by the direct method, from the bank lines.
@@ -201,6 +203,106 @@ export function cashFlowStatement(options: CashFlowOptions): CashFlowStatement {
     sections,
     uncoded: uncoded as Cents,
     uncodedCount,
+    netChange: netChange as Cents,
+    openingCash: openingCash as Cents,
+    closingCash: (openingCash + netChange) as Cents,
+    openingKnown,
+  };
+}
+
+export interface GlCashFlowOptions {
+  journals: readonly PostedJournal[];
+  period: DateRange;
+  /** Cash/bank account codes included in cash equivalents (loan accounts excluded). */
+  banks: ReadonlySet<string>;
+  loanAccounts?: ReadonlySet<string>;
+  typeOf: (code: string) => string | null;
+  nameOf?: (code: string) => string;
+  opening?: { asAt: string; accounts: Readonly<Record<string, Cents>> };
+}
+
+/**
+ * Direct-method Cash Flow Statement derived from posted General Ledger journals.
+ *
+ * Advantages over raw bank-line filtering:
+ * - Separates GST collected/paid onto its own Operating line rather than mixing
+ *   GST into revenue and expense rows
+ * - Includes cash/till movements posted via `paidOutside`
+ * - Places `Transfers in Transit` cleanly under Operating rather than Financing
+ * - Strictly ties `openingCash + netChange === closingCash`
+ */
+export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatement {
+  const loans = options.loanAccounts ?? new Set<string>();
+  const banks = new Set([...options.banks].filter((b) => !loans.has(b)));
+  const { period } = options;
+
+  let openingCash = 0;
+  let openingKnown = false;
+  if (options.opening !== undefined && options.opening.asAt <= period.from) {
+    for (const [acc, bal] of Object.entries(options.opening.accounts)) {
+      if (banks.has(acc)) {
+        openingCash += bal;
+        openingKnown = true;
+      }
+    }
+  }
+  const openAt = options.opening?.asAt;
+
+  const sums = new Map<string, { activity: CashFlowActivity; amount: number }>();
+  let netChange = 0;
+
+  for (const journal of options.journals) {
+    if (openAt !== undefined && journal.date < openAt) continue;
+    const cashDelta = journal.lines
+      .filter((l) => banks.has(l.accountCode))
+      .reduce((s, l) => s + l.amount, 0);
+    if (cashDelta === 0) continue;
+
+    if (journal.date < period.from) {
+      openingCash += cashDelta;
+      continue;
+    }
+    if (journal.date > period.to) continue;
+
+    netChange += cashDelta;
+
+    const counterLines = journal.lines.filter((l) => !banks.has(l.accountCode));
+    for (const line of counterLines) {
+      if (line.amount === 0) continue;
+      // Cash impact of a counter-line is its opposite sign (Cr revenue = +cash, Dr expense = -cash).
+      const cashImpact = -line.amount;
+      let label: string;
+      let activity: CashFlowActivity;
+      if (isGstControlCode(line.accountCode)) {
+        label = "GST collected / paid";
+        activity = "operating";
+      } else if (/in transit/i.test(line.accountName) || line.accountCode === "899") {
+        label = "Transfers in transit";
+        activity = "operating";
+      } else {
+        label = options.nameOf?.(line.accountCode) ?? line.accountName ?? line.accountCode;
+        activity = cashFlowActivity(options.typeOf(line.accountCode), label);
+      }
+      const held = sums.get(label) ?? { activity, amount: 0 };
+      held.amount += cashImpact;
+      sums.set(label, held);
+    }
+  }
+
+  const sections: CashFlowSection[] = (["operating", "investing", "financing"] as const).map((activity) => {
+    const lines = [...sums.entries()]
+      .filter(([, v]) => v.activity === activity && v.amount !== 0)
+      .map(([label, v]) => ({ label, amount: v.amount as Cents }))
+      .sort((a, b) => (b.amount > 0 ? 1 : 0) - (a.amount > 0 ? 1 : 0) || Math.abs(b.amount) - Math.abs(a.amount));
+    const total = lines.reduce((s, l) => s + l.amount, 0);
+    return { activity, title: TITLES[activity], lines, total: total as Cents };
+  });
+
+  return {
+    period,
+    sections,
+    uncoded: 0 as Cents,
+    uncodedCount: 0,
     netChange: netChange as Cents,
     openingCash: openingCash as Cents,
     closingCash: (openingCash + netChange) as Cents,
