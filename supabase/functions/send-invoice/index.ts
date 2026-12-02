@@ -16,14 +16,21 @@ const SMTP_USER = Deno.env.get("SMTP_USER") ?? "";
 const SMTP_PASSWORD = Deno.env.get("SMTP_PASSWORD") ?? "";
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const FROM = Deno.env.get("REMINDERS_FROM") ?? SMTP_USER;
+const ALLOWED_ORIGIN = Deno.env.get("ALLOWED_ORIGIN") ?? "*";
 
 const MAX_HTML_BYTES = 512 * 1024;
 
 const CORS: Record<string, string> = {
-  "access-control-allow-origin": "*",
+  "access-control-allow-origin": ALLOWED_ORIGIN,
   "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
   "access-control-allow-methods": "POST, OPTIONS",
 };
+
+async function sha256Hex(content: string): Promise<string> {
+  const bytes = new TextEncoder().encode(content);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 function reply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -69,6 +76,8 @@ interface Payload {
   text?: string;
   html?: string;
   filename?: string;
+  documentKey?: string;
+  idempotencyKey?: string;
 }
 
 Deno.serve(async (request) => {
@@ -85,7 +94,11 @@ Deno.serve(async (request) => {
 
   let body: Payload;
   try {
-    body = (await request.json()) as Payload;
+    const raw: unknown = await request.json();
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      return reply({ error: "Invalid request body." }, 400);
+    }
+    body = raw as Payload;
   } catch {
     return reply({ error: "Invalid request body." }, 400);
   }
@@ -98,6 +111,8 @@ Deno.serve(async (request) => {
   const text = String(body.text ?? "");
   const html = String(body.html ?? "");
   const filename = safeFilename(String(body.filename ?? "invoice.html"));
+  const documentKey = oneLine(String(body.documentKey ?? "")).slice(0, 120);
+  const idempotencyKey = oneLine(String(body.idempotencyKey ?? "")).slice(0, 128);
 
   if (book === "") return reply({ error: "Missing book id." }, 400);
   if (!validEmail(to)) return reply({ error: "Enter a valid recipient email address." }, 400);
@@ -111,6 +126,32 @@ Deno.serve(async (request) => {
     return reply({ error: "You do not have permission to send invoices from these books." }, 403);
   }
 
+  // Idempotency guard: if this exact send was already dispatched, return the original audit record.
+  if (idempotencyKey !== "") {
+    try {
+      const prior = await asCaller(jwt, "invoice_dispatch_find", {
+        p_book: book,
+        p_idempotency_key: idempotencyKey,
+      });
+      const existing = prior.ok && typeof prior.body === "object" && prior.body !== null
+        ? (prior.body as { id?: string; sent_at?: string; recipient?: string; filename?: string; content_sha256?: string })
+        : null;
+      if (existing?.id) {
+        return reply({
+          sent: true,
+          deduplicated: true,
+          to: existing.recipient ?? to,
+          filename: existing.filename ?? filename,
+          dispatchId: existing.id,
+          sentAt: existing.sent_at ?? null,
+          contentSha256: existing.content_sha256 ?? null,
+        });
+      }
+    } catch {
+      // Allow sending if self-hosted project has not installed invoice_dispatches yet.
+    }
+  }
+
   // Enforce daily sending cap via existing reminder_email_take guard.
   try {
     const quota = (await asService("reminder_email_take", { p_book: book })) as { allowed?: boolean; reason?: string } | null;
@@ -121,8 +162,13 @@ Deno.serve(async (request) => {
     // Allow sending if self-hosted project has not installed reminder_email_take yet.
   }
 
+  const contentSha256 = await sha256Hex(html !== "" ? html : text);
+  let provider = "smtp";
+  let providerMessageId: string | null = null;
+
   try {
     if (RESEND_API_KEY !== "") {
+      provider = "resend";
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { authorization: `Bearer ${RESEND_API_KEY}`, "content-type": "application/json" },
@@ -141,6 +187,8 @@ Deno.serve(async (request) => {
         const msg = (await response.text()).slice(0, 200);
         return reply({ error: `Email provider refused the message (${response.status}): ${msg}` }, 502);
       }
+      const data = (await response.json().catch(() => null)) as { id?: string } | null;
+      providerMessageId = typeof data?.id === "string" ? data.id : null;
     } else {
       const client = new SMTPClient({
         connection: { hostname: SMTP_HOST, port: 465, tls: true, auth: { username: SMTP_USER, password: SMTP_PASSWORD } },
@@ -160,7 +208,32 @@ Deno.serve(async (request) => {
         await client.close();
       }
     }
-    return reply({ sent: true, to, filename });
+
+    // Append-only server-side dispatch audit record (non-repudiation of despatch).
+    let dispatchId: string | null = null;
+    let sentAt: string | null = null;
+    try {
+      const recorded = await asCaller(jwt, "invoice_dispatch_record", {
+        p_book: book,
+        p_idempotency_key: idempotencyKey !== "" ? idempotencyKey : null,
+        p_document_key: documentKey,
+        p_recipient: to,
+        p_subject: subject,
+        p_filename: filename,
+        p_content_sha256: contentSha256,
+        p_provider: provider,
+        p_provider_message_id: providerMessageId,
+      });
+      const row = recorded.ok && typeof recorded.body === "object" && recorded.body !== null
+        ? (recorded.body as { id?: string; sent_at?: string })
+        : null;
+      dispatchId = row?.id ?? null;
+      sentAt = row?.sent_at ?? null;
+    } catch {
+      // Allow sending if self-hosted project has not installed invoice_dispatches yet.
+    }
+
+    return reply({ sent: true, to, filename, dispatchId, sentAt, contentSha256 });
   } catch (err) {
     return reply({ error: err instanceof Error ? err.message : "Failed to send email." }, 502);
   }

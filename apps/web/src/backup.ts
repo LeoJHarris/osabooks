@@ -52,6 +52,7 @@ const BACKUP_PARTS = [
   "filed",
   "events",
   "payroll",
+  "posted",
 ] as const;
 
 export interface Backup {

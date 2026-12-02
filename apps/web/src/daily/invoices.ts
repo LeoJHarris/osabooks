@@ -1822,6 +1822,10 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
               return;
             }
             mail.disabled = true;
+            const idempotencyKey =
+              typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                ? crypto.randomUUID()
+                : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
             try {
               const res = await callFunction<{ sent?: boolean; error?: string }>("send-invoice", {
                 book: openCloudBookId(),
@@ -1832,6 +1836,8 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
                 text: message.body,
                 html,
                 filename,
+                documentKey: `${invoice.kind ?? "sale"}:${invoice.number}`,
+                idempotencyKey,
               });
               if (res?.sent === true) {
                 await tellOnPage(`Sent ${invoice.number || "invoice"} to ${message.to.trim()}.`);
