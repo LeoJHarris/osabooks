@@ -16,8 +16,10 @@
  * - California: EDD's 2026 Method B (exact calculation), annualized as EDD
  *   allows (its Examples E and F), from the DE 4; SDI withheld on all wages;
  *   UI and ETT paid by the employer on each employee's first $7,000.
- * - Texas: no income tax; unemployment tax paid by the employer on each
- *   employee's first $9,000, at the employer's own rate from TWC.
+ * - Texas: no income tax; unemployment tax paid on each employee's first $9,000.
+ * - Florida: no income tax; reemployment tax paid on each employee's first $7,000.
+ * - New York: NYS-50-T-NYS / NYC withholding (Methods II & III), DBL, and PFL.
+ * - Pennsylvania: flat 3.07% state income tax, employee SUI, and employer SUI ($10,000).
  * Any other state: its withholding is entered on each pay run, and its
  * unemployment tax worked at the rate and wage base the employer gives.
  *

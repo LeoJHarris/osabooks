@@ -748,6 +748,92 @@ export function postTransfer(
   };
 }
 
+/**
+ * Post a bank transfer across a date boundary (e.g. 31 March -> 1 April) via
+ * an explicit Transfers in Transit clearing account (Principle P10), so both
+ * bank accounts match their closing statements on balance date. Same-day
+ * transfers emit the standard single balanced journal.
+ */
+export function postTransferLegs(
+  transfer: TransferPosting,
+  options: PostingOptions & { clearingAccount?: { code: string; name: string } } = {},
+): PostedJournal[] {
+  const { from, to } = transfer;
+  if (from.date === to.date) return [postTransfer(transfer, options)];
+
+  const name = (account: string): string => options.nameBankAccount?.(account) ?? account;
+  const clearing = options.clearingAccount ?? { code: "899", name: "Transfers in Transit" };
+  const [first, second] = [from.id, to.id].sort();
+  const baseId = `transfer:${first}:${second}`;
+
+  const outLeg: PostedJournal = {
+    transactionId: `${baseId}:out`,
+    date: from.date,
+    narration: `Transfer in transit — ${name(from.account)} to ${name(to.account)}`,
+    lines: [
+      {
+        accountCode: from.account,
+        accountName: name(from.account),
+        amount: from.amount,
+        taxType: "NONE",
+        description: from.otherParty || from.particulars || "",
+      },
+      {
+        accountCode: clearing.code,
+        accountName: clearing.name,
+        amount: (-from.amount) as Cents,
+        taxType: "NONE",
+        description: `In transit to ${name(to.account)}`,
+      },
+    ],
+    source: "transfer",
+    taxBasis: "both",
+  };
+
+  const fxDiff = from.amount + to.amount;
+  const isFx =
+    (from.extras?.["fxCurrency"] !== undefined || to.extras?.["fxCurrency"] !== undefined) &&
+    fxDiff !== 0 &&
+    options.exchangeAccount !== undefined;
+
+  const inLeg: PostedJournal = {
+    transactionId: `${baseId}:in`,
+    date: to.date,
+    narration: `Transfer arrived — ${name(from.account)} to ${name(to.account)}`,
+    lines: [
+      {
+        accountCode: to.account,
+        accountName: name(to.account),
+        amount: to.amount,
+        taxType: "NONE",
+        description: to.otherParty || to.particulars || "",
+      },
+      {
+        accountCode: clearing.code,
+        accountName: clearing.name,
+        amount: (isFx ? from.amount : -to.amount) as Cents,
+        taxType: "NONE",
+        description: `Arrived from ${name(from.account)}`,
+      },
+      ...(isFx
+        ? [
+            {
+              accountCode: options.exchangeAccount!.code,
+              accountName: options.exchangeAccount!.name,
+              amount: (-fxDiff) as Cents,
+              taxType: "NONE" as const,
+              description: "Exchange difference on the conversion",
+            },
+          ]
+        : []),
+    ],
+    source: "transfer",
+    taxBasis: "both",
+  };
+
+  return [outLeg, inLeg];
+}
+
 export function postDepreciation(charge: DepreciationPosting): PostedJournal {
   return {
     transactionId: `depreciation:${charge.expenseCode}:${charge.date}`,

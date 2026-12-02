@@ -317,3 +317,25 @@ test("P8 & P9: explicit shareholderCurrentAccount flag overrides regex and asser
   assert.doesNotThrow(() => assertFxRatesPresent(["NZD", "USD"], "NZD", rates));
   assert.throws(() => assertFxRatesPresent(["EUR"], "NZD", rates), /Missing exchange rates for EUR/);
 });
+
+test("P10: Bank transfer straddling balance date (31 Mar -> 1 Apr) posts via Transfers in Transit", async () => {
+  const { postTransferLegs } = await import("../dist/index.js");
+  const base = {
+    currency: "NZD", serial: "", trn: "", particulars: "", code: "", reference: "",
+    otherParty: "Transfer", origin: "", type: "", batch: "", otherPartyAccount: "",
+    source: { importer: "bnz", file: "a.csv" },
+  };
+  const from = { ...base, id: "t-out", date: "2026-03-31", amount: -50000, account: "bnz-1" };
+  const to = { ...base, id: "t-in", date: "2026-04-01", amount: 50000, account: "bnz-2" };
+  const legs = postTransferLegs({ from, to });
+  assert.equal(legs.length, 2);
+  assert.equal(legs[0].date, "2026-03-31");
+  assert.equal(legs[1].date, "2026-04-01");
+  // Both legs balance individually and Transfers in Transit (899) nets to 0 across the two dates.
+  assert.equal(legs[0].lines.reduce((s, l) => s + l.amount, 0), 0);
+  assert.equal(legs[1].lines.reduce((s, l) => s + l.amount, 0), 0);
+  const clearingNet = [...legs[0].lines, ...legs[1].lines]
+    .filter((l) => l.accountCode === "899")
+    .reduce((s, l) => s + l.amount, 0);
+  assert.equal(clearingNet, 0);
+});
