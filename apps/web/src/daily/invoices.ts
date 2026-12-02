@@ -29,7 +29,8 @@ import { renderRecurring } from "./recurring.js";
 import type { Combobox } from "../combobox.js";
 import { knownCodes } from "../reconcile.js";
 import { $, state } from "../state.js";
-import { booksReadOnly, save as saveLedger, savePart } from "../store.js";
+import { backendKind, booksReadOnly, openCloudBookId, save as saveLedger, savePart } from "../store.js";
+import { callFunction } from "../cloud.js";
 import { amountCell, askOnPage, askTextOnPage, download, invoiceCell, nameCell, note, tellOnPage, wideTable } from "../ui.js";
 import {
   accountEntityKey,
@@ -1755,15 +1756,18 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
       mail.disabled = true;
       mail.title = send.title;
     } else {
-      mail.title =
-        "Opens a new message in your own mail program and saves the invoice " +
-        "file to attach to it. Nothing is sent from here.";
+      const canSendDirect = backendKind() === "cloud" && openCloudBookId() !== "" && !booksReadOnly();
+      mail.title = canSendDirect
+        ? "Sends the invoice directly by email from OsaBooks (with the invoice attached), or downloads it for your own mail program."
+        : "Opens a new message in your own mail program and saves the invoice " +
+          "file to attach to it. Nothing is sent from here.";
       mail.addEventListener("click", () => {
-        download(
-          invoiceDocument(invoice, supplier, { ...documentOptions(), ...salesTaxWords(invoice), ...(isEstimate(invoice) ? { title: quoteWord(), dueLabel: "Valid until" } : {}) }),
-          `${invoice.number || "invoice"}.html`,
-          "text/html;charset=utf-8",
-        );
+        const html = invoiceDocument(invoice, supplier, {
+          ...documentOptions(),
+          ...salesTaxWords(invoice),
+          ...(isEstimate(invoice) ? { title: quoteWord(), dueLabel: "Valid until" } : {}),
+        });
+        const filename = `${invoice.number || "invoice"}.html`;
         // An invoice raised before addresses were kept borrows its
         // customer's most recent one.
         const known =
@@ -1798,9 +1802,56 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
                   message: invoice.message ?? "",
                 }),
               };
-        window.location.href =
-          `mailto:${encodeURIComponent(message.to.trim())}?subject=${encodeURIComponent(message.subject)}` +
-          `&body=${encodeURIComponent(message.body)}`;
+
+        const openMailClient = (): void => {
+          download(html, filename, "text/html;charset=utf-8");
+          window.location.href =
+            `mailto:${encodeURIComponent(message.to.trim())}?subject=${encodeURIComponent(message.subject)}` +
+            `&body=${encodeURIComponent(message.body)}`;
+        };
+
+        if (canSendDirect && message.to.trim() !== "") {
+          void (async () => {
+            const sendNow = await askOnPage(
+              `Send ${invoice.number || "this invoice"} to ${message.to.trim()} directly by email?`,
+              "Send email",
+              "Use my mail program",
+            );
+            if (!sendNow) {
+              openMailClient();
+              return;
+            }
+            mail.disabled = true;
+            try {
+              const res = await callFunction<{ sent?: boolean; error?: string }>("send-invoice", {
+                book: openCloudBookId(),
+                to: message.to.trim(),
+                replyTo: (supplier.email ?? "").trim(),
+                fromName: supplier.name,
+                subject: message.subject,
+                text: message.body,
+                html,
+                filename,
+              });
+              if (res?.sent === true) {
+                await tellOnPage(`Sent ${invoice.number || "invoice"} to ${message.to.trim()}.`);
+                return;
+              }
+              throw new Error(res?.error ?? "Email could not be sent.");
+            } catch (err) {
+              const fallback = await askOnPage(
+                `${err instanceof Error ? err.message : "Could not send directly."}\n\nOpen in your own mail program instead?`,
+                "Open mail program",
+                "Cancel",
+              );
+              if (fallback) openMailClient();
+            } finally {
+              mail.disabled = false;
+            }
+          })();
+          return;
+        }
+        openMailClient();
       });
     }
     td.append(mail);
