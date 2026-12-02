@@ -9,11 +9,17 @@ import {
   monthlyBudgetVsActual,
   nextPoNumber,
   postInvoice,
-  prepaymentApplyJournal,
-  prepaymentReceiptJournal,
+  depositGstReturned,
+  depositPayment,
+  depositTax,
+  invoiceBalances,
+  outsidePaymentJournals,
+  postTransaction,
   prepaymentRemaining,
   profitAndLossByClass,
+  taxSummary,
   terminationLeavePayout,
+  trialBalance,
   unappliedPrepayments,
 } from "../dist/index.js";
 
@@ -62,41 +68,103 @@ test("GL Cash Flow (cashFlowFromJournals): separates GST, keeps Transfers in Tra
   assert.equal(op.lines.find((l) => l.label === "Transfers in transit")?.amount, -5000);
 });
 
-test("Customer Prepayments: receipt posts liability + GST, apply clears AR without double GST", () => {
-  const prepay = {
-    id: "pp-1",
+test("Customer deposit: the invoice it pays reads as paid, the ledger balances, GST is returned once on either basis", () => {
+  // 1,150.00 deposit (1,000 + 150 GST) arrives on a bank line coded to 835 Customer deposits.
+  const bankLine = { id: "bl-dep", date: "2026-05-01", amount: 115000, account: "bnz-1", otherParty: "Harbour Cafe", particulars: "", reference: "" };
+  const receipt = postTransaction(
+    bankLine,
+    [{ amount: 115000, code: "835", classification: { treatment: "standard", side: "sales" } }],
+    { resolveAccount: (c) => ({ code: c, name: c === "835" ? "Customer deposits" : c }) },
+  );
+  assert.equal(receipt.lines.find((l) => l.accountCode === "835")?.amount, -100000);
+  assert.equal(receipt.lines.find((l) => l.accountCode === "820")?.amount, -depositTax(115000, true));
+
+  const deposit = {
+    id: "dep-1",
     date: "2026-05-01",
-    contact: "Acme Ltd",
+    contact: "Harbour Cafe",
     reference: "DEP-01",
     gross: 115000,
-    net: 100000,
-    tax: 15000,
+    tax: depositTax(115000, true),
+    net: 115000 - depositTax(115000, true),
     taxType: "OUTPUT2",
     bankAccount: "bnz-1",
-    applied: [],
+    transactionId: "bl-dep",
+    liabilityAccount: "835",
   };
-  const rec = prepaymentReceiptJournal(prepay);
-  assert.equal(rec.lines.reduce((s, l) => s + l.amount, 0), 0);
-  assert.equal(rec.lines.find((l) => l.accountCode === "810")?.amount, -100000);
-  assert.equal(rec.lines.find((l) => l.accountCode === "820")?.amount, -15000);
+  assert.equal(deposit.tax, 15000);
 
-  const alloc = { id: "a1", date: "2026-05-15", document: "sales:INV-10", invoiceNumber: "INV-10", amount: 60000 };
-  const app = prepaymentApplyJournal(prepay, alloc);
-  assert.equal(app.lines.reduce((s, l) => s + l.amount, 0), 0);
+  // Later, INV-10 for 1,495.00 (1,300 + 195 GST).
+  let invoice = {
+    number: "INV-10",
+    kind: "sales",
+    contact: "Harbour Cafe",
+    reference: "",
+    issued: "2026-05-20",
+    due: "2026-06-20",
+    total: 149500,
+    tax: 19500,
+    paid: 0,
+    outstanding: 149500,
+    status: "",
+    lines: [{ description: "Catering", accountCode: "200", taxType: "15% GST on Income", net: 130000, tax: 19500, gross: 149500 }],
+  };
+  const payment = depositPayment(deposit, [invoice], { amount: 115000, owing: 149500, date: "2026-05-20", accountCode: "835" });
+  assert.equal(payment.amount, 115000);
+  assert.equal(payment.depositTax, 15000);
+  invoice = { ...invoice, paidOutside: [payment] };
+
+  // The invoice reads as part paid, owing only what the deposit did not cover.
+  const balance = invoiceBalances([invoice], []).get("sales:INV-10");
+  assert.equal(balance.remaining, 34500);
+  assert.equal(balance.status, "part paid");
+  assert.equal(prepaymentRemaining(deposit, [invoice]), 0);
+  assert.equal(unappliedPrepayments([deposit], [invoice]).length, 0);
+  // Nothing more of the deposit to use.
+  assert.throws(() => depositPayment(deposit, [invoice], { amount: 100, owing: 34500, date: "2026-05-21", accountCode: "835" }));
+
+  const control = { code: "610", name: "Accounts Receivable" };
+  const used = outsidePaymentJournals(invoice, { control, gst: { code: "820", name: "GST" }, resolveAccount: (c) => ({ code: c, name: c === "835" ? "Customer deposits" : c }) });
+  const journals = [receipt, postInvoice(invoice), ...used];
+  for (const j of journals) assert.equal(j.lines.reduce((s, l) => s + l.amount, 0), 0, `${j.transactionId} balances`);
+
+  const tb = new Map(trialBalance(journals).rows.map((r) => [r.accountCode, r.balance]));
+  assert.equal(tb.get("bnz-1"), 115000);
+  assert.equal(tb.get("610"), 34500, "receivable is what the invoice still owes");
+  assert.equal(tb.get("835") ?? 0, 0, "the deposits account is cleared");
+  assert.equal(tb.get("820"), -19500, "GST account holds the invoice's GST alone");
+
+  // Invoice basis: the sale's GST once.
+  const inv = taxSummary(journals, { basis: "invoice" });
+  assert.equal(inv.box5, 149500);
+  assert.equal(inv.box8, 19500);
+  // Payments basis: the deposit's GST once; the rest falls due as the 345.00 is paid.
+  const pay = taxSummary(journals, { basis: "payments" });
+  assert.equal(pay.box5, 115000);
+  assert.equal(pay.box8, 15000);
+
+  // The return worked from bank lines takes the same GST back off.
   assert.deepEqual(
-    app.lines.map((l) => [l.accountCode, l.amount]),
-    [
-      ["810", 60000],
-      ["610", -60000],
-    ],
+    depositGstReturned([invoice], { from: "2026-05-01", to: "2026-05-31" }).map((r) => [r.gross, r.gst]),
+    [[-115000, -15000]],
   );
-  prepay.applied.push(alloc);
-  assert.equal(prepaymentRemaining(prepay), 40000);
-  assert.equal(unappliedPrepayments([prepay], "2026-05-31")[0].remaining, 40000);
-  // Over-allocating throws
-  assert.throws(() =>
-    prepaymentApplyJournal(prepay, { ...alloc, id: "a2", amount: 50000 }),
-  );
+});
+
+test("Customer deposit used across two invoices: GST shares add to exactly the deposit's", () => {
+  const deposit = { id: "d", date: "2026-05-01", contact: "A", reference: "", gross: 100001, tax: depositTax(100001, true), net: 0, taxType: "OUTPUT2", bankAccount: "b", transactionId: "t", liabilityAccount: "835" };
+  const doc = (n, total) => ({ number: n, kind: "sales", contact: "A", reference: "", issued: "2026-05-02", due: "2026-05-02", total, tax: 0, paid: 0, outstanding: total, status: "", lines: [] });
+  let a = doc("INV-1", 33333);
+  const p1 = depositPayment(deposit, [a], { amount: 33333, owing: 33333, date: "2026-05-02", accountCode: "835" });
+  a = { ...a, paidOutside: [p1] };
+  let b = doc("INV-2", 90000);
+  const p2 = depositPayment(deposit, [a, b], { amount: 90000, owing: 90000, date: "2026-05-02", accountCode: "835" });
+  assert.equal(p2.amount, 100001 - 33333, "capped at what the deposit has left");
+  assert.equal(p1.depositTax + p2.depositTax, deposit.tax);
+  b = { ...b, paidOutside: [p2] };
+  // A voided invoice gives its part back.
+  assert.equal(prepaymentRemaining(deposit, [a, { ...b, status: "Voided" }]), 100001 - 33333);
+  // A deposit from before deposits were tied to their bank line cannot be used.
+  assert.throws(() => depositPayment({ ...deposit, transactionId: undefined }, [], { amount: 1, owing: 1, date: "2026-05-02", accountCode: "835" }));
 });
 
 test("Line-level Classes & Jobs override whole-document assignment in profitAndLossByClass", () => {

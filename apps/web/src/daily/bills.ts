@@ -29,6 +29,8 @@ import {
   nextPoNumber,
   documentKey,
   isForeign,
+  nextInvoiceNumber,
+  parseAmount,
 } from "@nzosa/core";
 import type { Cents, DocumentStatus, Entity, Invoice, InvoiceBalance, OutsidePayment, PurchaseOrder } from "@nzosa/core";
 import { booksCountry, booksCurrency, booksMoney, gstPercent, noSalesTax, sayTax } from "../country.js";
@@ -460,7 +462,7 @@ function payPanel(bill: Invoice, balance: InvoiceBalance): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "invoice-actions";
   const save = button("Record payment", async () => {
-    const cents = Math.round(Number(amount.value.replace(/[$,\s]/g, "")) * 100);
+    const cents = parseAmount(amount.value, booksCurrency()) ?? Number.NaN;
     if (!tick.checked) return await tellOnPage("Tick that no bank line shows this payment first.");
     if (from.value === "") return await tellOnPage("Choose the account it was paid from.");
     if (!Number.isFinite(cents) || cents <= 0) return await tellOnPage("Enter the amount paid.");
@@ -645,8 +647,14 @@ function purchaseOrdersSection(): HTMLElement {
     field("Description", desc);
 
     const acct = document.createElement("select");
+    // The entity the bill will be for, as converting it decides: its own
+    // accounts, and those given to no entity.
+    const poEntity = state.entityFilter || billEntities()[0]?.id;
+    const model = state.ledger.entities ?? emptyEntityModel();
+    const ownedBy = (a: { code: string; name: string }): string | undefined => model.accounts[accountEntityKey(a)];
     const expenseAccounts = state.chart
       .filter((a) => /expense|cost|asset|direct/i.test(a.type))
+      .filter((a) => poEntity === undefined || model.entities.length <= 1 || ownedBy(a) === undefined || ownedBy(a) === poEntity)
       .sort((a, b) => (a.code || a.name).localeCompare(b.code || b.name));
     for (const a of expenseAccounts) {
       const opt = document.createElement("option");
@@ -690,7 +698,8 @@ function purchaseOrdersSection(): HTMLElement {
       const sup = supplier.value.trim();
       const d = desc.value.trim();
       const q = Number(qty.value);
-      const unitCents = Math.round(Number(unitPrice.value.replace(/[$,\s]/g, "")) * 100);
+      // Read as every other amount is, in the books' own way of writing one ("12,50" too).
+      const unitCents = parseAmount(unitPrice.value, booksCurrency()) ?? Number.NaN;
       if (sup === "") return await tellOnPage("Enter a supplier name.");
       if (d === "") return await tellOnPage("Enter a line description.");
       if (!Number.isFinite(q) || q <= 0) return await tellOnPage("Quantity must be greater than zero.");
@@ -774,8 +783,9 @@ function purchaseOrdersSection(): HTMLElement {
     }
     if (po.status === "Approved" || po.status === "Sent") {
       const conv = button("Convert to Bill", async () => {
-        const existingBills = (state.ledger.invoices ?? []).filter((i) => i.kind === "purchase");
-        const billNumber = `BILL-${String(existingBills.length + 1).padStart(4, "0")}`;
+        // The next free number in the bills' own series. Counting the bills
+        // gave BILL-0003 when a BILL-0003 was already there.
+        const billNumber = nextInvoiceNumber("purchase", state.ledger.invoices ?? []);
         const entityId = state.entityFilter || billEntities()[0]?.id;
         const rawBill = convertPoToBill(po, { billNumber, issued: today() });
         const bill: Invoice = entityId !== undefined ? { ...rawBill, entityId } : rawBill;
