@@ -204,6 +204,11 @@ export function renderLeave(
     payg.type = "checkbox";
     payg.checked = held?.payAsYouGo === true;
     paygLabel.append(payg, " 8% paid with each pay instead (pay as you go)");
+    const varLabel = document.createElement("label");
+    const varHours = document.createElement("input");
+    varHours.type = "checkbox";
+    varHours.checked = held?.variableHours === true;
+    varLabel.append(varHours, " Variable/irregular hours (4-week average OWP)");
     const openDate = document.createElement("input");
     openDate.type = "date";
     openDate.value = held?.opening?.asAt ?? "";
@@ -228,6 +233,7 @@ export function renderLeave(
         hoursPerWeek: Number(weekHours.value) || 40,
         ...(region.value !== "" ? { region: region.value } : {}),
         ...(payg.checked ? { payAsYouGo: true } : {}),
+        ...(varHours.checked ? { variableHours: true } : {}),
         ...(openDate.value !== ""
           ? {
               opening: {
@@ -249,6 +255,7 @@ export function renderLeave(
       weekHours,
       region,
       paygLabel,
+      varLabel,
       " Opening balances at ",
       openDate,
       openAnnual,

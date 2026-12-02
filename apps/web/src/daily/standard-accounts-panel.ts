@@ -8,6 +8,7 @@ import {
   accountLabel,
   emptyEntityModel,
   isSuffix,
+  recodeElsewhere,
   renameAccount,
   standardAccounts,
   starterChartFor,
@@ -489,6 +490,7 @@ async function suffixEntity(entity: Entity, suffix: string): Promise<void> {
   let renamed = 0;
   const skipped: string[] = [];
   const codings = { count: 0 };
+  const movedPairs: { from: Pick<Account, "code" | "name">; to: Pick<Account, "code" | "name"> }[] = [];
   for (const { account, label } of accountsForEditing()) {
     if (!/^\d{3,4}$/.test(account.code.trim())) continue;
     if (account.type.trim().toLowerCase() === "bank") continue;
@@ -505,6 +507,7 @@ async function suffixEntity(entity: Entity, suffix: string): Promise<void> {
       label,
       accountLabel(code, account.name, housePrefixed),
     );
+    movedPairs.push({ from: account, to: { code, name: account.name } });
     codings.count += after.moved.codings + after.moved.splitParts;
     refs = after;
     renamed += 1;
@@ -512,7 +515,7 @@ async function suffixEntity(entity: Entity, suffix: string): Promise<void> {
 
   const entities = model.entities.map((e) => (e.id === entity.id ? { ...e, codeSuffix: suffix } : e));
   state.chart = refs.chart;
-  state.ledger = {
+  let nextLedger = {
     ...state.ledger,
     chart: refs.chart,
     overrides: refs.overrides,
@@ -520,6 +523,38 @@ async function suffixEntity(entity: Entity, suffix: string): Promise<void> {
     ...(refs.manualJournals !== undefined ? { manualJournals: [...refs.manualJournals] } : {}),
     entities: { ...model, entities, accounts: refs.accountEntities },
   };
+  for (const pair of movedPairs) {
+    const { stores, moved } = recodeElsewhere(
+      {
+        invoices: nextLedger.invoices,
+        recurring: nextLedger.recurring,
+        items: nextLedger.items,
+        contacts: nextLedger.contacts,
+        openingBalances: nextLedger.openingBalances,
+        budgets: nextLedger.budgets,
+        vehicleUse: nextLedger.vehicleUse,
+        prepayments: nextLedger.prepayments,
+        payroll: nextLedger.payroll,
+      },
+      pair.from,
+      pair.to,
+    );
+    if (moved > 0) {
+      nextLedger = {
+        ...nextLedger,
+        ...(stores.invoices !== undefined ? { invoices: [...stores.invoices] } : {}),
+        ...(stores.recurring !== undefined ? { recurring: [...stores.recurring] } : {}),
+        ...(stores.items !== undefined ? { items: [...stores.items] } : {}),
+        ...(stores.contacts !== undefined ? { contacts: [...stores.contacts] } : {}),
+        ...(stores.openingBalances !== undefined ? { openingBalances: stores.openingBalances } : {}),
+        ...(stores.budgets !== undefined ? { budgets: stores.budgets as Record<string, Record<string, number>> } : {}),
+        ...(stores.vehicleUse !== undefined ? { vehicleUse: [...stores.vehicleUse] } : {}),
+        ...(stores.prepayments !== undefined ? { prepayments: [...stores.prepayments] } : {}),
+        ...(stores.payroll !== undefined ? { payroll: stores.payroll } : {}),
+      };
+    }
+  }
+  state.ledger = nextLedger;
   // Saved whole, as a single rename is: the chart, the codings and the
   // assignments move together or not at all.
   state.persistent = await save(state.ledger);

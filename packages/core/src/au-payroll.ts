@@ -12,12 +12,10 @@ import { auLowIncomeOffset, auResidentTax, medicareLevy } from "./au-tax.js";
  * From the OpenAccountants guides `australia-payroll` and `au-super-guarantee`
  * (source-cited drafts, checked 16 October 2026).
  *
- * The PAYG withheld is an estimate. The ATO works it from the Schedule 1
- * coefficients for the pay period; this works the year's tax on the pay
- * annualised -- resident rates, the Medicare levy and the low income offset
- * where the tax-free threshold is claimed -- and divides it back. The two
- * agree to within a few dollars for an ordinary pay, and the amount is the
- * employer's to change to the ATO's own figure before the pay goes out.
+ * PAYG withholding uses the ATO Schedule 1 coefficients (1 July 2024 and
+ * 1 July 2026 tables) and Schedule 8 marginal HELP/study-loan tables for pay
+ * dates from 1 July 2024 onward, falling back to an annualised estimate only
+ * for earlier dates. Every figure remains editable before the pay goes out.
  */
 
 export type AuPayFrequency = "weekly" | "fortnightly" | "monthly";

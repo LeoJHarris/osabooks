@@ -47,6 +47,7 @@ export {
   postInvoice,
   postDepreciation,
   postTransfer,
+  postTransferLegs,
   taxTypeFromRate,
   postTransaction,
   postDisposal,

@@ -1245,7 +1245,7 @@ export function payrollJournal(run: PayRun, accounts: PayrollAccounts): PostedJo
 /**
  * What a month's pay runs owe Inland Revenue, by the month of the payday --
  * the figures an employer deductions report gives, and what is paid by the
- * 20th of the next month, or 15 January for December (for an employer
+ * 20th of the next month (including 20 January for December, for an employer
  * deducting less than $500,000 a year; a larger one pays twice a month).
  */
 export interface EmployerDeductionsMonth {
@@ -1261,7 +1261,7 @@ export interface EmployerDeductionsMonth {
   kiwiSaverEmployerNet: Cents;
   esct: Cents;
   total: Cents;
-  /** The 20th of the next month; December's, 15 January. */
+  /** The 20th of the next month (including 20 January for December). */
   due: IsoDate;
   /** The day it can be paid by: the due date, or the next working day after it. */
   payBy: IsoDate;
