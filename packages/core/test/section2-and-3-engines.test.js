@@ -206,7 +206,10 @@ test("Termination leave payout builds exact Holidays Act extra pay from leaveBal
   const payout = terminationLeavePayout(bal);
   assert.ok(payout !== null);
   assert.equal(payout.extraPayKind, "termination");
-  assert.equal(payout.gross, bal.owing);
+  // The entitled weeks, and 8% of what was earned since the anniversary with
+  // those weeks' pay in it (s 25): more than the balance's own 8%.
+  assert.equal(payout.gross, payout.entitledWeeksPay + payout.accrued8PercentPay);
+  assert.equal(payout.accrued8PercentPay, Math.round((bal.grossSinceAnniversary + payout.entitledWeeksPay) * 0.08));
 });
 
 test("Purchase Orders: numbering, PO -> Bill conversion, and 3-way line variance matching", () => {

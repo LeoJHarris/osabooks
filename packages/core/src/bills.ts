@@ -335,7 +335,16 @@ export function outsidePaymentJournals(
   if (!isPosted(invoice)) return [];
   const resolve = options.resolveAccount ?? ((code: string) => ({ code, name: code }));
   const purchase = invoice.kind === "purchase";
-  const taxType = taxTypeFromRate(invoice.lines[0]?.taxType ?? "", invoice.kind);
+  // Tagged and divided as a bank line settling the document is (post-ledger):
+  // by the rate of its taxed lines, on the share of it that carries tax. Read
+  // off the first line alone, a payment of an invoice starting with a no-GST
+  // line returned no GST at all, and one starting with a taxed line returned
+  // GST on all of it.
+  const taxType = taxTypeFromRate(invoice.lines.find((l) => l.tax !== 0)?.taxType ?? invoice.lines[0]?.taxType ?? "", invoice.kind);
+  const taxable =
+    invoice.total === 0
+      ? 1
+      : Math.min(1, Math.max(0, invoice.lines.filter((l) => l.tax !== 0).reduce((sum, l) => sum + l.gross, 0) / invoice.total));
   return (invoice.paidOutside ?? []).map((payment, index) => {
     if (payment.writeOff === true && !purchase) return writtenOff(invoice, payment, index, resolve, options);
     const amount = Math.abs(payment.amount);
@@ -344,15 +353,29 @@ export function outsidePaymentJournals(
     // way from the document it settles.
     const moved = (purchase ? -amount : amount) * (invoice.total < 0 ? -1 : 1);
     const from = resolve(payment.accountCode);
+    const taxedBase = taxable >= 0.9999 ? moved : taxable <= 0.0001 ? 0 : Math.round(moved * taxable);
     const lines: PostedLine[] = [
       {
         accountCode: options.control.code,
         accountName: options.control.name,
         amount: -moved,
-        taxType,
-        taxBase: moved,
+        taxType: taxedBase === 0 ? "NONE" : taxType,
+        taxBase: taxedBase === 0 ? moved : taxedBase,
         description: `Settles ${invoice.number}`,
       },
+      // The rest, outside the return, on a line of no amount of its own.
+      ...(taxedBase !== 0 && taxedBase !== moved
+        ? [
+            {
+              accountCode: options.control.code,
+              accountName: options.control.name,
+              amount: 0 as Cents,
+              taxType: "NONE" as const,
+              taxBase: (moved - taxedBase) as Cents,
+              description: `Settles ${invoice.number}, the part without GST`,
+            },
+          ]
+        : []),
       {
         accountCode: from.code,
         accountName: from.name,

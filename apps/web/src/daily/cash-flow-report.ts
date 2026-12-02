@@ -39,11 +39,16 @@ function statementFor(period: DateRange, banks: ReadonlySet<string>): CashFlowSt
   if (useGlSource) {
     const journals = postedJournals();
     if (journals.length === 0) return null;
+    // Every other bank account, a loan or another entity's: money moved to
+    // one is a transfer, named as the account is.
+    const everyBank = new Set(state.ledger.transactions.map((t) => t.account));
+    const otherBanks = new Map([...everyBank].filter((b) => !banks.has(b) || isLoanAccount(b)).map((b) => [b, bankLabel(b)]));
     return cashFlowFromJournals({
       journals,
       period,
       banks,
-      loanAccounts,
+      loanAccounts: new Set([...everyBank].filter(isLoanAccount)),
+      otherBanks,
       typeOf: (code) => typesByCode.get(code) ?? types.get(code) ?? null,
       nameOf: (code) => namesByCode.get(code) ?? names.get(code) ?? code,
       ...(opening !== undefined ? { opening: { asAt: opening.asAt, accounts: opening.accounts } } : {}),
@@ -108,10 +113,6 @@ export function renderCashFlow(body: HTMLElement, year: number): void {
   }
   const period = reportRange(year);
   const statement = statementFor(period, banks);
-  if (statement === null) {
-    body.append(note("No transactions yet."));
-    return;
-  }
 
   const toggleBar = document.createElement("div");
   toggleBar.style.display = "flex";
@@ -142,6 +143,12 @@ export function renderCashFlow(body: HTMLElement, year: number): void {
   toggle.append(tick, " Month by month");
   toggleBar.append(glToggle, toggle);
   body.append(toggleBar);
+
+  // After the switches, so the other source can still be chosen.
+  if (statement === null) {
+    body.append(note("No transactions yet."));
+    return;
+  }
 
   if (byMonth) {
     body.append(monthly(year, banks));
