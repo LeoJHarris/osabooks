@@ -449,3 +449,27 @@ export function documentRevaluationJournals(
   }
   return out;
 }
+
+/**
+ * Principle P9: refuse silent 1:1 foreign-currency conversion when a currency
+ * has no exchange rates loaded.
+ */
+export function assertFxRatesPresent(
+  currencies: readonly string[],
+  books: string,
+  rates: FxRates,
+): void {
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of currencies) {
+    const c = raw.trim().toUpperCase();
+    if (!c || !isForeign(c, books) || seen.has(c)) continue;
+    seen.add(c);
+    if ((rates[c]?.length ?? 0) === 0) missing.push(c);
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing exchange rates for ${missing.join(", ")} (book currency ${books}). Load rates on Currencies before posting.`,
+    );
+  }
+}

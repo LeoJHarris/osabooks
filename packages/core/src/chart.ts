@@ -42,6 +42,8 @@ export interface Account {
   entityOwners?: string;
   /** What kind of income the entity produces: residential, commercial, business. */
   entityKind?: string;
+  /** Explicit IR10/Balance Sheet shareholder current account flag (overrides regex heuristic when set). */
+  shareholderCurrentAccount?: boolean;
   /**
    * For a bank account: which account in this ledger it is.
    *

@@ -3407,11 +3407,31 @@ let gstFilerChoice = "";
 let gstReturnTab: "return" | "transactions" = "return";
 /** When a box was clicked, which lines the Transactions tab narrows to. */
 let gstBoxFocus: "sales" | "purchases" | "late" | null = null;
+/**
+ * Principle P8: GST returns exclude unconfirmed bank lines by default (like Xero)
+ * so uncoded owner drawings / loan repayments cannot over-claim GST. Users can
+ * toggle this on to preview the estimated impact of unconfirmed lines.
+ */
+let gstIncludeUnconfirmed = false;
+
+function gstVarianceInput(): ReturnType<typeof varianceInput> {
+  const base = varianceInput();
+  if (gstIncludeUnconfirmed) return base;
+  const overrides = state.ledger.overrides ?? {};
+  const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
+  const transfers = state.ledger.transfers ?? {};
+  return {
+    ...base,
+    transactions: base.transactions.filter(
+      (t) => overrides[t.id]?.confirmed === true || settled.has(t.id) || t.id in transfers,
+    ),
+  };
+}
 
 /** Every return a financial year holds, from the coding, at the filing frequency. */
 function gstReturnsFor(year: number): GstReturnResult[] {
   try {
-    return computeOurReturns(varianceInput(), taxYearStart(year), taxYearEnd(year)).filter(
+    return computeOurReturns(gstVarianceInput(), taxYearStart(year), taxYearEnd(year)).filter(
       (r) => r.period.to >= taxYearStart(year) && r.period.to <= taxYearEnd(year),
     );
   } catch {
@@ -3488,7 +3508,7 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   const result =
     filer === undefined
       ? whole
-      : (computeOurReturns({ ...varianceInput(), sharePercent: filer.percent }, whole.period.from, whole.period.to).find(
+      : (computeOurReturns({ ...gstVarianceInput(), sharePercent: filer.percent }, whole.period.from, whole.period.to).find(
           (r) => r.period.to === whole.period.to,
         ) ?? whole);
   const filed =
@@ -3521,6 +3541,19 @@ function renderGstReturn(body: HTMLElement, year: number): void {
     redraw("reports");
   });
   controls.append(period);
+  const previewLabel = document.createElement("label");
+  previewLabel.style.display = "inline-flex";
+  previewLabel.style.alignItems = "center";
+  previewLabel.style.gap = "0.35rem";
+  const previewBox = document.createElement("input");
+  previewBox.type = "checkbox";
+  previewBox.checked = gstIncludeUnconfirmed;
+  previewBox.addEventListener("change", () => {
+    gstIncludeUnconfirmed = previewBox.checked;
+    redraw("reports");
+  });
+  previewLabel.append(previewBox, document.createTextNode("Include unconfirmed (preview)"));
+  controls.append(previewLabel);
   for (const [tab, caption] of [["return", "GST return"], ["transactions", "Transactions"]] as const) {
     const button = document.createElement("button");
     button.type = "button";
@@ -3597,7 +3630,30 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   heading.append(who, owed);
   body.append(heading);
 
-  // --- anything the figures are guessing at ---
+  // --- anything excluded or guessed at ---
+  if (!gstIncludeUnconfirmed) {
+    const overrides = state.ledger.overrides ?? {};
+    const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
+    const transfers = state.ledger.transfers ?? {};
+    const excluded = varianceInput().transactions.filter(
+      (t) =>
+        t.date >= result.period.from &&
+        t.date <= result.period.to &&
+        overrides[t.id]?.confirmed !== true &&
+        !settled.has(t.id) &&
+        !(t.id in transfers),
+    );
+    if (excluded.length > 0) {
+      const warn = document.createElement("p");
+      warn.className = "journal-out";
+      const total = excluded.reduce((sum, t) => sum + Math.abs(t.amount), 0);
+      warn.textContent =
+        `${excluded.length} unconfirmed bank line${excluded.length === 1 ? "" : "s"} ` +
+        `(${money(total)} gross) in this period ${excluded.length === 1 ? "is" : "are"} excluded from this return. ` +
+        `Confirm ${excluded.length === 1 ? "it" : "them"} on Reconcile before filing, or tick "Include unconfirmed (preview)".`;
+      body.append(warn);
+    }
+  }
   const assumed = result.lines.filter((line) => line.classification.assumed === true);
   if (assumed.length > 0) {
     const warn = document.createElement("p");

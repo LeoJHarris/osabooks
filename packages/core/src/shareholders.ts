@@ -97,7 +97,7 @@ export function shareholderSchedule(options: {
   const found =
     options.accounts !== undefined || hasDefaults
       ? []
-      : chart.filter((a) => isShareholderCurrentAccount(a.code, a.name, a.type ?? ""));
+      : chart.filter((a) => isShareholderCurrentAccount(a.code, a.name, a.type ?? "", a.shareholderCurrentAccount));
   const introducedCodes = new Set(
     options.accounts?.introducedCodes ??
       (found.length > 0 ? found.filter((a) => !/drawing/i.test(a.name)).map((a) => a.code) : DEFAULT_INTRODUCED),

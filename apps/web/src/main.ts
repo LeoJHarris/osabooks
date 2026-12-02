@@ -343,6 +343,21 @@ async function init(): Promise<void> {
     const separated = separateCodingNotes(overridesNow);
     const notesMoved = separated !== overridesNow;
     if (notesMoved) state.ledger = { ...state.ledger, overrides: separated };
+    // Brand-new empty books start in Immutable General Ledger mode automatically;
+    // existing populated books use the one-click 0-cent parity upgrade in Settings.
+    if (
+      state.ledger.posted === undefined &&
+      state.ledger.transactions.length === 0 &&
+      (state.ledger.invoices?.length ?? 0) === 0 &&
+      (state.ledger.manualJournals?.length ?? 0) === 0 &&
+      (state.ledger.payroll?.payRuns?.length ?? 0) === 0 &&
+      (state.ledger.assets?.length ?? 0) === 0
+    ) {
+      state.ledger = {
+        ...state.ledger,
+        posted: { version: 1, nextSeq: 1, migratedAt: new Date().toISOString(), entries: {}, reversals: {} },
+      };
+    }
     resetLockBaseline();
     if (notesMoved && kept === null) await savePart(state.ledger);
     if (kept !== null) {

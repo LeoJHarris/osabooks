@@ -304,3 +304,16 @@ test("P1 & P4: Wise timezone respects configured book TZ and explicit asset code
     ["419", "719"],
   );
 });
+
+test("P8 & P9: explicit shareholderCurrentAccount flag overrides regex and assertFxRatesPresent blocks 1:1 fallback", async () => {
+  const { assertFxRatesPresent, isShareholderCurrentAccount } = await import("../dist/index.js");
+  // "Loan - Hamish" doesn't match regex, but explicit=true classifies it cleanly; explicit=false overrides regex.
+  assert.equal(isShareholderCurrentAccount("915", "Loan - Hamish", "Liability"), false);
+  assert.equal(isShareholderCurrentAccount("915", "Loan - Hamish", "Liability", true), true);
+  assert.equal(isShareholderCurrentAccount("970", "Shareholder Current Account", "Liability", false), false);
+
+  // Missing FX rate throws instead of silently passing 1:1.
+  const rates = { USD: [{ date: "2026-01-01", rate: 1.65 }] };
+  assert.doesNotThrow(() => assertFxRatesPresent(["NZD", "USD"], "NZD", rates));
+  assert.throws(() => assertFxRatesPresent(["EUR"], "NZD", rates), /Missing exchange rates for EUR/);
+});
