@@ -288,7 +288,7 @@ export function renderReconcile(): void {
                   (numbers.length > 1
                     ? `${numbers.join(" and ")} no longer come to ${formatAmount(t.amount)} exactly. `
                     : `Nothing open under ${numbers[0]} takes ${formatAmount(t.amount)}. `) +
-                    'Show it and match it under "Settles which invoice?".',
+                    `Show it and match it under "Settles which ${t.amount < 0 ? "bill" : "invoice"}?".`,
                 );
               }
             });
@@ -1726,9 +1726,12 @@ function invoiceLineFor(
   // a number picked here is that kind's.
   const keyOf = (number: string): DocumentKey => documentKey(kind, number);
 
+  const docWord = kind === "purchase" ? "bill" : "invoice";
+  const docArticle = kind === "purchase" ? "a bill" : "an invoice";
+
   const label = document.createElement("span");
   label.textContent =
-    candidates.length === 1 ? "Settles invoice?" : "Settles which invoice?";
+    candidates.length === 1 ? `Settles ${docWord}?` : `Settles which ${docWord}?`;
 
   // Pre-filled when there is a single candidate, so the decision stays one
   // press. Anything else has to be typed, and the box refuses what is not on
@@ -1736,7 +1739,7 @@ function invoiceLineFor(
   const picker = combobox(
     options,
     candidates.length === 1 ? (suggested[0] ?? null) : null,
-    `search ${options.length} open invoice${options.length === 1 ? "" : "s"}…`,
+    `search ${options.length} open ${docWord}${options.length === 1 ? "" : "s"}…`,
     // The running total and the "and another" button both depend on what is in
     // the box, so they are redrawn when it changes rather than going stale.
     () => redraw(),
@@ -1947,7 +1950,7 @@ function invoiceLineFor(
     const undo = document.createElement("button");
     undo.type = "button";
     undo.className = "link-button";
-    undo.textContent = confirmed ? "unmatch" : "not an invoice payment";
+    undo.textContent = confirmed ? "unmatch" : `not ${docArticle} payment`;
     undo.addEventListener("click", () =>
       confirmed
         ? void unmatchInvoice(transaction.id)
@@ -1966,7 +1969,7 @@ function invoiceLineFor(
     const open = document.createElement("button");
     open.type = "button";
     open.className = "link-button";
-    open.textContent = "match to an invoice";
+    open.textContent = `match to ${docArticle}`;
     open.addEventListener("click", () => openPicker());
     wrap.append(open);
     return wrap;
