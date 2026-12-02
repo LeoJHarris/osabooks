@@ -408,6 +408,34 @@ export function entriesForSource(posted: PostedPart, sourceRef: string): LedgerE
     .sort((a, b) => a.seq - b.seq);
 }
 
+/**
+ * Whether the entries active for a record already say what these drafts would:
+ * the same dates, accounts, amounts, tax and words, in any order.
+ *
+ * Posting them again would only add a reversal and a copy of what is there, so
+ * a sync that finds this true leaves the ledger alone -- which is what lets the
+ * same record be synced from more than one place without doubling anything.
+ * The frozen account type and entity are not compared: changing the chart after
+ * posting is not a change to what was posted.
+ */
+export function entriesMatchDrafts(entries: readonly LedgerEntry[], drafts: readonly LedgerEntryDraft[]): boolean {
+  if (entries.length !== drafts.length) return false;
+  const said = (e: LedgerEntry | LedgerEntryDraft): string =>
+    JSON.stringify([
+      e.date,
+      e.claimIn ?? null,
+      e.narration,
+      e.source,
+      e.taxBasis,
+      e.adjusting === true,
+      e.document ?? null,
+      e.lines.map((l) => [l.accountCode, l.accountName, l.amount, l.taxType, l.taxBase ?? null, l.description]),
+    ]);
+  const had = entries.map(said).sort();
+  const wanted = drafts.map(said).sort();
+  return had.every((s, i) => s === wanted[i]);
+}
+
 /** Convert an immutable `LedgerEntry` into the existing `PostedJournal` shape consumed by reports. */
 export function toPostedJournal(entry: LedgerEntry): PostedJournal {
   const lines: PostedLine[] = entry.lines.map((line) => ({

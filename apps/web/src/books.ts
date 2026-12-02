@@ -32,15 +32,16 @@ import type { AccrualDocumentLine, VarianceInput } from "./variance.js";
 import type { RuleFileShape } from "./rules-ui.js";
 import { caches, state } from "./state.js";
 import { aiSuggestionFor } from "./ai.js";
-import { clearStore, emptyLedger, save, saveEvents, savePart, saveRules } from "./store.js";
+import { clearStore, emptyLedger, partChanged, save, saveEvents, savePart, saveRules } from "./store.js";
 import { takeLockedMove } from "./locked-changes.js";
 import { currentSession } from "./cloud.js";
 import { accountingDocument, accountingLines, accountingSplitParts, exchangeAccounts, fxRates, paymentInDocumentCurrency } from "./fx-books.js";
-import { documentRevaluationJournals, isForeign, PostedLedgerError, postManualJournal, postedPartToJournals, realisedFxJournals, revaluationJournals, relabelOpeningBalances } from "@nzosa/core";
+import { activeEntries, documentRevaluationJournals, entriesForSource, isForeign, PostedLedgerError, postedPartToJournals, realisedFxJournals, revaluationJournals, relabelOpeningBalances } from "@nzosa/core";
+import type { PostedWatermarks } from "@nzosa/core";
 import type { DocumentPayment } from "@nzosa/core";
 import type { StoredLedger } from "./store.js";
 import { LockedChange, resetLockBaseline } from "./lock.js";
-import { chartPostingOptions, isPersistedGl, postExplicitBatch, syncManualJournalsDiff, syncSourceToPosted } from "./posted-gl.js";
+import { canonicalSourceRef, isPersistedGl, syncSourceToPosted } from "./posted-gl.js";
 import { applyModules } from "./modules.js";
 import { chosenStartDate } from "./migrate/onboarding-state.js";
 import {
@@ -3089,57 +3090,12 @@ export function payrollAccounts(): PayrollAccounts | null {
   };
 }
 
-export function nzPayRunJournalFor(run: NonNullable<StoredLedger["payroll"]>["payRuns"][number]): PostedJournal | null {
-  const accounts = payrollAccounts();
-  return accounts === null ? null : payrollJournal(run, accounts);
-}
-
 function payrollJournals(): PostedJournal[] {
   const accounts = payrollAccounts();
   if (accounts === null) return [];
   return (state.ledger.payroll?.payRuns ?? [])
     .map((run) => payrollJournal(run, accounts))
     .filter((j): j is PostedJournal => j !== null);
-}
-
-export function usPayRunPostedJournalFor(run: NonNullable<StoredLedger["usPayroll"]>["payRuns"][number]): PostedJournal | null {
-  const payroll = state.ledger.usPayroll;
-  if (payroll === undefined) return null;
-  const accounts = payroll.accounts ?? {};
-  const nameOf = (id: string): string => payroll.employees.find((e) => e.id === id)?.name ?? id;
-  const manual = payrollRegisterJournal(usPayRunAsPayday(run, nameOf), accounts, "OsaBooks");
-  if (manual === null) return null;
-  return postManualJournal(
-    {
-      ...manual,
-      id: `us-payrun-${run.id}`,
-      narration: `Pay run, ${run.periodStart} to ${run.periodEnd}, paid ${run.payDate}`,
-      source: "Payroll",
-    },
-    chartPostingOptions({ gstAccountFor: gstAccountForEntities() }),
-  );
-}
-
-export function auPayRunJournalFor(run: NonNullable<StoredLedger["auPayroll"]>["payRuns"][number]): PostedJournal | null {
-  const chosen = state.ledger.auPayroll?.accounts ?? {};
-  const find = (code: string): { code: string; name: string } => ({ code, name: state.chart.find((a) => a.code === code)?.name ?? code });
-  const accounts = {
-    wages: find(chosen.wages ?? "477"),
-    superExpense: find(chosen.superExpense ?? "478"),
-    paygPayable: find(chosen.paygPayable ?? "825"),
-    superPayable: find(chosen.superPayable ?? "826"),
-    wagesPayable: find(chosen.wagesPayable ?? "804"),
-  };
-  return auPayRunJournal(run, accounts);
-}
-
-export function agentStatementPostedJournalFor(statement: NonNullable<StoredLedger["agentStatements"]>[number]): PostedJournal | null {
-  if (agentStatementProblems(statement).length > 0) return null;
-  const manual = agentStatementJournal(statement);
-  return postManualJournal(
-    manual,
-    chartPostingOptions({ gstAccountFor: gstAccountForEntities() }),
-  );
 }
 
 /**
@@ -3365,104 +3321,191 @@ function vehicleBox9(accounts: readonly string[]): (period: { from: string; to: 
  */
 export async function saveManualJournals(journals: ManualJournal[], what: string): Promise<void> {
   const before = state.ledger.manualJournals ?? null;
-  let nextLedger: StoredLedger = { ...state.ledger, manualJournals: journals };
-  nextLedger = syncManualJournalsDiff(nextLedger, before ?? [], journals, {
-    postingOptions: chartPostingOptions({ gstAccountFor: gstAccountForEntities() }),
-    companions: betweenJournalsFor,
-    reason: what,
-  });
-  state.ledger = nextLedger;
+  // In Immutable General Ledger books the journals that changed are posted by
+  // the save itself (syncBankAndDocumentChangesToPosted), as Undo's are.
+  state.ledger = { ...state.ledger, manualJournals: journals };
   state.persistent = await savePart(state.ledger, "posted");
   await record("manualJournal", what, before, journals, "manualJournals");
   reclassify();
   redraw("reports");
 }
 
+/** What an explicit posting run did: journals posted, and journals left because their period is locked. */
+export interface PostingRunResult {
+  posted: number;
+  locked: number;
+}
+
+/** A posting's own figures, for knowing it is in the ledger whatever name it was posted under. */
+function postingSaid(journal: { date: string; source: string; lines: readonly { accountCode: string; amount: number }[] }): string {
+  return `${journal.source}|${journal.date}|${journal.lines.map((l) => `${l.accountCode}:${l.amount}`).sort().join(",")}`;
+}
+
 /**
- * Explicit PR 2 posting runners (Principle P5 — no silent calendar drift):
- * In persisted-GL mode, Depreciation, Disposals, FX Revaluation (foreign banks
- * + open foreign AR/AP), and Year-End Adjustments commit explicitly into
- * `posted` with append-only reversals on re-run.
+ * Post each journal of a run not already in the ledger, one at a time under
+ * the name the upgrade gives it.
+ *
+ * A journal already posted -- by an earlier run, under that name or the older
+ * one-name-per-run, or by the upgrade -- is left as it is: depreciation and
+ * revaluations at a date, once posted, are not worked out again (Principle
+ * P4). Before, a second run, or a first one after the upgrade, posted every
+ * journal again. One in a locked period is left and counted, rather than the
+ * whole run refused.
  */
-export async function postDepreciationRun(asAt: IsoDate): Promise<number> {
+async function postRunOnce(journals: readonly PostedJournal[], reason: string, watermarks: PostedWatermarks): Promise<PostingRunResult> {
+  const start = state.ledger;
+  if (start.posted?.migratedAt === undefined) return { posted: 0, locked: 0 };
+  const already = new Set(activeEntries(start.posted).map((e) => postingSaid(e)));
+  // Several journals can share a name -- one asset's depreciation beside
+  // another's on the same account and date -- and are posted together.
+  const byRef = new Map<string, PostedJournal[]>();
+  for (const journal of journals) {
+    if (already.has(postingSaid(journal))) continue;
+    const ref = canonicalSourceRef(journal);
+    byRef.set(ref, [...(byRef.get(ref) ?? []), journal]);
+  }
+  let current = start;
+  let posted = 0;
+  let locked = 0;
+  for (const [ref, group] of byRef) {
+    if (entriesForSource(current.posted!, ref).length > 0) continue;
+    try {
+      const res = syncSourceToPosted(current, ref, group, { companions: betweenJournalsFor, reason });
+      current = res.ledger;
+      if (res.created.length > 0) posted += group.length;
+    } catch (error) {
+      if (!(error instanceof PostedLedgerError)) throw error;
+      locked += group.length;
+    }
+  }
+  current = { ...current, posted: { ...current.posted!, watermarks } };
+  partChanged("posted");
+  state.ledger = current;
+  state.persistent = await savePart(state.ledger, "posted");
+  return { posted, locked };
+}
+
+/**
+ * Explicit posting runs (Principle P5 -- no silent calendar drift): in
+ * Immutable General Ledger books, depreciation, FX revaluation (foreign banks
+ * and open foreign documents) and year-end adjustments are posted when asked.
+ * Disposals are posted by the save that records them.
+ */
+export async function postDepreciationRun(asAt: IsoDate): Promise<PostingRunResult> {
   const due = depreciationJournals().filter((j) => j.date <= asAt);
   const postedThrough: Record<string, IsoDate> = {
     ...(state.ledger.posted?.watermarks?.assetPostedThrough ?? {}),
   };
   for (const asset of state.ledger.assets ?? []) postedThrough[asset.number] = asAt;
-  const res = postExplicitBatch(state.ledger, `dep:${asAt}`, due, {
-    companions: betweenJournalsFor,
-    reason: `Depreciation run through ${asAt}`,
-    watermarks: { ...(state.ledger.posted?.watermarks ?? {}), assetPostedThrough: postedThrough },
+  return postRunOnce(due, `Depreciation run through ${asAt}`, {
+    ...(state.ledger.posted?.watermarks ?? {}),
+    assetPostedThrough: postedThrough,
   });
-  state.ledger = res.ledger;
-  state.persistent = await savePart(state.ledger, "posted");
-  return res.created.length;
-}
-
-export async function postDisposalRun(assetNumber: string): Promise<number> {
-  const byName = new Map(state.chart.map((a) => [a.name.trim().toLowerCase(), a]));
-  const resolveAccount = (code: string): { code: string; name: string } => {
-    const { code: digits, name } = splitAccountLabel(code);
-    const account = byName.get(name.toLowerCase());
-    return { code: digits || account?.code || "", name: account?.name ?? name };
-  };
-  const journals = disposalJournals({ resolveAccount }).filter(
-    (j) => j.transactionId.includes(assetNumber),
-  );
-  const res = postExplicitBatch(state.ledger, `disp:${assetNumber}`, journals, {
-    companions: betweenJournalsFor,
-    reason: `Asset disposal ${assetNumber}`,
-  });
-  state.ledger = res.ledger;
-  state.persistent = await savePart(state.ledger, "posted");
-  return res.created.length;
-}
-
-export async function postFxRevaluationRun(asAt: IsoDate): Promise<number> {
-  const revals = exchangeJournals().filter((j) => j.adjusting === true && j.date === asAt);
-  const fxPosted: Record<string, IsoDate> = {
-    ...(state.ledger.posted?.watermarks?.fxRevalPostedThrough ?? {}),
-    all: asAt,
-  };
-  const res = postExplicitBatch(state.ledger, `fx:reval:${asAt}`, revals, {
-    companions: betweenJournalsFor,
-    reason: `FX revaluation as at ${asAt}`,
-    watermarks: { ...(state.ledger.posted?.watermarks ?? {}), fxRevalPostedThrough: fxPosted },
-  });
-  state.ledger = res.ledger;
-  state.persistent = await savePart(state.ledger, "posted");
-  return res.created.length;
-}
-
-export async function postYearEndAdjustmentsRun(year: number): Promise<number> {
-  const yearEndDate = taxYearEnd(year);
-  const nextYearStart = `${year}-04-01`;
-  const base = postedJournals({ includeProvisional: false });
-  const ye = yearEndJournals(base).filter(
-    (j) => j.date === yearEndDate || j.date === nextYearStart,
-  );
-  const res = postExplicitBatch(state.ledger, `ye:${year}`, ye, {
-    companions: betweenJournalsFor,
-    reason: `Year-end adjustments for FY${year}`,
-  });
-  state.ledger = res.ledger;
-  state.persistent = await savePart(state.ledger, "posted");
-  return res.created.length;
 }
 
 /**
- * Diff-based commit/reversal hook for bank lines, splits, transfers, invoices,
- * bills, outside payments, perpetual COGS, and Undo (Principles P2, P3, P4, P6).
+ * Revaluations at every balance date up to `asAt` not yet posted. Before, only
+ * one dated `asAt` itself was posted, and balance dates are year ends: a run
+ * on any other day posted nothing.
+ */
+export async function postFxRevaluationRun(asAt: IsoDate): Promise<PostingRunResult> {
+  const revals = exchangeJournals().filter((j) => j.adjusting === true && j.date <= asAt);
+  return postRunOnce(revals, `FX revaluation to ${asAt}`, {
+    ...(state.ledger.posted?.watermarks ?? {}),
+    fxRevalPostedThrough: { ...(state.ledger.posted?.watermarks?.fxRevalPostedThrough ?? {}), all: asAt },
+  });
+}
+
+/**
+ * The year-end adjustments for one year, worked out from what is posted and
+ * posted each under its own name. Run again, each is replaced by what it now
+ * comes to; one no longer due is reversed.
  *
- * Only commits/reverses records whose own source state changed between saves,
- * so editing rules, chart, payroll accounts, asset rates, or FX rates never
- * retroactively alters already-posted GL entries.
+ * They are worked out from the ledger without any year-end adjustment or
+ * revaluation already posted, as the derived books work them out: before, a
+ * second run counted the first run's adjustments in, and a run after the
+ * upgrade posted again what the upgrade had.
+ */
+export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRunResult> {
+  const start = state.ledger;
+  if (start.posted?.migratedAt === undefined) return { posted: 0, locked: 0 };
+  const yearEndDate = taxYearEnd(year);
+  const nextYearStart = `${year}-04-01`;
+  const isYearEnd = (j: { adjusting?: boolean; source: string }): boolean =>
+    j.adjusting === true && (j.source === "adjustment" || j.source === "fx");
+  const base = postedJournals({ includeProvisional: false }).filter(
+    (j) => !isYearEnd(j) && !j.transactionId.startsWith("ye:") && !j.transactionId.startsWith("between:ye:"),
+  );
+  const due = yearEndJournals(base).filter((j) => j.date === yearEndDate || j.date === nextYearStart);
+  const byRef = new Map<string, PostedJournal[]>();
+  for (const journal of due) {
+    const ref = canonicalSourceRef(journal);
+    byRef.set(ref, [...(byRef.get(ref) ?? []), journal]);
+  }
+  // This year's adjustments already posted that are no longer due, and an
+  // earlier run's one name for the whole year: reversed.
+  for (const entry of activeEntries(start.posted)) {
+    if (entry.sourceRef.startsWith("between:") || entry.source !== "adjustment" || entry.adjusting !== true) continue;
+    if (entry.date === yearEndDate || entry.date === nextYearStart) byRef.set(entry.sourceRef, byRef.get(entry.sourceRef) ?? []);
+  }
+  if (Object.values(start.posted.entries).some((e) => e.sourceRef === `ye:${year}`)) {
+    byRef.set(`ye:${year}`, byRef.get(`ye:${year}`) ?? []);
+  }
+  let current = start;
+  let posted = 0;
+  let locked = 0;
+  for (const [ref, journals] of byRef) {
+    try {
+      const res = syncSourceToPosted(current, ref, journals, {
+        companions: betweenJournalsFor,
+        reason: `Year-end adjustments for FY${year}`,
+      });
+      current = res.ledger;
+      if (res.created.length > 0) posted += journals.length;
+    } catch (error) {
+      if (!(error instanceof PostedLedgerError)) throw error;
+      locked += 1;
+    }
+  }
+  if (current === start) return { posted, locked };
+  state.ledger = current;
+  state.persistent = await savePart(state.ledger, "posted");
+  return { posted, locked };
+}
+
+/**
+ * Posting what each save changed, in Immutable General Ledger books
+ * (Principles P2, P3, P4, P6).
+ *
+ * Every save is compared with the one before, and each record that changed --
+ * a bank line's coding, split or match, a transfer, a document, a manual
+ * journal, a pay run, an agent's statement, an asset's sale -- has its journals
+ * posted, or reversed, under the name the upgrade gives them. Undo, and edits
+ * from any page, arrive here like any other save. Nothing else is touched, so
+ * editing rules, the chart, payroll accounts, asset rates or exchange rates
+ * never moves what is already posted.
  */
 let postedSyncBaseline: StoredLedger | null = null;
 
 export function resetPostedSyncBaseline(ledger: StoredLedger): void {
   postedSyncBaseline = ledger;
+}
+
+/** The keys whose value differs between two maps. */
+function changedKeys<T>(before: Readonly<Record<string, T>> | undefined, after: Readonly<Record<string, T>> | undefined): string[] {
+  const a = before ?? {};
+  const b = after ?? {};
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]));
+}
+
+function keyedById<T extends { id: string }>(list: readonly T[] | undefined): Record<string, T> {
+  return Object.fromEntries((list ?? []).map((item) => [item.id, item]));
+}
+
+/** The bank line a split part ("abc:2") belongs to: the name its journals are posted under. */
+function bankLineOf(id: string): string {
+  const colon = id.lastIndexOf(":");
+  return colon > 0 && /^\d+$/.test(id.slice(colon + 1)) ? id.slice(0, colon) : id;
 }
 
 export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): StoredLedger {
@@ -3474,92 +3517,120 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
     postedSyncBaseline = ledger;
     return ledger;
   }
-
   const prev = postedSyncBaseline;
-  const changedTxIds = new Set<string>();
-  const prevOv = prev.overrides ?? {};
-  const nextOv = ledger.overrides ?? {};
-  for (const id of new Set([...Object.keys(prevOv), ...Object.keys(nextOv)])) {
-    if (JSON.stringify(prevOv[id]) !== JSON.stringify(nextOv[id])) changedTxIds.add(id);
-  }
-  const prevSp = prev.splits ?? {};
-  const nextSp = ledger.splits ?? {};
-  for (const id of new Set([...Object.keys(prevSp), ...Object.keys(nextSp)])) {
-    if (JSON.stringify(prevSp[id]) !== JSON.stringify(nextSp[id])) changedTxIds.add(id);
-  }
-  const prevIm = prev.invoiceMatches ?? {};
-  const nextIm = ledger.invoiceMatches ?? {};
-  for (const id of new Set([...Object.keys(prevIm), ...Object.keys(nextIm)])) {
-    if (prevIm[id] !== nextIm[id]) changedTxIds.add(id);
+  if (prev === ledger) return ledger;
+
+  // Each record changed, by its posted name, with any older name the same
+  // record was posted under before posting used the upgrade's names.
+  const refs = new Map<string, Set<string>>();
+  const want = (ref: string, ...older: string[]): void => {
+    const held = refs.get(ref) ?? new Set<string>();
+    for (const name of older) if (name !== ref) held.add(name);
+    refs.set(ref, held);
+  };
+
+  const lines = new Set<string>();
+  for (const id of [
+    ...changedKeys(prev.overrides, ledger.overrides),
+    ...changedKeys(prev.splits, ledger.splits),
+    ...changedKeys(prev.invoiceMatches, ledger.invoiceMatches),
+  ]) {
+    lines.add(id);
+    want(`tx:${bankLineOf(id)}`, `tx:${id}`);
   }
 
-  const changedTransfers = new Set<string>();
+  // A transfer is posted once for its two legs, named by both.
   const prevTr = prev.transfers ?? {};
   const nextTr = ledger.transfers ?? {};
-  for (const id of new Set([...Object.keys(prevTr), ...Object.keys(nextTr)])) {
-    if (prevTr[id] !== nextTr[id]) changedTransfers.add(id);
-  }
-
-  const changedDocKeys = new Set<DocumentKey>();
-  const prevDocs = new Map((prev.invoices ?? []).map((inv) => [documentKey(inv), inv]));
-  const nextDocs = new Map((ledger.invoices ?? []).map((inv) => [documentKey(inv), inv]));
-  for (const key of new Set([...prevDocs.keys(), ...nextDocs.keys()])) {
-    if (JSON.stringify(prevDocs.get(key)) !== JSON.stringify(nextDocs.get(key))) {
-      changedDocKeys.add(key);
+  for (const id of changedKeys(prevTr, nextTr)) {
+    for (const partner of [prevTr[id], nextTr[id]]) {
+      if (partner === undefined || partner === "") continue;
+      want(`xfer:transfer:${[id, partner].sort().join(":")}`, `xfer:${id}`, `xfer:${partner}`);
     }
   }
 
-  if (changedTxIds.size === 0 && changedTransfers.size === 0 && changedDocKeys.size === 0) {
+  const numbers = new Set<string>();
+  const prevDocs = new Map((prev.invoices ?? []).map((inv) => [documentKey(inv), inv]));
+  const nextDocs = new Map((ledger.invoices ?? []).map((inv) => [documentKey(inv), inv]));
+  for (const key of new Set([...prevDocs.keys(), ...nextDocs.keys()])) {
+    if (JSON.stringify(prevDocs.get(key)) === JSON.stringify(nextDocs.get(key))) continue;
+    want(`doc:${key}`);
+    for (const inv of [prevDocs.get(key), nextDocs.get(key)]) if (inv !== undefined) numbers.add(inv.number);
+  }
+
+  for (const id of changedKeys(keyedById(prev.manualJournals), keyedById(ledger.manualJournals))) want(`manual:${id}`, `mj:${id}`);
+  for (const id of changedKeys(keyedById(prev.payroll?.payRuns), keyedById(ledger.payroll?.payRuns))) want(`payroll:${id}`, `pay:nz:${id}`);
+  for (const id of changedKeys(keyedById(prev.auPayroll?.payRuns), keyedById(ledger.auPayroll?.payRuns))) want(`au-payroll:${id}`, `pay:au:${id}`);
+  for (const id of changedKeys(keyedById(prev.usPayroll?.payRuns), keyedById(ledger.usPayroll?.payRuns))) want(`manual:us-payrun-${id}`, `pay:us:${id}`);
+  for (const id of changedKeys(keyedById(prev.agentStatements), keyedById(ledger.agentStatements))) want(`manual:agent-${id}`, `agent:${id}`);
+
+  // A sale is worked out from the asset and what it sold for.
+  const disposalOf = (books: StoredLedger): Record<string, unknown> =>
+    Object.fromEntries((books.assets ?? []).map((asset) => [asset.number, [asset, books.assetProceeds?.[asset.number] ?? null]]));
+  for (const number of changedKeys(disposalOf(prev), disposalOf(ledger))) want(`disposal:${number}`, `disp:${number}`);
+
+  if (refs.size === 0) {
     postedSyncBaseline = ledger;
     return ledger;
   }
 
-  // Derive fresh journals once against `ledger` to extract exact lines ONLY for changed IDs.
-  const heldLedger = state.ledger;
+  const held = state.ledger;
   state.ledger = ledger;
-  let derived: PostedJournal[] = [];
-  try {
-    derived = derivedJournalsNow();
-  } finally {
-    state.ledger = heldLedger;
-  }
-
   let current = ledger;
   try {
-    for (const txId of changedTxIds) {
-      const confirmed = nextOv[txId]?.confirmed === true || (nextIm[txId] ?? "") !== "";
-      const matching = confirmed
-        ? derived.filter(
-            (j) =>
-              j.source !== "between" &&
-              j.source !== "transfer" &&
-              (j.transactionId === txId || j.transactionId.startsWith(`${txId}:`)),
-          )
-        : [];
-      current = syncSourceToPosted(current, `tx:${txId}`, matching, {
-        companions: betweenJournalsFor,
-        ...(nextOv[txId]?.claimIn !== undefined ? { claimIn: nextOv[txId]!.claimIn } : {}),
-        reason: confirmed ? `Confirmed bank line ${txId}` : `Unconfirmed bank line ${txId}`,
-      }).ledger;
+    const derived = derivedJournalsNow();
+
+    // A realised exchange difference is named after its document and the
+    // payment ("fx:INV-1:<bank line>"): it changes when either does.
+    const paidBy = (ref: string): boolean => {
+      for (const id of lines) {
+        if (ref.endsWith(`:${id}`)) return true;
+        const colon = ref.lastIndexOf(":");
+        if (/^\d+$/.test(ref.slice(colon + 1)) && ref.slice(0, colon).endsWith(`:${id}`)) return true;
+      }
+      for (const number of numbers) if (ref.startsWith(`fx:${number}:`)) return true;
+      return false;
+    };
+    // Also the opening receivable or payable that documents open at the start were taken from.
+    const touched = (ref: string, source: string, adjusting: boolean | undefined): boolean =>
+      (ref.startsWith("fx:") && source === "fx" && adjusting !== true && paidBy(ref)) ||
+      (numbers.size > 0 && ref.startsWith("start:opening:"));
+    for (const journal of derived) {
+      const ref = canonicalSourceRef(journal);
+      if (touched(ref, journal.source, journal.adjusting)) want(ref);
+    }
+    for (const entry of activeEntries(ledger.posted!)) {
+      if (touched(entry.sourceRef, entry.source, entry.adjusting)) want(entry.sourceRef);
     }
 
-    for (const fromId of changedTransfers) {
-      const matching = (nextTr[fromId] ?? "") !== ""
-        ? derived.filter((j) => j.source === "transfer" && j.transactionId === fromId)
-        : [];
-      current = syncSourceToPosted(current, `xfer:${fromId}`, matching, {
-        companions: betweenJournalsFor,
-        reason: matching.length > 0 ? `Paired transfer ${fromId}` : `Unpaired transfer ${fromId}`,
-      }).ledger;
-    }
-
-    for (const docKey of changedDocKeys) {
-      const matching = derived.filter(
-        (j) => j.source !== "between" && j.document === docKey,
+    // A bank line is posted once it is confirmed or settles a document; until
+    // then it is read live, as provisional.
+    const overrides = ledger.overrides ?? {};
+    const matches = ledger.invoiceMatches ?? {};
+    const settledOrConfirmed = (id: string): boolean => {
+      const line = bankLineOf(id);
+      return (
+        overrides[line]?.confirmed === true ||
+        overrides[id]?.confirmed === true ||
+        (matches[id] ?? "") !== "" ||
+        (matches[line] ?? "") !== ""
       );
-      current = syncSourceToPosted(current, `doc:${docKey}`, matching, {
+    };
+    const journalsFor = new Map<string, PostedJournal[]>();
+    for (const journal of derived) {
+      if (journal.source === "between") continue;
+      const ref = canonicalSourceRef(journal);
+      if (!refs.has(ref)) continue;
+      if (ref.startsWith("tx:") && !settledOrConfirmed(journal.transactionId)) continue;
+      journalsFor.set(ref, [...(journalsFor.get(ref) ?? []), journal]);
+    }
+
+    for (const [ref, older] of refs) {
+      const claimIn = ref.startsWith("tx:") ? overrides[ref.slice(3)]?.claimIn : undefined;
+      current = syncSourceToPosted(current, ref, journalsFor.get(ref) ?? [], {
         companions: betweenJournalsFor,
-        reason: matching.length > 0 ? `Posted document ${docKey}` : `Removed/voided document ${docKey}`,
+        legacyRefs: [...older],
+        ...(claimIn !== undefined ? { claimIn } : {}),
       }).ledger;
     }
   } catch (err) {
@@ -3569,8 +3640,10 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
       state.ledger = prev;
       throw new LockedChange(err.message);
     }
+    state.ledger = held;
     throw err;
   }
+  state.ledger = held;
 
   postedSyncBaseline = current;
   // Keep in-memory state.ledger in sync with the newly committed `posted` part.

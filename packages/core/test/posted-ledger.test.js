@@ -6,6 +6,7 @@ import {
   commitEntries,
   emptyPostedPart,
   entriesForSource,
+  entriesMatchDrafts,
   formatJournalNumber,
   migrateJournalsToPosted,
   partChanges,
@@ -313,4 +314,26 @@ test("migrateJournalsToPosted achieves 0-cent parity across all accounts and tax
   const roundTripped = postedPartToJournals(posted);
   assert.equal(roundTripped.length, 1);
   assert.equal(roundTripped[0].lines[1].taxBase, -11500);
+});
+
+test("entriesMatchDrafts: the same posting again matches; any change to it does not", () => {
+  const { posted, created } = commitEntries(emptyPostedPart(), [expenseDraft()], { postedAt: "2026-05-10T00:00:00Z" });
+  assert.equal(entriesMatchDrafts(created, [expenseDraft()]), true);
+  // Under another record's name, by another person, with a chart type since changed: still the same posting.
+  const retyped = expenseDraft({ sourceRef: "manual:9", reason: "re-saved" });
+  retyped.lines[0] = { ...retyped.lines[0], accountType: "other", entityId: "" };
+  assert.equal(entriesMatchDrafts(entriesForSource(posted, "tx:1"), [retyped]), true);
+  // A cent, a date, a tax code or a line's words changed: not the same.
+  const cent = expenseDraft();
+  cent.lines[0] = { ...cent.lines[0], amount: 10001 };
+  cent.lines[2] = { ...cent.lines[2], amount: -11501 };
+  assert.equal(entriesMatchDrafts(created, [cent]), false);
+  assert.equal(entriesMatchDrafts(created, [expenseDraft({ date: "2026-05-11" })]), false);
+  const zero = expenseDraft();
+  zero.lines[0] = { ...zero.lines[0], taxType: "NONE" };
+  assert.equal(entriesMatchDrafts(created, [zero]), false);
+  // One entry more or fewer: not the same.
+  assert.equal(entriesMatchDrafts(created, []), false);
+  assert.equal(entriesMatchDrafts(created, [expenseDraft(), expenseDraft()]), false);
+  assert.equal(entriesMatchDrafts([], []), true);
 });

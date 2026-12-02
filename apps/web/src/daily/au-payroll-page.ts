@@ -1,6 +1,5 @@
 import { redraw } from "../app.js";
-import { auPayRunJournalFor, betweenJournalsFor, record } from "../books.js";
-import { syncPayRunsDiff } from "../posted-gl.js";
+import { record } from "../books.js";
 import { booksMoney } from "../country.js";
 import { $, state } from "../state.js";
 import { save } from "../store.js";
@@ -39,15 +38,8 @@ function held(): AuPayroll {
 
 async function keep(next: AuPayroll, what: string): Promise<void> {
   const before = held();
+  // Pay runs that changed are posted by the save, in Immutable General Ledger books.
   state.ledger = { ...state.ledger, auPayroll: next };
-  state.ledger = syncPayRunsDiff(
-    state.ledger,
-    "au",
-    before.payRuns,
-    next.payRuns,
-    auPayRunJournalFor,
-    { companions: betweenJournalsFor, reason: what },
-  );
   state.persistent = await save(state.ledger);
   await record("aupayroll", what, before, next);
   redraw("aupayroll");
