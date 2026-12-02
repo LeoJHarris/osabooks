@@ -20,7 +20,7 @@ import type {
   Ir3Details,
   FiledIncomeReturn,
   Account, BalanceSection, Cents, LineChoice, DonationReceipt, Grant, Ir9Inputs, Ir7Inputs, Ir4Inputs, SocietyInputs, TrustInputs, PerformanceInputs, PropertyCare, Tier4Line, Employee, EntityModel, FixedAsset, Invoice, Journal, LockDates, ManualJournal, OpeningDocuments,
-  PayRun, PaymentAllocation, Payout, PayrollContact, PostedPart, RecurringInvoice, TaxExtra,
+  PayRun, PaymentAllocation, Payout, PayrollContact, PostedPart, PurchaseOrder, CustomerPrepayment, RecurringInvoice, TaxExtra,
 } from "@nzosa/core";
 
 import type {
@@ -543,6 +543,12 @@ export interface StoredLedger {
   usPayroll?: UsPayroll;
   /** Invoices set to repeat. Kept with the decisions: a person chose them. */
   recurring?: RecurringInvoice[];
+  /** Monthly 12-bucket budgets keyed by FY string -> accountCode -> 12 monthly Cents. */
+  monthlyBudgets?: Record<string, Record<string, Cents[]>>;
+  /** Purchase orders (non-posting until converted to an approved bill). */
+  purchaseOrders?: PurchaseOrder[];
+  /** Customer deposits / unearned revenue prepayments received before invoicing. */
+  customerPrepayments?: CustomerPrepayment[];
   /** Append-only persisted General Ledger (`posted` part). */
   posted?: PostedPart;
 }
@@ -1062,6 +1068,9 @@ function decisionsOf(ledger: StoredLedger): Record<string, unknown> {
     ...(ledger.beforeStartLeft ? { beforeStartLeft: ledger.beforeStartLeft } : {}),
     ...(ledger.booksAbout ? { booksAbout: ledger.booksAbout } : {}),
     ...(ledger.recurring && ledger.recurring.length > 0 ? { recurring: ledger.recurring } : {}),
+    ...(ledger.monthlyBudgets ? { monthlyBudgets: ledger.monthlyBudgets } : {}),
+    ...(ledger.purchaseOrders && ledger.purchaseOrders.length > 0 ? { purchaseOrders: ledger.purchaseOrders } : {}),
+    ...(ledger.customerPrepayments && ledger.customerPrepayments.length > 0 ? { customerPrepayments: ledger.customerPrepayments } : {}),
   };
 }
 

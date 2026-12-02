@@ -15,7 +15,7 @@ import { isPersistedGl } from "../posted-gl.js";
 import { taxYearOf } from "../tax-year.js";
 import { $, state } from "../state.js";
 import { savePart, partChanged } from "../store.js";
-import { askOnPage, download, escapeHtml, keepingFocus, note, tellOnPage } from "../ui.js";
+import { askOnPage, download, escapeHtml, keepingFocus, note, noteBriefly, tellOnPage } from "../ui.js";
 import { nzAccountDoubt } from "../nz-account.js";
 import {
   accountEntityKey,
@@ -28,8 +28,11 @@ import {
   paydayFilingDue,
   isValidIrdNumber,
   kiwiSaverDefaultRate,
+  leaveBalance,
+  ordinaryWeeklyPayOf,
   parseAmount,
   paydayFilingProblems,
+  terminationLeavePayout,
 } from "@nzosa/core";
 import type {
   Account,
@@ -1086,10 +1089,48 @@ function extrasRow(employeeId: string, line: PayLine, refresh: () => void): HTML
   );
   td.append(items);
 
+  const termBtn = document.createElement("button");
+  termBtn.type = "button";
+  termBtn.className = "small";
+  termBtn.textContent = "Add termination leave payout";
+  termBtn.title = "Calculate entitled annual leave + 8% accrued holiday pay and fill Extra pay as a termination payment";
+  termBtn.addEventListener("click", () => {
+    if (employee === undefined || !employee.startDate) {
+      void tellOnPage("Set the employee's start date first so their leave balance can be calculated.");
+      return;
+    }
+    const payroll = getPayroll();
+    const pays: { date: IsoDate; gross: Cents }[] = [];
+    for (const run of payroll.payRuns) {
+      for (const l of run.lines) {
+        if (l.employeeId === employee.id && l.withholding !== true) pays.push({ date: run.payDate, gross: l.gross });
+      }
+    }
+    const settings = (payroll.leaveSettings ?? []).find((s) => s.employeeId === employee.id);
+    const taken = payroll.leave ?? [];
+    const bal = leaveBalance({
+      employeeId: employee.id,
+      startDate: employee.startDate as IsoDate,
+      asAt: (payRunDraft.payDate || localToday()) as IsoDate,
+      ...(settings !== undefined ? { settings } : {}),
+      pays,
+      taken,
+      ordinaryWeeklyPay: ordinaryWeeklyPayOf(employee),
+    });
+    const payout = terminationLeavePayout(bal);
+    if (payout === null) {
+      void tellOnPage("No unpaid annual leave or 8% holiday pay is owing for this employee (or they are pay-as-you-go).");
+      return;
+    }
+    set({ extraPay: payout.gross, extraPayKind: payout.extraPayKind });
+    noteBriefly(`${payout.description}: ${formatAmount(payout.gross)}`);
+  });
+
   const box = document.createElement("div");
   box.append(
     money("Extra pay", held.extraPay, (c) => set({ extraPay: c })),
     kindWrap,
+    termBtn,
     money("Payroll giving donation", held.payrollDonation, (c) => set({ payrollDonation: c })),
     money("Share scheme benefit", held.ess, (c) => set({ ess: c })),
     money("Earlier pay: gross correction", held.priorGross, (c) => set({ priorGross: c })),
