@@ -5,6 +5,8 @@ import type { Item } from "./items.js";
 import type { Contact } from "./contacts.js";
 import type { OpeningBalances } from "./balance-sheet.js";
 import type { Prepayment, VehicleUse } from "./year-end-adjustments.js";
+import type { PurchaseOrder } from "./purchase-orders.js";
+import type { CustomerPrepayment } from "./prepayments-received.js";
 import { splitAccountLabel } from "./chart-codes.js";
 
 /**
@@ -44,6 +46,10 @@ export interface CodeKeptStores<P extends PayrollAccountsHeld = PayrollAccountsH
   vehicleUse?: readonly VehicleUse[] | undefined;
   prepayments?: readonly Prepayment[] | undefined;
   payroll?: P | undefined;
+  purchaseOrders?: readonly PurchaseOrder[] | undefined;
+  /** Year, then account, then twelve months. */
+  monthlyBudgets?: Readonly<Record<string, Readonly<Record<string, readonly number[]>>>> | undefined;
+  customerPrepayments?: readonly CustomerPrepayment[] | undefined;
 }
 
 /** The key such stores use for an account: its code, or its name where it has none. */
@@ -141,6 +147,31 @@ export function recodeElsewhere<P extends PayrollAccountsHeld>(
   }
   if (stores.prepayments !== undefined) {
     out.prepayments = stores.prepayments.map((p) => (same(p.accountCode) ? { ...p, accountCode: swap(p.accountCode) } : p));
+  }
+  if (stores.purchaseOrders !== undefined) {
+    out.purchaseOrders = stores.purchaseOrders.map((po) =>
+      po.lines.some((l) => same(l.accountCode)) ? { ...po, lines: po.lines.map((l) => ({ ...l, accountCode: swap(l.accountCode) })) } : po,
+    );
+  }
+  if (stores.monthlyBudgets !== undefined) {
+    // Merged months add, month by month, as an annual budget's figures do.
+    out.monthlyBudgets = Object.fromEntries(
+      Object.entries(stores.monthlyBudgets).map(([year, byCode]) => {
+        if (byCode[was] === undefined) return [year, byCode];
+        const next: Record<string, readonly number[]> = { ...byCode };
+        const into = next[now] ?? [];
+        const from = byCode[was] ?? [];
+        next[now] = Array.from({ length: Math.max(into.length, from.length) }, (_, i) => (into[i] ?? 0) + (from[i] ?? 0));
+        delete next[was];
+        moved += 1;
+        return [year, next];
+      }),
+    );
+  }
+  if (stores.customerPrepayments !== undefined) {
+    out.customerPrepayments = stores.customerPrepayments.map((p) =>
+      p.liabilityAccount !== undefined && same(p.liabilityAccount) ? { ...p, liabilityAccount: swap(p.liabilityAccount) } : p,
+    );
   }
   if (stores.payroll !== undefined) {
     const payroll = stores.payroll;

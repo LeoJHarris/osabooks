@@ -208,6 +208,17 @@ export interface OutsidePayment {
    * basis the GST already returned comes back as a credit adjustment.
    */
   writeOff?: boolean;
+  /**
+   * Paid from a customer's deposit (prepayments-received.ts): the deposit's
+   * id. `accountCode` is then the deposits account it was held in.
+   */
+  deposit?: string;
+  /**
+   * The GST in the part of the deposit used here, returned already when the
+   * deposit was received. Handed back when the deposit is used, so the sale's
+   * GST is not returned twice.
+   */
+  depositTax?: Cents;
 }
 
 /** What has been paid on a document other than through a bank line. */

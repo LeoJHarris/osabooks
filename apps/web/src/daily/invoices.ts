@@ -10,6 +10,7 @@ import { giveDocument, heldJobs, jobChoices } from "./jobs-page.js";
 import type { InvoiceMessage } from "../store.js";
 import { redraw } from "../app.js";
 import {
+  addPostedAccount,
   bankLabel,
   billEntities,
   billsAvailable,
@@ -21,6 +22,7 @@ import {
   booksStartKnown,
   proposalOpen,
   proposalState,
+  reclassify,
   stockAccounts,
   stockTracked,
 } from "../books.js";
@@ -81,16 +83,19 @@ import {
   historicalAccountIn,
   isLiabilityType,
   canonicalType,
-  prepaymentApplyJournal,
-  prepaymentReceiptJournal,
+  depositPayment,
+  depositTax,
+  depositUses,
   prepaymentRemaining,
 } from "@nzosa/core";
 import type {
   Cents,
   CustomerPrepayment,
   DocumentKey,
-  ManualJournal,
-  PrepaymentAllocation,
+  Entity,
+  GstSide,
+  GstTreatment,
+  OutsidePayment,
   SalesTaxRate,
   Account,
   Invoice,
@@ -490,7 +495,7 @@ export function renderInvoiceEditor(): void {
   });
 
   // Only the link is kept: the file stays in the owner's own Drive or Dropbox.
-  const documentLink = text(draft.documentLink ?? "", "https://drive.google.com/â€¦");
+  const documentLink = text(draft.documentLink ?? "", "https://drive.google.com/…");
   documentLink.type = "url";
   field(
     "Document link",
@@ -642,7 +647,7 @@ export function renderInvoiceEditor(): void {
     if (!state.chart.some((a) => a.name.trim().toLowerCase() === "cash on hand")) {
       const add = document.createElement("option");
       add.value = "new";
-      add.textContent = "Add a Cash on hand accountâ€¦";
+      add.textContent = "Add a Cash on hand account…";
       into.append(add);
     }
     const known = (value: string): boolean => choices.some((c) => c.value === value);
@@ -654,7 +659,7 @@ export function renderInvoiceEditor(): void {
     }
     into.value = known(chosen) ? chosen : known(remembered) ? remembered : (choices[0]?.value ?? "");
   };
-  const wasInto = draft.paidOutside?.find((p) => p.writeOff !== true)?.accountCode ?? "";
+  const wasInto = draft.paidOutside?.find((p) => p.writeOff !== true && p.deposit === undefined)?.accountCode ?? "";
   if (asReceipt) {
     fillInto(wasInto);
     if (wasInto !== "" && into.value !== wasInto) {
@@ -730,7 +735,7 @@ export function renderInvoiceEditor(): void {
       if (rate.active === false && rate.id !== chosen) continue;
       add(rate.id, `${rate.name} ${rate.percent}%`);
     }
-    add("new", "Add a rateâ€¦");
+    add("new", "Add a rate…");
     taxRate.value = rates().some((r) => r.id === chosen) ? chosen : "";
   };
   const exemptOf = (name: string): boolean => findContact(state.ledger.contacts ?? [], name)?.taxExempt === true;
@@ -913,11 +918,11 @@ export function renderInvoiceEditor(): void {
     const rate = usTax ? chosenRate() : null;
     totals.textContent =
       rate !== null
-        ? `Subtotal ${formatAmount(total - tax)} Â· Sales tax ${formatAmount(tax)} (${rate.name} ${rate.percent}%) Â· ` +
+        ? `Subtotal ${formatAmount(total - tax)} · Sales tax ${formatAmount(tax)} (${rate.name} ${rate.percent}%) · ` +
           `Total ${formatAmount(total)}`
         : noSalesTax()
           ? `Total ${formatAmount(total)}`
-          : sayTax(`Total ${formatAmount(total)} Â· GST ${formatAmount(tax)} Â· excluding GST ${formatAmount(total - tax)}`);
+          : sayTax(`Total ${formatAmount(total)} · GST ${formatAmount(tax)} · excluding GST ${formatAmount(total - tax)}`);
 
     // Non-blocking warning when a sales invoice sells more tracked stock than is currently on hand.
     if (!asBill && !isCreditNote(draft) && stockedItems.length > 0) {
@@ -963,7 +968,7 @@ export function renderInvoiceEditor(): void {
       for (const one of activeItems) {
         const option = document.createElement("option");
         option.value = one.name;
-        if (one.code) option.label = `${one.code} â€” ${one.name}`;
+        if (one.code) option.label = `${one.code} — ${one.name}`;
         list.append(option);
       }
       description.setAttribute("list", list.id);
@@ -1009,7 +1014,7 @@ export function renderInvoiceEditor(): void {
     const drop = document.createElement("button");
     drop.type = "button";
     drop.className = "line-drop";
-    drop.textContent = "Ã—";
+    drop.textContent = "×";
     drop.title = "Remove this line";
     drop.addEventListener("click", () => {
       lineAccounts.delete(row);
@@ -1552,7 +1557,7 @@ async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promi
     if (applied.length > 0) {
       await tellOnPage(
         `${existing.number} cannot be voided while ${applied.length === 1 ? "this is" : "these are"} applied to it:\n\n` +
-          applied.map((line) => `â€¢ ${line}`).join("\n") +
+          applied.map((line) => `• ${line}`).join("\n") +
           "\n\nTake those off first, then void it.",
       );
       return;
@@ -1575,7 +1580,7 @@ async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promi
   }
   await record(
     "invoice",
-    `${existing ? "Edited" : "Created"} ${built.number} â€” ${built.contact} ${formatAmount(built.total)}`,
+    `${existing ? "Edited" : "Created"} ${built.number} — ${built.contact} ${formatAmount(built.total)}`,
     existing ?? null,
     built,
     built.number,
@@ -1673,7 +1678,7 @@ export async function voidDocument(doc: Invoice, options: { ask: boolean; why?: 
   state.persistent = await savePart(state.ledger, "invoices");
   await record(
     "invoice",
-    `Voided ${doc.number} â€” ${doc.contact} ${formatAmount(doc.total)}${options.why ? ` (${options.why})` : ""}`,
+    `Voided ${doc.number} — ${doc.contact} ${formatAmount(doc.total)}${options.why ? ` (${options.why})` : ""}`,
     doc,
     after,
     doc.number,
@@ -1692,7 +1697,7 @@ async function deleteInvoice(invoice: Invoice): Promise<void> {
   state.persistent = await savePart(state.ledger, "invoices");
   await record(
     "invoice",
-    `Deleted ${invoice.number} â€” ${invoice.contact} ${formatAmount(invoice.total)}`,
+    `Deleted ${invoice.number} — ${invoice.contact} ${formatAmount(invoice.total)}`,
     invoice,
     null,
     invoice.number,
@@ -1816,7 +1821,7 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
           const all = (state.ledger.invoices ?? []).map((i) => (i === invoice ? made : i));
           state.ledger = { ...state.ledger, invoices: all };
           state.persistent = await savePart(state.ledger, "invoices");
-          await record("invoice", `${invoice.number} made invoice ${number} â€” ${invoice.contact}`, invoice, made, number);
+          await record("invoice", `${invoice.number} made invoice ${number} — ${invoice.contact}`, invoice, made, number);
           redraw("invoices");
         });
       });
@@ -1981,12 +1986,12 @@ function bankCell(transaction: Transaction | undefined): HTMLTableCellElement {
 
   const when = document.createElement("div");
   when.className = "match-sub";
-  when.textContent = `${transaction.date} Â· ${bankLabel(transaction.account)}`;
+  when.textContent = `${transaction.date} · ${bankLabel(transaction.account)}`;
   td.append(when);
 
   const extra = [transaction.particulars, transaction.reference]
     .filter((p) => p !== undefined && p !== "" && p !== transaction.otherParty)
-    .join(" Â· ");
+    .join(" · ");
   if (extra !== "") {
     const line = document.createElement("div");
     line.className = "match-sub";
@@ -2325,7 +2330,7 @@ export function renderInvoices(): void {
 
       // Paid on Stripe but not yet paid out: said, not counted.
       const card = cardPaymentSaid(invoice);
-      tr.append(nameCell(card === "" ? balance.status : `${balance.status} Â· ${card}`));
+      tr.append(nameCell(card === "" ? balance.status : `${balance.status} · ${card}`));
       tr.append(editInvoiceCell(invoice));
       tbody.append(tr);
     }
@@ -2357,7 +2362,7 @@ export function renderInvoices(): void {
     for (const t of match.transactions) {
       const line = document.createElement("div");
       line.textContent =
-        `${t.date} Â· ${money(t.amount)} Â· ${bankLabel(t.account)} Â· ` +
+        `${t.date} · ${money(t.amount)} · ${bankLabel(t.account)} · ` +
         `${t.otherParty || t.particulars || ""}`;
       lines.append(line);
     }
@@ -2404,9 +2409,9 @@ export function renderInvoices(): void {
     for (const t of lines) {
       const line = document.createElement("div");
       line.textContent =
-        `${t.date} Â· ${money(t.amount)} Â· ${bankLabel(t.account)} Â· ` +
+        `${t.date} · ${money(t.amount)} · ${bankLabel(t.account)} · ` +
         `${t.otherParty || t.particulars || ""}` +
-        (t.id.includes(":") ? " Â· part of a split payment" : "");
+        (t.id.includes(":") ? " · part of a split payment" : "");
       cell.append(line);
     }
     tr.append(cell);
@@ -2435,7 +2440,7 @@ export function renderInvoices(): void {
     cell.className = "report-name match-lines";
     for (const p of payments) {
       const line = document.createElement("div");
-      line.textContent = `${p.date} Â· ${money(p.amount)} Â· ${p.accountCode}${p.note ? ` Â· ${p.note}` : ""}`;
+      line.textContent = `${p.date} · ${money(p.amount)} · ${p.accountCode}${p.note ? ` · ${p.note}` : ""}`;
       cell.append(line);
     }
     tr.append(cell);
@@ -2481,7 +2486,7 @@ export function renderInvoices(): void {
         nameCell(
           bank === undefined
             ? ""
-            : `${bank.date} Â· ${bankLabel(bank.account)} Â· ${bank.otherParty || bank.particulars || ""}`,
+            : `${bank.date} · ${bankLabel(bank.account)} · ${bank.otherParty || bank.particulars || ""}`,
         ),
       );
       tr.append(amountCell(money(proposal.bankAmount)));
@@ -2676,7 +2681,7 @@ export function creditNoteSection(
       const option = document.createElement("option");
       option.value = documentKey(other.invoice);
       option.textContent =
-        `${other.invoice.number} Â· ${other.invoice.issued} Â· ${other.invoice.contact} Â· ` +
+        `${other.invoice.number} · ${other.invoice.issued} · ${other.invoice.contact} · ` +
         `${money(other.invoice.total)} (${money(other.remaining)} owing)`;
       pick.append(option);
     }
@@ -2729,12 +2734,63 @@ async function saveCreditNote(note: Invoice, target: string): Promise<void> {
 
 let addingPrepayment = false;
 
+/** A chart account that reads as one for money held for customers. */
+const DEPOSIT_ACCOUNT = /deposit|unearned|in advance|prepaid by customer|customer prepayment/i;
+
+/** The liability accounts a deposit can be held in, likeliest first. */
+function depositAccountChoices(): Account[] {
+  const control = /\bgst\b|\bvat\b|payable|receivable|paye|kiwisaver|wages|loan|tax/i;
+  const liabilities = state.chart.filter((a) => a.code.trim() !== "" && isLiabilityType(a.type) && !control.test(a.name));
+  return [...liabilities.filter((a) => DEPOSIT_ACCOUNT.test(a.name)), ...liabilities.filter((a) => !DEPOSIT_ACCOUNT.test(a.name))];
+}
+
+/** How the chart names an account where a paid-outside payment stores it. */
+function accountLabelOf(code: string): string {
+  const account = state.chart.find((a) => a.code.trim() === code.trim());
+  return account === undefined ? code : `${account.name} - ${account.code.trim()}`;
+}
+
+/** Whether a deposit's bank line is still coded to its deposits account. */
+function depositLineHolds(p: CustomerPrepayment): boolean {
+  if (p.transactionId === undefined || p.liabilityAccount === undefined) return false;
+  if (!state.ledger.transactions.some((t) => t.id === p.transactionId)) return false;
+  const coded = state.ledger.overrides?.[p.transactionId]?.code;
+  if (coded === undefined) return false;
+  const wanted = p.liabilityAccount.trim();
+  return coded.trim() === wanted || splitAccountLabel(coded).code === wanted;
+}
+
+/** Money received that is free to record as a deposit: in, unsettled, not yet coded by a person. */
+function depositLineChoices(): Transaction[] {
+  const settled = invoiceAssignments();
+  const transfers = state.ledger.transfers ?? {};
+  const overrides = state.ledger.overrides ?? {};
+  const splits = state.ledger.splits ?? {};
+  const taken = new Set((state.ledger.customerPrepayments ?? []).map((p) => p.transactionId));
+  const ours = booksCurrency().toUpperCase();
+  return state.ledger.transactions
+    .filter(
+      (t) =>
+        t.amount > 0 &&
+        !settled.has(t.id) &&
+        !(t.id in transfers) &&
+        splits[t.id] === undefined &&
+        overrides[t.id]?.confirmed !== true &&
+        !taken.has(t.id) &&
+        ((t.currency ?? "") === "" || (t.currency ?? "").toUpperCase() === ours),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
 /**
- * Customer deposits / prepayments (unearned revenue).
+ * Customer deposits: money received before there is an invoice for it.
  *
- * Records deposits received before invoicing (Dr Bank, Cr Customer Deposits,
- * Cr GST on receipt) and applies remaining balances to open sales invoices
- * (Dr Customer Deposits, Cr Accounts Receivable â€” no double-counting of GST).
+ * A deposit is recorded from the bank line it arrived on, which is coded to a
+ * customer-deposits liability account (with GST where it carries it), and is
+ * used as a payment on the invoice when one is raised. Both are postings the
+ * books already make -- a coded bank line and a payment outside the bank -- so
+ * the invoice reads as paid, the receivable and GST accounts are the books'
+ * own, and nothing is posted twice. See prepayments-received.ts.
  */
 function customerPrepaymentsSection(
   body: HTMLElement,
@@ -2751,7 +2807,7 @@ function customerPrepaymentsSection(
   header.style.gap = "1rem";
   header.style.marginBottom = "0.75rem";
   const h3 = document.createElement("h3");
-  h3.textContent = "Customer deposits / prepayments";
+  h3.textContent = "Customer deposits";
   h3.style.margin = "0";
   const toggleBtn = document.createElement("button");
   toggleBtn.type = "button";
@@ -2764,244 +2820,361 @@ function customerPrepaymentsSection(
   section.append(header);
 
   const list = state.ledger.customerPrepayments ?? [];
+  const invoices = state.ledger.invoices ?? [];
 
-  if (addingPrepayment) {
-    const form = document.createElement("div");
-    form.className = "invoice-editor";
-    const grid = document.createElement("div");
-    grid.className = "invoice-fields";
-    const field = (label: string, control: HTMLElement): void => {
-      const wrap = document.createElement("label");
-      const span = document.createElement("span");
-      span.textContent = label;
-      wrap.append(span, control);
-      grid.append(wrap);
-    };
-
-    const date = document.createElement("input");
-    date.type = "date";
-    date.value = localToday();
-    field("Date received", date);
-
-    const customer = document.createElement("input");
-    customer.type = "text";
-    customer.placeholder = "Customer name";
-    field("Customer", customer);
-
-    const ref = document.createElement("input");
-    ref.type = "text";
-    ref.placeholder = "Deposit reference";
-    field("Reference", ref);
-
-    const bank = document.createElement("select");
-    const bankIds = new Set(state.ledger.transactions.map((t) => t.account));
-    for (const id of bankIds) {
-      const opt = document.createElement("option");
-      opt.value = id;
-      opt.textContent = bankLabel(id);
-      bank.append(opt);
-    }
-    if (bank.options.length === 0) {
-      const fallback = state.chart.filter((a) => canonicalType(a.type) === "bank");
-      for (const a of fallback) {
-        const opt = document.createElement("option");
-        opt.value = a.code || a.name;
-        opt.textContent = `${a.code ? `${a.code} ` : ""}${a.name}`;
-        bank.append(opt);
-      }
-    }
-    if (bank.options.length === 0) {
-      const opt = document.createElement("option");
-      opt.value = "Bank";
-      opt.textContent = "Bank";
-      bank.append(opt);
-    }
-    field("Bank account", bank);
-
-    const grossInput = document.createElement("input");
-    grossInput.type = "text";
-    grossInput.placeholder = "0.00";
-    field("Gross amount received", grossInput);
-
-    const taxSelect = document.createElement("select");
-    const taxLabel = sayTax("GST");
-    const taxChoices: readonly (readonly [string, string])[] = noSalesTax()
-      ? [["NONE", "No tax"]]
-      : [["OUTPUT2", `${gstPercent()}% ${taxLabel} on deposit`], ["NONE", `No ${taxLabel}`]];
-    for (const [val, lbl] of taxChoices) {
-      const opt = document.createElement("option");
-      opt.value = val;
-      opt.textContent = lbl;
-      taxSelect.append(opt);
-    }
-    field(noSalesTax() ? "Tax" : taxLabel, taxSelect);
-
-    form.append(grid);
-
-    const actions = document.createElement("div");
-    actions.className = "invoice-actions";
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.className = "primary";
-    saveBtn.textContent = "Record deposit";
-    saveBtn.addEventListener("click", async () => {
-      const who = customer.value.trim();
-      const gross = parseMoney(grossInput.value) as Cents;
-      if (who === "") return await tellOnPage("Enter a customer name.");
-      if (gross <= 0) return await tellOnPage("Enter a deposit amount greater than zero.");
-      const taxable = taxSelect.value === "OUTPUT2" && !noSalesTax();
-      const tax = (taxable ? gstContent(gross) : 0) as Cents;
-      const net = (gross - tax) as Cents;
-      const prepayment: CustomerPrepayment = {
-        id: `dep-${Date.now().toString(36)}`,
-        date: date.value || localToday(),
-        contact: who,
-        reference: ref.value.trim(),
-        currency: booksCurrency(),
-        gross,
-        tax,
-        net,
-        taxType: taxable ? "OUTPUT2" : "NONE",
-        bankAccount: bank.value,
-        applied: [],
-      };
-      const journal = prepaymentReceiptJournal(prepayment, { bankName: bankLabel(bank.value) });
-      if (isPersistedGl(state.ledger)) {
-        state.ledger = syncSourceToPosted(state.ledger, `prepay:${prepayment.id}`, [journal], {
-          reason: `Customer deposit from ${who}`,
-        }).ledger;
-        state.persistent = await savePart(state.ledger, "posted");
-      } else {
-        const mj: ManualJournal = {
-          id: journal.transactionId,
-          date: journal.date,
-          narration: journal.narration,
-          lines: journal.lines.map((l) => ({
-            code: l.accountCode,
-            amount: l.amount,
-            ...(l.description !== undefined ? { description: l.description } : {}),
-          })),
-        };
-        state.ledger = { ...state.ledger, manualJournals: [...(state.ledger.manualJournals ?? []), mj] };
-        state.persistent = await savePart(state.ledger, "journals");
-      }
-      state.ledger = { ...state.ledger, customerPrepayments: [...list, prepayment] };
-      state.persistent = await savePart(state.ledger);
-      addingPrepayment = false;
-      noteBriefly(`Recorded deposit of ${booksMoney(gross)} from ${who}.`);
-      redraw("invoices");
-    });
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.textContent = "Cancel";
-    cancelBtn.addEventListener("click", () => {
-      addingPrepayment = false;
-      redraw("invoices");
-    });
-    actions.append(saveBtn, cancelBtn);
-    form.append(actions);
-    section.append(form);
-  }
+  if (addingPrepayment) section.append(depositForm(list));
 
   if (list.length === 0) {
     if (!addingPrepayment) {
-      section.append(note("No customer deposits recorded. Use + Record Deposit to hold unearned revenue and apply it to future invoices."));
+      section.append(note("No customer deposits recorded. Use + Record Deposit on the bank line a deposit arrived on, then use it on the invoice when you raise one."));
     }
     body.append(section);
     return;
   }
 
+  const ours = booksCurrency().toUpperCase();
+  const sameCurrency = (inv: Invoice): boolean => (inv.currency ?? "") === "" || (inv.currency ?? "").toUpperCase() === ours;
   const openSales = [...balances.values()].filter(
-    (b) => b.invoice.kind === "sales" && isPosted(b.invoice) && b.remaining > 0,
+    (b) => b.invoice.kind === "sales" && isPosted(b.invoice) && !isCreditNote(b.invoice) && b.remaining > 0 && sameCurrency(b.invoice),
   );
 
   const table = document.createElement("table");
   table.className = "report-table owner-table match-table";
   const head = document.createElement("thead");
-  head.innerHTML = "<tr><th>Date</th><th>Customer</th><th>Reference</th><th>Gross</th><th>Net deposit</th><th>Remaining</th><th>Apply to invoice</th></tr>";
+  head.innerHTML = "<tr><th>Received</th><th>Customer</th><th>Reference</th><th>Amount</th><th>Used on</th><th>Left</th><th></th></tr>";
   const tbody = document.createElement("tbody");
 
+  const removeButton = (p: CustomerPrepayment): HTMLButtonElement => {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.style.marginLeft = "0.4rem";
+    remove.addEventListener("click", () => void removeDeposit(p));
+    return remove;
+  };
+
   for (const p of [...list].reverse()) {
-    const rem = prepaymentRemaining(p);
     const tr = document.createElement("tr");
     const dCell = nameCell(p.date);
     dCell.classList.add("report-date");
+    const uses = depositUses(p, invoices);
+    const usedCell = document.createElement("td");
+    usedCell.className = "report-name match-lines";
+    for (const use of uses) {
+      const line = document.createElement("div");
+      line.textContent = `${use.invoice.number} · ${use.payment.date} · ${booksMoney(Math.abs(use.payment.amount))} `;
+      const off = document.createElement("button");
+      off.type = "button";
+      off.textContent = "Take off";
+      off.addEventListener("click", () => void takeDepositOff(p, use.invoice, use.payment));
+      line.append(off);
+      usedCell.append(line);
+    }
+    const rem = prepaymentRemaining(p, invoices);
     tr.append(
       dCell,
       nameCell(p.contact),
       nameCell(p.reference),
       amountCell(booksMoney(p.gross)),
-      amountCell(booksMoney(p.net)),
+      usedCell,
       amountCell(booksMoney(rem)),
     );
-    const applyTd = document.createElement("td");
-    if (rem <= 0) {
-      applyTd.textContent = `Fully applied (${p.applied.map((a) => a.invoiceNumber).join(", ")})`;
-    } else if (openSales.length === 0) {
-      applyTd.textContent = "No open sales invoices";
-    } else {
+    const act = document.createElement("td");
+    if (!depositLineHolds(p)) {
+      act.append(
+        document.createTextNode(
+          p.transactionId === undefined
+            ? "Recorded before deposits were tied to their bank line."
+            : "Its bank line is no longer coded to the deposits account.",
+        ),
+      );
+      if (uses.length === 0) act.append(removeButton(p));
+    } else if (rem > 0 && openSales.length > 0) {
       const sel = document.createElement("select");
       const sameCustomer = openSales.filter(
         (b) => b.invoice.contact.trim().toLowerCase() === p.contact.trim().toLowerCase(),
       );
-      const candidates = sameCustomer.length > 0 ? sameCustomer : openSales;
-      for (const b of candidates) {
+      for (const b of sameCustomer.length > 0 ? sameCustomer : openSales) {
         const opt = document.createElement("option");
         opt.value = documentKey(b.invoice);
-        opt.textContent = `${b.invoice.number} â€” ${b.invoice.contact} (${booksMoney(b.remaining)} owing)`;
+        opt.textContent = `${b.invoice.number} — ${b.invoice.contact} (${booksMoney(b.remaining)} owing)`;
         sel.append(opt);
       }
       const applyBtn = document.createElement("button");
       applyBtn.type = "button";
       applyBtn.className = "primary";
-      applyBtn.textContent = "Apply";
+      applyBtn.textContent = "Use on invoice";
       applyBtn.style.marginLeft = "0.4rem";
-      applyBtn.addEventListener("click", async () => {
-        const target = balances.get(sel.value as DocumentKey);
-        if (target === undefined) return;
-        const amount = Math.min(rem, target.remaining) as Cents;
-        const allocation: PrepaymentAllocation = {
-          id: `alloc-${Date.now().toString(36)}`,
-          date: localToday() < p.date ? p.date : localToday(),
-          document: documentKey(target.invoice),
-          invoiceNumber: target.invoice.number,
-          amount,
-        };
-        const journal = prepaymentApplyJournal(p, allocation);
-        if (isPersistedGl(state.ledger)) {
-          state.ledger = syncSourceToPosted(state.ledger, `prepay:apply:${p.id}:${allocation.id}`, [journal], {
-            reason: `Apply customer deposit to ${target.invoice.number}`,
-          }).ledger;
-          state.persistent = await savePart(state.ledger, "posted");
-        } else {
-          const mj: ManualJournal = {
-            id: journal.transactionId,
-            date: journal.date,
-            narration: journal.narration,
-            lines: journal.lines.map((l) => ({
-              code: l.accountCode,
-              amount: l.amount,
-              ...(l.description !== undefined ? { description: l.description } : {}),
-            })),
-          };
-          state.ledger = { ...state.ledger, manualJournals: [...(state.ledger.manualJournals ?? []), mj] };
-          state.persistent = await savePart(state.ledger, "journals");
-        }
-        const updated: CustomerPrepayment = { ...p, applied: [...p.applied, allocation] };
-        state.ledger = {
-          ...state.ledger,
-          customerPrepayments: (state.ledger.customerPrepayments ?? []).map((x) => (x === p ? updated : x)),
-        };
-        state.persistent = await savePart(state.ledger);
-        noteBriefly(`Applied ${booksMoney(amount)} deposit to ${target.invoice.number}.`);
-        redraw("invoices");
-      });
-      applyTd.append(sel, applyBtn);
+      applyBtn.addEventListener("click", () => void useDeposit(p, sel.value as DocumentKey, balances));
+      act.append(sel, applyBtn);
+      if (uses.length === 0) act.append(removeButton(p));
+    } else if (rem > 0) {
+      act.textContent = "No open sales invoice to use it on yet.";
+      if (uses.length === 0) act.append(removeButton(p));
+    } else {
+      act.textContent = "Used in full";
     }
-    tr.append(applyTd);
+    tr.append(act);
     tbody.append(tr);
   }
   table.append(head, tbody);
   section.append(wideTable(table));
   body.append(section);
+}
+
+/** The form that records a deposit from the bank line it arrived on. */
+function depositForm(list: readonly CustomerPrepayment[]): HTMLElement {
+  const form = document.createElement("div");
+  form.className = "invoice-editor";
+  const lines = depositLineChoices();
+  if (lines.length === 0) {
+    form.append(
+      note(
+        "A deposit is recorded from the bank line it arrived on, and no money received is waiting to be coded. " +
+          "Import the statement, or add the line in the Register, then record the deposit here.",
+      ),
+    );
+    return form;
+  }
+  const grid = document.createElement("div");
+  grid.className = "invoice-fields";
+  const field = (label: string, control: HTMLElement): void => {
+    const wrap = document.createElement("label");
+    const span = document.createElement("span");
+    span.textContent = label;
+    wrap.append(span, control);
+    grid.append(wrap);
+  };
+
+  const line = document.createElement("select");
+  for (const t of lines.slice(0, 300)) {
+    const opt = document.createElement("option");
+    opt.value = t.id;
+    opt.textContent = `${t.date} · ${t.otherParty || t.particulars || "(no name)"} · ${booksMoney(t.amount)} · ${bankLabel(t.account)}`;
+    line.append(opt);
+  }
+  field("Bank line it arrived on", line);
+
+  const customer = document.createElement("input");
+  customer.type = "text";
+  customer.placeholder = "Customer name";
+  let typed = false;
+  customer.addEventListener("input", () => {
+    typed = true;
+  });
+  const fillCustomer = (): void => {
+    if (typed) return;
+    customer.value = lines.find((x) => x.id === line.value)?.otherParty ?? "";
+  };
+  line.addEventListener("change", fillCustomer);
+  fillCustomer();
+  field("Customer", customer);
+
+  const ref = document.createElement("input");
+  ref.type = "text";
+  ref.placeholder = "Deposit reference";
+  field("Reference", ref);
+
+  // The deposits account belongs to whoever owns the bank account the money
+  // arrived in: in books with several entities, that entity's own accounts
+  // and those given to none, never another entity's.
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const entityOfLine = (): Entity | undefined => {
+    const t = lines.find((x) => x.id === line.value);
+    const owners = t === undefined ? [] : (model.banks[t.account] ?? []);
+    return owners.length === 1 ? model.entities.find((e) => e.id === owners[0]) : undefined;
+  };
+  const account = document.createElement("select");
+  const NEW = "__new";
+  const fillAccounts = (): void => {
+    const entity = entityOfLine();
+    const choices = depositAccountChoices().filter((a) => {
+      if (entity === undefined || model.entities.length <= 1) return true;
+      const owner = model.accounts[accountEntityKey(a)];
+      return owner === undefined || owner === entity.id;
+    });
+    account.textContent = "";
+    for (const a of choices) {
+      const opt = document.createElement("option");
+      opt.value = a.code.trim();
+      opt.textContent = `${a.code.trim()} ${a.name}`;
+      account.append(opt);
+    }
+    const add = document.createElement("option");
+    add.value = NEW;
+    add.textContent = "Add a Customer deposits account";
+    account.append(add);
+    account.value = choices[0] !== undefined && DEPOSIT_ACCOUNT.test(choices[0].name) ? choices[0].code.trim() : NEW;
+  };
+  line.addEventListener("change", fillAccounts);
+  fillAccounts();
+  field("Held in", account);
+
+  const taxSelect = document.createElement("select");
+  const taxLabel = sayTax("GST");
+  const taxChoices: readonly (readonly [string, string])[] = noSalesTax()
+    ? [["NONE", "No tax"]]
+    : [["OUTPUT2", `${gstPercent()}% ${taxLabel} on the deposit`], ["NONE", `No ${taxLabel}`]];
+  for (const [val, lbl] of taxChoices) {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = lbl;
+    taxSelect.append(opt);
+  }
+  field(noSalesTax() ? "Tax" : taxLabel, taxSelect);
+  form.append(grid);
+
+  const actions = document.createElement("div");
+  actions.className = "invoice-actions";
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "primary";
+  saveBtn.textContent = "Record deposit";
+  saveBtn.addEventListener("click", async () => {
+    const t = lines.find((x) => x.id === line.value);
+    const who = customer.value.trim();
+    if (t === undefined) return await tellOnPage("Choose the bank line the deposit arrived on.");
+    if (who === "") return await tellOnPage("Enter a customer name.");
+    let code = account.value;
+    if (code === NEW) {
+      // Numbered as the entity's own accounts are, 835KC beside 820KC.
+      const ending = entityOfLine()?.codeSuffix ?? "";
+      const used = new Set(state.chart.map((a) => a.code.trim().toUpperCase()));
+      const free = ["835", "836", "837", "838", "839", "2350", "2351"]
+        .map((c) => `${c}${ending}`)
+        .find((c) => !used.has(c.toUpperCase()));
+      if (free === undefined) return await tellOnPage("Add a Customer deposits liability account to the chart first, then record the deposit.");
+      const type = state.chart.find((a) => canonicalType(a.type) === "current liability")?.type ?? "Current Liability";
+      await addPostedAccount(free, "Customer deposits", type);
+      code = free;
+    }
+    const taxable = taxSelect.value === "OUTPUT2" && !noSalesTax();
+    const gross = t.amount as Cents;
+    const tax = depositTax(gross, taxable);
+    const prepayment: CustomerPrepayment = {
+      id: `dep-${Date.now().toString(36)}`,
+      date: t.date,
+      contact: who,
+      reference: ref.value.trim(),
+      currency: booksCurrency(),
+      gross,
+      tax,
+      net: (gross - tax) as Cents,
+      taxType: taxable ? "OUTPUT2" : "NONE",
+      bankAccount: t.account,
+      transactionId: t.id,
+      liabilityAccount: code,
+    };
+    const overrides = { ...(state.ledger.overrides ?? {}) };
+    const before = overrides[t.id] ?? null;
+    const coded = {
+      ...(before ?? {}),
+      code: canonicalCodeFor(code, knownCodes(state.rules, overrides)) ?? code,
+      contact: who,
+      treatment: (taxable ? "standard" : "out-of-scope") as GstTreatment,
+      side: (taxable ? "sales" : "none") as GstSide,
+      confirmed: true,
+      how: "changed" as const,
+      note: `Customer deposit${prepayment.reference ? ` ${prepayment.reference}` : ""} from ${who}`,
+      at: localToday(),
+    };
+    overrides[t.id] = coded;
+    state.ledger = { ...state.ledger, overrides, customerPrepayments: [...list, prepayment] };
+    state.persistent = await savePart(state.ledger);
+    await record("coding", `${t.date} ${booksMoney(gross)} recorded as a deposit from ${who}`, before, coded, t.id);
+    reclassify();
+    addingPrepayment = false;
+    noteBriefly(`Recorded deposit of ${booksMoney(gross)} from ${who}.`);
+    redraw("invoices");
+  });
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.textContent = "Cancel";
+  cancelBtn.addEventListener("click", () => {
+    addingPrepayment = false;
+    redraw("invoices");
+  });
+  actions.append(saveBtn, cancelBtn);
+  form.append(actions);
+  return form;
+}
+
+/** Use what is left of a deposit, up to what the invoice owes, as a payment on it. */
+async function useDeposit(
+  p: CustomerPrepayment,
+  key: DocumentKey,
+  balances: ReadonlyMap<DocumentKey, InvoiceBalance>,
+): Promise<void> {
+  const target = balances.get(key);
+  const invoices = state.ledger.invoices ?? [];
+  const before = invoices.find((i) => documentKey(i) === key);
+  if (target === undefined || before === undefined || p.liabilityAccount === undefined) return;
+  let payment: OutsidePayment;
+  try {
+    payment = depositPayment(p, invoices, {
+      amount: p.gross,
+      owing: target.remaining,
+      // Not before the deposit arrived, and not before the invoice it pays.
+      date: p.date > before.issued ? p.date : before.issued,
+      accountCode: accountLabelOf(p.liabilityAccount),
+    });
+  } catch (error) {
+    await tellOnPage(error instanceof Error ? error.message : String(error));
+    return;
+  }
+  const after: Invoice = { ...before, paidOutside: [...(before.paidOutside ?? []), payment] };
+  state.ledger = { ...state.ledger, invoices: invoices.map((i) => (i === before ? after : i)) };
+  state.persistent = await savePart(state.ledger, "invoices");
+  await record("invoice", `${after.number} — ${after.contact}: ${booksMoney(payment.amount)} paid from a deposit`, before, after, after.number);
+  noteBriefly(`Used ${booksMoney(payment.amount)} of the deposit on ${after.number}.`);
+  redraw("invoices");
+}
+
+/** Take a deposit's payment back off an invoice; the deposit has it to use again. */
+async function takeDepositOff(p: CustomerPrepayment, invoice: Invoice, payment: OutsidePayment): Promise<void> {
+  if (!(await askOnPage(`Take the ${booksMoney(Math.abs(payment.amount))} of ${p.contact}'s deposit off ${invoice.number}?`, "Take off"))) return;
+  const invoices = state.ledger.invoices ?? [];
+  const before = invoices.find((i) => i === invoice);
+  if (before === undefined) return;
+  const rest = (before.paidOutside ?? []).filter((x) => x !== payment);
+  const { paidOutside: _was, ...without } = before;
+  const after: Invoice = rest.length === 0 ? without : { ...without, paidOutside: rest };
+  state.ledger = { ...state.ledger, invoices: invoices.map((i) => (i === before ? after : i)) };
+  state.persistent = await savePart(state.ledger, "invoices");
+  await record("invoice", `${after.number} — ${after.contact}: deposit payment of ${booksMoney(Math.abs(payment.amount))} taken off`, before, after, after.number);
+  redraw("invoices");
+}
+
+/**
+ * Remove a deposit used on nothing. Its bank line goes back to being coded by
+ * the rules, unless a person has coded it to something else since.
+ */
+async function removeDeposit(p: CustomerPrepayment): Promise<void> {
+  if (!(await askOnPage(`Remove the deposit of ${booksMoney(p.gross)} from ${p.contact}?`, "Remove"))) return;
+  let ledger: typeof state.ledger = {
+    ...state.ledger,
+    customerPrepayments: (state.ledger.customerPrepayments ?? []).filter((x) => x.id !== p.id),
+  };
+  const line = p.transactionId;
+  const uncode = line !== undefined && depositLineHolds(p);
+  const was = line === undefined ? undefined : ledger.overrides?.[line];
+  if (uncode) {
+    const overrides = { ...(ledger.overrides ?? {}) };
+    delete overrides[line];
+    ledger = { ...ledger, overrides };
+  }
+  // The first version posted a deposit as journals of its own: those go with it.
+  const own = (id: string): boolean => id === `prepay:${p.id}` || id.startsWith(`prepay:apply:${p.id}:`);
+  if ((ledger.manualJournals ?? []).some((j) => own(j.id))) {
+    ledger = { ...ledger, manualJournals: (ledger.manualJournals ?? []).filter((j) => !own(j.id)) };
+  }
+  if (isPersistedGl(ledger)) {
+    const refs = new Set(Object.values(ledger.posted?.entries ?? {}).map((e) => e.sourceRef).filter(own));
+    for (const ref of refs) ledger = syncSourceToPosted(ledger, ref, [], { reason: `Deposit from ${p.contact} removed` }).ledger;
+  }
+  state.ledger = ledger;
+  state.persistent = await savePart(state.ledger, "journals");
+  if (uncode) await record("coding", `Deposit from ${p.contact} removed; its bank line is uncoded`, was ?? null, null, line);
+  reclassify();
+  redraw("invoices");
 }

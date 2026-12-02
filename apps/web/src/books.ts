@@ -93,6 +93,7 @@ import {
   trackStock,
   outsidePurchases,
   outsideSales,
+  depositGstReturned,
   journalGstFor,
   accountTreatment as accountTreatmentOfCode,
   isPosted as documentIsPosted,
@@ -1087,7 +1088,13 @@ export function varianceInput(basis: "cash" | "accruals" = gstBasis()): Variance
     // basis. On the accruals basis every document counts when issued, so
     // their payments are not counted again.
     otherPurchases: (period) => [...(accruals ? [] : otherPurchasesFor(period)), ...journalGstIn(period).purchases],
-    otherSales: (period) => [...(accruals ? [] : otherSalesFor(period, large)), ...journalGstIn(period).sales],
+    // A customer deposit's GST was returned when it came in; using it on an
+    // invoice hands that back, on either basis (prepayments-received.ts).
+    otherSales: (period) => [
+      ...(accruals ? [] : otherSalesFor(period, large)),
+      ...journalGstIn(period).sales,
+      ...depositGstReturned(invoicesInPlay(), period as { from: IsoDate; to: IsoDate }, documentCounts),
+    ],
     settles: settlementOf,
     // The invoice basis: every document when issued, or, in New Zealand, when
     // paid where that came first. The payments basis: a sale over $225,000

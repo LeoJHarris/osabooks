@@ -15,7 +15,7 @@ import {
   suggestSuffix,
   suffixedCode,
 } from "@nzosa/core";
-import type { Account, Entity, EntityKind, EntityModel, RenameResult, RuleSet } from "@nzosa/core";
+import type { Account, Cents, Entity, EntityKind, EntityModel, RenameResult, RuleSet } from "@nzosa/core";
 import type { RuleFileShape } from "../rules-ui.js";
 
 /**
@@ -535,6 +535,9 @@ async function suffixEntity(entity: Entity, suffix: string): Promise<void> {
         vehicleUse: nextLedger.vehicleUse,
         prepayments: nextLedger.prepayments,
         payroll: nextLedger.payroll,
+        purchaseOrders: nextLedger.purchaseOrders,
+        monthlyBudgets: nextLedger.monthlyBudgets,
+        customerPrepayments: nextLedger.customerPrepayments,
       },
       pair.from,
       pair.to,
@@ -551,6 +554,9 @@ async function suffixEntity(entity: Entity, suffix: string): Promise<void> {
         ...(stores.vehicleUse !== undefined ? { vehicleUse: [...stores.vehicleUse] } : {}),
         ...(stores.prepayments !== undefined ? { prepayments: [...stores.prepayments] } : {}),
         ...(stores.payroll !== undefined ? { payroll: stores.payroll } : {}),
+        ...(stores.purchaseOrders !== undefined ? { purchaseOrders: [...stores.purchaseOrders] } : {}),
+        ...(stores.monthlyBudgets !== undefined ? { monthlyBudgets: stores.monthlyBudgets as Record<string, Record<string, Cents[]>> } : {}),
+        ...(stores.customerPrepayments !== undefined ? { customerPrepayments: [...stores.customerPrepayments] } : {}),
       };
     }
   }

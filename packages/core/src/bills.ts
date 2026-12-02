@@ -361,7 +361,7 @@ export function outsidePaymentJournals(
         description: payment.note ?? `${invoice.number} ${invoice.contact}`.trim(),
       },
     ];
-    return {
+    const paid: PostedJournal = {
       transactionId: `${invoice.number}:paid:${index + 1}`,
       document: documentKey(invoice),
       date: payment.date,
@@ -370,7 +370,90 @@ export function outsidePaymentJournals(
       source: purchase ? "bill" : "invoice",
       taxBasis: "payments",
     };
-  });
+    const back = depositGstBack(invoice, payment, index, from, options.gst);
+    return back === null ? [paid] : [paid, back];
+  }).flat();
+}
+
+/**
+ * The GST in a customer's deposit, handed back when the deposit pays an
+ * invoice.
+ *
+ * The deposit's bank line returned that GST when the money came in, and the
+ * invoice returns the GST on the whole sale -- when issued on the invoice
+ * basis, and as it is paid (this payment included) on the payments basis. The
+ * part already returned comes off, on either basis:
+ *
+ *     Dr  820 GST                         150.00   OUTPUT2
+ *     Cr  Customer deposits               150.00   OUTPUT2  (base -1,150.00)
+ *
+ * The deposits account held the deposit less its GST and the payment took
+ * all of it, GST included, out; this puts the GST part back, so the account
+ * ends at nothing and the GST account at the invoice's GST alone.
+ */
+function depositGstBack(
+  invoice: Invoice,
+  payment: NonNullable<Invoice["paidOutside"]>[number],
+  index: number,
+  from: { code: string; name: string },
+  gst: { code: string; name: string } | undefined,
+): PostedJournal | null {
+  const tax = payment.depositTax ?? 0;
+  if (payment.deposit === undefined || tax === 0 || payment.writeOff === true || invoice.kind !== "sales") return null;
+  const account = gst ?? { code: "820", name: "GST" };
+  return {
+    transactionId: `${invoice.number}:paid:${index + 1}:deposit-gst`,
+    document: documentKey(invoice),
+    date: payment.date,
+    narration: `${invoice.number} ${invoice.contact}: GST on the deposit, returned when it was received`,
+    lines: [
+      {
+        accountCode: account.code,
+        accountName: account.name,
+        amount: tax,
+        taxType: "OUTPUT2",
+        description: `GST on the deposit used on ${invoice.number}`,
+      },
+      {
+        accountCode: from.code,
+        accountName: from.name,
+        amount: -tax as Cents,
+        taxType: "OUTPUT2",
+        taxBase: -Math.abs(payment.amount) as Cents,
+        description: `GST on the deposit used on ${invoice.number}`,
+      },
+    ],
+    source: "invoice",
+    taxBasis: "both",
+  };
+}
+
+/**
+ * The GST return's side of `depositGstBack`, for the return worked from bank
+ * lines and documents: the GST of each deposit used in the period comes off
+ * Box 5 and the tax, on either basis.
+ */
+export function depositGstReturned(
+  invoices: readonly Invoice[],
+  period: { from: IsoDate; to: IsoDate },
+  include: (invoice: Invoice) => boolean = () => true,
+): OtherPurchase[] {
+  const out: OtherPurchase[] = [];
+  for (const sale of invoices) {
+    if (sale.kind !== "sales" || !isPosted(sale) || !include(sale)) continue;
+    for (const payment of sale.paidOutside ?? []) {
+      const tax = payment.depositTax ?? 0;
+      if (payment.deposit === undefined || tax === 0 || payment.writeOff === true) continue;
+      if (payment.date < period.from || payment.date > period.to) continue;
+      out.push({
+        gross: -Math.abs(payment.amount) as Cents,
+        gst: -tax as Cents,
+        date: payment.date,
+        label: `${sale.number} ${sale.contact}: GST on the deposit used`.trim(),
+      });
+    }
+  }
+  return out;
 }
 
 /**

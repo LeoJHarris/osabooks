@@ -2375,6 +2375,9 @@ function carryCodeKeptStores(from: { code: string; name: string }, to: { code: s
       vehicleUse: l.vehicleUse,
       prepayments: l.prepayments,
       payroll: l.payroll,
+      purchaseOrders: l.purchaseOrders,
+      monthlyBudgets: l.monthlyBudgets,
+      customerPrepayments: l.customerPrepayments,
     },
     from,
     to,
@@ -2391,6 +2394,9 @@ function carryCodeKeptStores(from: { code: string; name: string }, to: { code: s
     ...(stores.vehicleUse !== undefined ? { vehicleUse: [...stores.vehicleUse] } : {}),
     ...(stores.prepayments !== undefined ? { prepayments: [...stores.prepayments] } : {}),
     ...(stores.payroll !== undefined ? { payroll: stores.payroll } : {}),
+    ...(stores.purchaseOrders !== undefined ? { purchaseOrders: [...stores.purchaseOrders] } : {}),
+    ...(stores.monthlyBudgets !== undefined ? { monthlyBudgets: stores.monthlyBudgets as Record<string, Record<string, Cents[]>> } : {}),
+    ...(stores.customerPrepayments !== undefined ? { customerPrepayments: [...stores.customerPrepayments] } : {}),
   };
   return moved;
 }
