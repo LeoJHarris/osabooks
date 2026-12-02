@@ -14,6 +14,7 @@ export const BOOK_FILES = [
   "chart.json",
   "rules.json",
   "invoices.json",
+  "posted.json",
   "ledger.json",
 ] as const;
 
@@ -38,6 +39,7 @@ const PART_OF: Record<BookFile, string> = {
   "chart.json": "chart",
   "rules.json": "rules",
   "invoices.json": "invoices",
+  "posted.json": "posted",
   "ledger.json": "",
 };
 

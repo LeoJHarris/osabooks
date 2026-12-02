@@ -256,3 +256,51 @@ test("P12: Portability & 0-Cent Parity (diff-sync round-trip and migration parit
   assert.equal(mig.parityOk, true);
   assert.deepEqual(mig.diffs, []);
 });
+
+test("P1 & P4: Wise timezone respects configured book TZ and explicit asset codes override fuzzy matching", async () => {
+  const { fromWise, depreciationJournals } = await import("../dist/index.js");
+  // 2026-05-10T02:00:00Z is 2026-05-10 in Pacific/Auckland (+12) but 2026-05-09 in America/New_York (-4).
+  const line = {
+    type: "DEBIT",
+    date: "2026-05-10T02:00:00Z",
+    amount: { value: -50, currency: "USD" },
+    details: { description: "Coffee" },
+  };
+  assert.equal(fromWise([line], { account: "wise-USD", timeZone: "Pacific/Auckland" }).transactions[0].date, "2026-05-10");
+  assert.equal(fromWise([line], { account: "wise-USD", timeZone: "America/New_York" }).transactions[0].date, "2026-05-09");
+
+  // Explicit depreciationAccountCode / accumulatedDepreciationAccountCode override fuzzy name matching.
+  const chart = [
+    { code: "416", name: "Depreciation", type: "Expense", taxCode: "No GST", description: "" },
+    { code: "419", name: "Custom Asset Write-Down", type: "Expense", taxCode: "No GST", description: "" },
+    { code: "711", name: "Less Accumulated Depreciation on Office Equipment", type: "Fixed Asset", taxCode: "No GST", description: "" },
+    { code: "719", name: "Custom Contra", type: "Fixed Asset", taxCode: "No GST", description: "" },
+  ];
+  const js = depreciationJournals({
+    assets: [
+      {
+        number: "FA-1",
+        name: "Laptop",
+        type: "Office Equipment",
+        status: "Registered",
+        purchased: "2025-04-01",
+        depreciationFrom: "2025-04-01",
+        cost: 200000,
+        rate: 50,
+        method: "SL",
+        averaging: "Full Month",
+        disposed: null,
+        depreciationAccountCode: "419",
+        accumulatedDepreciationAccountCode: "719",
+      },
+    ],
+    transactions: [{ date: "2025-06-01" }],
+    chart,
+    today: "2026-04-05",
+  });
+  assert.equal(js.length, 1);
+  assert.deepEqual(
+    js[0].lines.map((l) => l.accountCode),
+    ["419", "719"],
+  );
+});

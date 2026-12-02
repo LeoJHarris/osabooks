@@ -41,6 +41,10 @@ export interface FixedAsset {
   method: string;
   averaging: string;
   disposed: IsoDate | null;
+  /** Optional explicit depreciation expense account code (overrides fuzzy bestAccountMatch, P4). */
+  depreciationAccountCode?: string;
+  /** Optional explicit accumulated depreciation contra account code (overrides fuzzy bestAccountMatch, P4). */
+  accumulatedDepreciationAccountCode?: string;
 }
 
 export interface AssetImportResult {

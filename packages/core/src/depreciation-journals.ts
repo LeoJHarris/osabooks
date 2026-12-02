@@ -80,11 +80,16 @@ export function depreciationJournals(options: DepreciationJournalsOptions): Post
   const ending = (code: string): string => code.replace(/^[0-9]+/, "");
 
   const post = (type: string, amount: number, date: string): PostedJournal => {
-    const contra = bestAccountMatch(accumulated, type);
+    // Prefer explicit account codes stored on the asset (Principle P4 — no fuzzy drift).
+    const sample = assets.find((a) => a.type === type && (a.accumulatedDepreciationAccountCode || a.depreciationAccountCode));
+    const explicitContra = sample?.accumulatedDepreciationAccountCode
+      ? chart.find((a) => a.code === sample.accumulatedDepreciationAccountCode)
+      : undefined;
+    const contra = explicitContra ?? bestAccountMatch(accumulated, type);
     // The type's own expense account where one was chosen; otherwise the
     // Depreciation account of the asset's entity -- the one whose code ends
     // as the contra's does (416KC beside 711KC) -- or the first there is.
-    const chosen = options.expenseFor?.(type);
+    const chosen = sample?.depreciationAccountCode ?? options.expenseFor?.(type);
     const expense =
       (chosen === undefined ? undefined : chart.find((a) => a.code === chosen)) ??
       (contra === undefined ? undefined : named.find((a) => ending(a.code) === ending(contra.code))) ??
