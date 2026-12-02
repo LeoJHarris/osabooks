@@ -12,7 +12,7 @@ on:
       function:
         description: Which function to deploy
         type: choice
-        options: [akahu, wise, gemini, gemini-demo, nightly, signup-alert, mcp, reminders, stripe, invite, all]
+        options: [akahu, wise, gemini, gemini-demo, nightly, signup-alert, mcp, reminders, stripe, invite, send-invoice, all]
         default: akahu
 
 concurrency:
@@ -55,8 +55,8 @@ jobs:
             exit 1
           fi
           case "$CHOSEN" in
-            all) names="akahu wise gemini gemini-demo nightly signup-alert mcp reminders stripe invite" ;;
-            akahu|wise|gemini|gemini-demo|nightly|signup-alert|mcp|reminders|stripe|invite) names="$CHOSEN" ;;
+            all) names="akahu wise gemini gemini-demo nightly signup-alert mcp reminders stripe invite send-invoice" ;;
+            akahu|wise|gemini|gemini-demo|nightly|signup-alert|mcp|reminders|stripe|invite|send-invoice) names="$CHOSEN" ;;
             *) echo "Unknown function: $CHOSEN" >&2; exit 1 ;;
           esac
           for name in $names; do
