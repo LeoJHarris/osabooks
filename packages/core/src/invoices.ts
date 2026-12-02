@@ -46,6 +46,10 @@ export interface InvoiceLine {
    * the invoice was charged at.
    */
   taxAccount?: string;
+  /** Optional line-level Class attribution (overrides whole-document Class). */
+  className?: string;
+  /** Optional line-level Job attribution (overrides whole-document Job). */
+  jobId?: string;
 }
 
 export type InvoiceKind = "sales" | "purchase";

@@ -94,6 +94,10 @@ export interface PostedLine {
    */
   taxBase?: Cents;
   description: string;
+  /** Optional line-level Class attribution (overrides whole-document Class when set). */
+  className?: string;
+  /** Optional line-level Job attribution (overrides whole-document Job when set). */
+  jobId?: string;
 }
 
 /** What kind of event produced a journal. */
@@ -622,6 +626,8 @@ export function postInvoice(invoice: Invoice, options: PostingOptions = {}): Pos
       taxType,
       ...(line.tax !== 0 ? { taxBase: sign * line.gross } : {}),
       description: line.description,
+      ...(line.className !== undefined ? { className: line.className } : {}),
+      ...(line.jobId !== undefined ? { jobId: line.jobId } : {}),
     });
     if (line.tax !== 0) {
       // Sales tax owed to an authority of its own; GST to the GST account.

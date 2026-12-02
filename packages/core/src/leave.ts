@@ -263,3 +263,31 @@ export function ordinaryWeeklyPayOf(employee: {
   }
   return 0 as Cents;
 }
+
+export interface TerminationLeavePayout {
+  gross: Cents;
+  extraPayKind: "termination";
+  description: string;
+  entitledWeeksPay: Cents;
+  accrued8PercentPay: Cents;
+}
+
+/**
+ * Build a Holidays Act final-pay termination leave payout from `leaveBalance()`.
+ * Returns null when nothing is owed (e.g. pay-as-you-go or zero balance).
+ */
+export function terminationLeavePayout(balance: LeaveBalance): TerminationLeavePayout | null {
+  if (balance.payAsYouGo || balance.owing <= 0) return null;
+  const entitledWeeksPay = Math.round(Math.max(balance.annualWeeks, 0) * balance.weeklyRate) as Cents;
+  const accrued8PercentPay = balance.accruedSinceAnniversary;
+  const parts: string[] = [];
+  if (balance.annualWeeks > 0) parts.push(`${balance.annualWeeks.toFixed(2)} wks entitled`);
+  if (accrued8PercentPay > 0) parts.push("8% accrued since anniversary");
+  return {
+    gross: balance.owing,
+    extraPayKind: "termination",
+    description: `Final holiday pay (${parts.join(" + ") || "leave payout"})`,
+    entitledWeeksPay,
+    accrued8PercentPay,
+  };
+}
