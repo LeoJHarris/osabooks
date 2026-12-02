@@ -4,23 +4,20 @@ import {
   commitEntries,
   emptyEntityModel,
   entriesForSource,
+  entriesMatchDrafts,
   fromPostedJournal,
   migrateJournalsToPosted,
-  postManualJournal,
   reverseAndRepost,
   reverseEntries,
-  splitAccountLabel,
 } from "@nzosa/core";
 import type {
   AccountMetaLookup,
   IsoDate,
   LedgerEntry,
   LedgerEntryDraft,
-  ManualJournal,
   PostedJournal,
   PostedPart,
   PostedWatermarks,
-  PostingOptions,
 } from "@nzosa/core";
 import { state } from "./state.js";
 import { partChanged } from "./store.js";
@@ -77,6 +74,11 @@ export interface SyncSourceOptions {
   companions?: (journals: readonly PostedJournal[]) => PostedJournal[];
   /** Optional updated sub-ledger watermarks to persist with this commit. */
   watermarks?: PostedWatermarks;
+  /**
+   * Older names the same record may be posted under (before posting used the
+   * name the upgrade gives it): what is active under them is replaced too.
+   */
+  legacyRefs?: readonly string[];
 }
 
 /**
@@ -103,7 +105,12 @@ export function syncSourceToPosted(
   const accountMeta = buildAccountMeta(ledger);
   const postedAt = new Date().toISOString();
   const postedBy = state.who.trim();
-  const active = entriesForSource(posted, sourceRef);
+  // What is posted for this record now: under its name, any older name, and
+  // the money between entities that went with each.
+  const refs = [sourceRef, ...(options.legacyRefs ?? [])];
+  const active = [...new Map(
+    refs.flatMap((r) => [...entriesForSource(posted, r), ...entriesForSource(posted, `between:${r}`)]).map((e) => [e.id, e]),
+  ).values()];
   const activeIds = active.map((e) => e.id);
   const groupId = combined.length > 1 ? `grp_${sourceRef}_${posted.nextSeq}` : undefined;
 
@@ -116,6 +123,14 @@ export function syncSourceToPosted(
       ...(options.reason !== undefined ? { reason: options.reason } : {}),
     }),
   );
+
+  // Already posted as it stands: nothing to reverse or post again. This is
+  // what makes it safe to sync one record from more than one place.
+  if (entriesMatchDrafts(active, drafts)) {
+    if (options.watermarks === undefined) return { ledger, created: [], reversals: [] };
+    partChanged("posted");
+    return { ledger: { ...ledger, posted: { ...posted, watermarks: options.watermarks } }, created: [], reversals: [] };
+  }
 
   let nextPosted: PostedPart = posted;
   let created: LedgerEntry[] = [];
@@ -164,6 +179,11 @@ export function syncSourceToPosted(
   };
 }
 
+/**
+ * The name a journal is posted under: the same name the upgrade gives it, so
+ * a later change to the record finds what the upgrade posted and replaces it
+ * rather than posting beside it.
+ */
 export function canonicalSourceRef(journal: PostedJournal): string {
   if (journal.source === "transfer") return `xfer:${journal.transactionId}`;
   if (journal.source === "bank") {
@@ -173,6 +193,10 @@ export function canonicalSourceRef(journal: PostedJournal): string {
       : journal.transactionId;
     return `tx:${base}`;
   }
+  // A document's revaluation at a balance date is posted by the FX revaluation
+  // run, each date on its own, not with the document: a year end passing is
+  // not a change to the invoice.
+  if (journal.source === "fx" && journal.adjusting === true) return journal.transactionId;
   if (journal.document !== undefined) return `doc:${journal.document}`;
   return journal.transactionId;
 }
@@ -208,115 +232,4 @@ export function migrateBookToPosted(
     parityOk: true,
     diffs: [],
   };
-}
-
-/** Build `PostingOptions` matching `books.ts` chart resolution for manual/agent/US-pay journals. */
-export function chartPostingOptions(extra: Partial<PostingOptions> = {}): PostingOptions {
-  const byName = new Map(state.chart.map((a) => [a.name.trim().toLowerCase(), a]));
-  return {
-    resolveAccount: (code: string) => {
-      const { code: digits, name } = splitAccountLabel(code);
-      const account = byName.get(name.toLowerCase());
-      return { code: digits || account?.code || "", name: account?.name ?? name };
-    },
-    ...extra,
-  };
-}
-
-/**
- * Diff `before` vs `after` ManualJournal[] and commit/reverse/repost ONLY the
- * journals that actually changed (strictly upholding P2, P3, P4).
- */
-export function syncManualJournalsDiff(
-  ledger: StoredLedger,
-  before: readonly ManualJournal[],
-  after: readonly ManualJournal[],
-  options: {
-    postingOptions?: PostingOptions;
-    companions?: (journals: readonly PostedJournal[]) => PostedJournal[];
-    reason?: string;
-  } = {},
-): StoredLedger {
-  if (!isPersistedGl(ledger)) return ledger;
-  const prevById = new Map(before.map((j) => [j.id, j]));
-  const nextById = new Map(after.map((j) => [j.id, j]));
-  const ids = new Set([...prevById.keys(), ...nextById.keys()]);
-  const postOpts = options.postingOptions ?? chartPostingOptions();
-
-  let current = ledger;
-  for (const id of ids) {
-    const prev = prevById.get(id);
-    const next = nextById.get(id);
-    if (prev !== undefined && next !== undefined && JSON.stringify(prev) === JSON.stringify(next)) {
-      continue;
-    }
-    const postedJournal = next !== undefined ? postManualJournal(next, postOpts) : null;
-    const res = syncSourceToPosted(
-      current,
-      `mj:${id}`,
-      postedJournal !== null ? [postedJournal] : [],
-      {
-        ...(options.companions !== undefined ? { companions: options.companions } : {}),
-        reason: options.reason ?? (postedJournal === null ? `Deleted manual journal ${id}` : `Saved manual journal ${id}`),
-      },
-    );
-    current = res.ledger;
-  }
-  return current;
-}
-
-/**
- * Diff `beforeRuns` vs `afterRuns` by `run.id` and commit/reverse/repost ONLY
- * the pay runs that actually changed — so changing `payroll.accounts` later
- * NEVER retroactively moves already-posted historical pay runs (Principle P4).
- */
-export function syncPayRunsDiff<R extends { id: string }>(
-  ledger: StoredLedger,
-  region: "nz" | "au" | "us",
-  beforeRuns: readonly R[],
-  afterRuns: readonly R[],
-  buildJournalForRun: (run: R) => PostedJournal | null,
-  options: {
-    companions?: (journals: readonly PostedJournal[]) => PostedJournal[];
-    reason?: string;
-  } = {},
-): StoredLedger {
-  if (!isPersistedGl(ledger)) return ledger;
-  const prevById = new Map(beforeRuns.map((r) => [r.id, r]));
-  const nextById = new Map(afterRuns.map((r) => [r.id, r]));
-  const ids = new Set([...prevById.keys(), ...nextById.keys()]);
-
-  let current = ledger;
-  for (const id of ids) {
-    const prev = prevById.get(id);
-    const next = nextById.get(id);
-    if (prev !== undefined && next !== undefined && JSON.stringify(prev) === JSON.stringify(next)) {
-      continue;
-    }
-    const journal = next !== undefined ? buildJournalForRun(next) : null;
-    const res = syncSourceToPosted(
-      current,
-      `pay:${region}:${id}`,
-      journal !== null ? [journal] : [],
-      {
-        ...(options.companions !== undefined ? { companions: options.companions } : {}),
-        reason: options.reason ?? (journal === null ? `Deleted ${region.toUpperCase()} pay run ${id}` : `Posted ${region.toUpperCase()} pay run ${id}`),
-      },
-    );
-    current = res.ledger;
-  }
-  return current;
-}
-
-/**
- * Commit an explicit batch run (Depreciation, Disposal, FX Revaluation, Stock,
- * or Year-End Adjustments) into `ledger.posted` with optional watermark updates.
- */
-export function postExplicitBatch(
-  ledger: StoredLedger,
-  sourceRef: string,
-  journals: readonly PostedJournal[],
-  options: SyncSourceOptions = {},
-): { ledger: StoredLedger; created: LedgerEntry[]; reversals: LedgerEntry[] } {
-  return syncSourceToPosted(ledger, sourceRef, journals, options);
 }

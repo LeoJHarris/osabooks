@@ -1,5 +1,5 @@
 import { redraw } from "../app.js";
-import { bankLabel, confirmedDerivedJournalsNow, postDepreciationRun, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready } from "../books.js";
+import { bankLabel, confirmedDerivedJournalsNow, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready } from "../books.js";
 import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
 import { taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
@@ -292,9 +292,7 @@ function persistedGlPanel(): HTMLElement {
   depBtn.textContent = `Post depreciation to ${today()}`;
   depBtn.addEventListener("click", () => {
     void (async () => {
-      const n = await postDepreciationRun(today() as IsoDate);
-      await tellOnPage(n > 0 ? `Posted ${n} depreciation entr${n === 1 ? "y" : "ies"}.` : "No new depreciation to post.");
-      redraw("settings");
+      await runAndSay(() => postDepreciationRun(today() as IsoDate), "depreciation", "No new depreciation to post.");
     })();
   });
 
@@ -303,9 +301,7 @@ function persistedGlPanel(): HTMLElement {
   fxBtn.textContent = `Post FX revaluation (${today()})`;
   fxBtn.addEventListener("click", () => {
     void (async () => {
-      const n = await postFxRevaluationRun(today() as IsoDate);
-      await tellOnPage(n > 0 ? `Posted ${n} FX revaluation entr${n === 1 ? "y" : "ies"}.` : "No FX revaluation due for today.");
-      redraw("settings");
+      await runAndSay(() => postFxRevaluationRun(today() as IsoDate), "FX revaluation", "No FX revaluation to post.");
     })();
   });
 
@@ -315,9 +311,7 @@ function persistedGlPanel(): HTMLElement {
   yeBtn.textContent = `Post FY${fy} year-end adjustments`;
   yeBtn.addEventListener("click", () => {
     void (async () => {
-      const n = await postYearEndAdjustmentsRun(fy);
-      await tellOnPage(n > 0 ? `Posted ${n} year-end adjustment entr${n === 1 ? "y" : "ies"} for FY${fy}.` : `No year-end adjustments due for FY${fy}.`);
-      redraw("settings");
+      await runAndSay(() => postYearEndAdjustmentsRun(fy), `FY${fy} year-end adjustment`, `No year-end adjustments to post for FY${fy}.`);
     })();
   });
 
@@ -497,4 +491,21 @@ async function decide(line: Transaction, dated: IsoDate | undefined): Promise<vo
   }
   renderLockedArrivals();
   redraw("actionsBadge");
+}
+
+/**
+ * Run one of the explicit posting runs and say what it did: how many entries
+ * it posted, how many it left because their period is locked, or why it could
+ * not run. Before, a refusal left the button doing nothing at all.
+ */
+async function runAndSay(run: () => Promise<PostingRunResult>, what: string, none: string): Promise<void> {
+  try {
+    const { posted, locked } = await run();
+    const said = posted > 0 ? `Posted ${posted} ${what} entr${posted === 1 ? "y" : "ies"}.` : none;
+    const held = locked > 0 ? ` ${locked} in a locked period ${locked === 1 ? "was" : "were"} left as ${locked === 1 ? "it was" : "they were"}: move the lock date first to post ${locked === 1 ? "it" : "them"}.` : "";
+    await tellOnPage(said + held);
+  } catch (error) {
+    await tellOnPage(`Could not post ${what}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  redraw("settings");
 }

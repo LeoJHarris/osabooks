@@ -10,8 +10,8 @@ import { renderLeave } from "./payroll-leave.js";
 import { renderPortalAccessSection } from "./payroll-portal-ui.js";
 import { emailPayslip, employerName, openPayslips, payslipsFor } from "./payslips-ui.js";
 import { openPaymentFile } from "./payment-file-ui.js";
-import { betweenJournalsFor, nzPayRunJournalFor, payrollAccounts, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
-import { isPersistedGl, syncPayRunsDiff } from "../posted-gl.js";
+import { payrollAccounts, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { isPersistedGl } from "../posted-gl.js";
 import { taxYearOf } from "../tax-year.js";
 import { $, state } from "../state.js";
 import { savePart, partChanged } from "../store.js";
@@ -131,15 +131,9 @@ async function commitPayroll(payroll: PayrollData, what = "Payroll changed"): Pr
   // to the server skips a part that is the very object it last wrote, so a
   // change made in place was noted in History but never saved.
   payroll = { ...payroll };
+  // In Immutable General Ledger books the pay runs that changed are posted by
+  // the save itself (syncBankAndDocumentChangesToPosted), Undo included.
   state.ledger = { ...state.ledger, payroll };
-  state.ledger = syncPayRunsDiff(
-    state.ledger,
-    "nz",
-    before?.payRuns ?? [],
-    payroll.payRuns,
-    nzPayRunJournalFor,
-    { companions: betweenJournalsFor, reason: what },
-  );
   partChanged("payroll");
   state.persistent = await savePart(state.ledger, "payroll", "posted");
   await record("payroll", what, before, payroll);

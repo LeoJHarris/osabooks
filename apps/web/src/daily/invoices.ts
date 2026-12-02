@@ -134,6 +134,23 @@ const RECEIPT_ACCOUNT_KEY = "nzosa.receiptAccount";
  * the money would arrive there as a line of its own and be counted twice --
  * and not a control, tax or prepaid account.
  */
+/**
+ * A key naming one email send, for the server to recognise a repeat: a digest
+ * of what is sent and to whom, and the quarter-hour it was asked for in.
+ */
+async function sameSendKey(parts: readonly string[]): Promise<string> {
+  const quarter = Math.floor(Date.now() / (15 * 60 * 1000));
+  const bytes = new TextEncoder().encode(JSON.stringify(parts));
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex}:${quarter}`;
+  } catch {
+    // No digest to hand (an insecure page): each send its own, as before.
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+}
+
 function receiptAccounts(): { value: string; label: string }[] {
   // By the one list of types: a bank or a current asset. Matched on the word
   // "bank", Xero's 497 Bank Revaluations -- an expense -- was offered here.
@@ -1822,10 +1839,18 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
               return;
             }
             mail.disabled = true;
-            const idempotencyKey =
-              typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-                ? crypto.randomUUID()
-                : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            // The same email -- these books, this invoice, this address, these
+            // words -- asked for again within fifteen minutes is the same send:
+            // a retry after an answer that never arrived is not sent twice.
+            // A new key on every click, as before, never matched anything.
+            const idempotencyKey = await sameSendKey([
+              openCloudBookId(),
+              `${invoice.kind ?? "sale"}:${invoice.number}`,
+              message.to.trim().toLowerCase(),
+              message.subject,
+              message.body,
+              html,
+            ]);
             try {
               const res = await callFunction<{ sent?: boolean; error?: string }>("send-invoice", {
                 book: openCloudBookId(),
