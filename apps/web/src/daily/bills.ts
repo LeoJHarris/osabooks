@@ -17,6 +17,7 @@ import { approveBill, creditNoteSection, editBill, startNewBill, voidDocument } 
 import { addPayableFor } from "./standard-accounts-panel.js";
 import {
   accountEntityKey,
+  convertPoToBill,
   daysBetween,
   documentStatus,
   emptyEntityModel,
@@ -24,11 +25,13 @@ import {
   formatAmount,
   isPosted,
   localToday,
+  matchPoToBill,
+  nextPoNumber,
   documentKey,
   isForeign,
 } from "@nzosa/core";
-import type { DocumentStatus, Entity, Invoice, InvoiceBalance, OutsidePayment } from "@nzosa/core";
-import { booksCountry, booksCurrency, booksMoney, noSalesTax, sayTax } from "../country.js";
+import type { Cents, DocumentStatus, Entity, Invoice, InvoiceBalance, OutsidePayment, PurchaseOrder } from "@nzosa/core";
+import { booksCountry, booksCurrency, booksMoney, gstPercent, noSalesTax, sayTax } from "../country.js";
 import { openPaymentFile } from "./payment-file-ui.js";
 import { creditOnAccountSection } from "./credit-ui.js";
 import { openQuickEntry } from "./quick-entry.js";
@@ -45,6 +48,8 @@ import { openQuickEntry } from "./quick-entry.js";
 
 /** The bill whose payment is being recorded, or null. */
 let paying: string | null = null;
+/** Whether the New Purchase Order inline form is open. */
+let addingPo = false;
 
 const today = (): string => localToday();
 
@@ -151,52 +156,51 @@ export function renderBills(): void {
           "books on the bill date; matching its payment on Reconcile clears it.",
       ),
     );
-    return;
-  }
-  if (shown.length === 0) {
+  } else if (shown.length === 0) {
     body.append(note("Nothing here under this filter."));
-    return;
+  } else {
+    const several = billEntities().length > 1 && state.entityFilter === "";
+    const table = document.createElement("table");
+    table.className = "report-table owner-table match-table bills-table";
+    const head = document.createElement("thead");
+    head.innerHTML =
+      "<tr><th>Bill</th>" +
+      (several ? "<th>Entity</th>" : "") +
+      "<th>Date</th><th>Due</th><th>Total</th><th>Owing</th><th>Status</th><th></th></tr>";
+    const tbody = document.createElement("tbody");
+    for (const { bill, balance, status } of shown) {
+      const tr = document.createElement("tr");
+      tr.append(invoiceCell(bill, bill.number));
+      if (several) tr.append(nameCell(entityName(bill.entityId)));
+      const issued = nameCell(bill.issued);
+      issued.classList.add("report-date");
+      tr.append(issued);
+      const due = nameCell(bill.due ?? "");
+      due.classList.add("report-date");
+      if (status === "Overdue" && bill.due !== null) {
+        due.classList.add("match-off");
+        due.title = `${daysBetween(bill.due, now)} days overdue`;
+      }
+      tr.append(due);
+      tr.append(amountCell(documentMoney(bill, bill.total)));
+      const owing = amountCell(status === "Draft" || status === "Voided" ? "" : documentMoney(bill, balance.remaining));
+      tr.append(owing);
+      const statusCell = nameCell(status);
+      statusCell.className = `report-name bill-status bill-status-${status.toLowerCase().replace(/\s+/g, "-")}`;
+      tr.append(statusCell);
+      tr.append(actionsCell(bill, balance, status));
+      tbody.append(tr);
+
+      // Payments no bank line shows, under the bill they paid, each removable.
+      for (const [index, payment] of (bill.paidOutside ?? []).entries()) {
+        tbody.append(outsideRow(bill, payment, index, several));
+      }
+    }
+    table.append(head, tbody);
+    body.append(table);
   }
 
-  const several = billEntities().length > 1 && state.entityFilter === "";
-  const table = document.createElement("table");
-  table.className = "report-table owner-table match-table bills-table";
-  const head = document.createElement("thead");
-  head.innerHTML =
-    "<tr><th>Bill</th>" +
-    (several ? "<th>Entity</th>" : "") +
-    "<th>Date</th><th>Due</th><th>Total</th><th>Owing</th><th>Status</th><th></th></tr>";
-  const tbody = document.createElement("tbody");
-  for (const { bill, balance, status } of shown) {
-    const tr = document.createElement("tr");
-    tr.append(invoiceCell(bill, bill.number));
-    if (several) tr.append(nameCell(entityName(bill.entityId)));
-    const issued = nameCell(bill.issued);
-    issued.classList.add("report-date");
-    tr.append(issued);
-    const due = nameCell(bill.due ?? "");
-    due.classList.add("report-date");
-    if (status === "Overdue" && bill.due !== null) {
-      due.classList.add("match-off");
-      due.title = `${daysBetween(bill.due, now)} days overdue`;
-    }
-    tr.append(due);
-    tr.append(amountCell(documentMoney(bill, bill.total)));
-    const owing = amountCell(status === "Draft" || status === "Voided" ? "" : documentMoney(bill, balance.remaining));
-    tr.append(owing);
-    const statusCell = nameCell(status);
-    statusCell.className = `report-name bill-status bill-status-${status.toLowerCase().replace(/\s+/g, "-")}`;
-    tr.append(statusCell);
-    tr.append(actionsCell(bill, balance, status));
-    tbody.append(tr);
-
-    // Payments no bank line shows, under the bill they paid, each removable.
-    for (const [index, payment] of (bill.paidOutside ?? []).entries()) {
-      tbody.append(outsideRow(bill, payment, index, several));
-    }
-  }
-  table.append(head, tbody);
-  body.append(table);
+  body.append(purchaseOrdersSection());
 }
 
 function summary(
@@ -572,6 +576,258 @@ function billsBankFile(): void {
       ticked: dueBy(now)[i] === true,
     })),
   });
+}
+
+/**
+ * Purchase orders: non-posting commitments to suppliers that convert to Draft
+ * bills and support line-by-line quantity & amount matching against billed totals.
+ */
+function purchaseOrdersSection(): HTMLElement {
+  const section = document.createElement("section");
+  section.className = "purchase-orders-section";
+  section.style.marginTop = "2rem";
+
+  const header = document.createElement("div");
+  header.style.display = "flex";
+  header.style.alignItems = "center";
+  header.style.justifyContent = "space-between";
+  header.style.gap = "1rem";
+  header.style.marginBottom = "0.75rem";
+  const h3 = document.createElement("h3");
+  h3.textContent = "Purchase orders";
+  h3.style.margin = "0";
+  const addBtn = button(addingPo ? "Close PO form" : "+ New Purchase Order", () => {
+    addingPo = !addingPo;
+    redraw("bills");
+  });
+  header.append(h3, addBtn);
+  section.append(header);
+
+  const list = state.ledger.purchaseOrders ?? [];
+
+  if (addingPo) {
+    const form = document.createElement("div");
+    form.className = "invoice-editor";
+    const grid = document.createElement("div");
+    grid.className = "invoice-fields";
+    const field = (label: string, control: HTMLElement): void => {
+      const wrap = document.createElement("label");
+      const span = document.createElement("span");
+      span.textContent = label;
+      wrap.append(span, control);
+      grid.append(wrap);
+    };
+
+    const poNumber = nextPoNumber(list);
+    const numInput = document.createElement("input");
+    numInput.type = "text";
+    numInput.value = poNumber;
+    field("PO number", numInput);
+
+    const supplier = document.createElement("input");
+    supplier.type = "text";
+    supplier.placeholder = "Supplier name";
+    field("Supplier", supplier);
+
+    const ref = document.createElement("input");
+    ref.type = "text";
+    ref.placeholder = "Quote or job ref";
+    field("Reference", ref);
+
+    const delivery = document.createElement("input");
+    delivery.type = "date";
+    delivery.value = today();
+    field("Delivery date", delivery);
+
+    const desc = document.createElement("input");
+    desc.type = "text";
+    desc.placeholder = "Item or service description";
+    field("Description", desc);
+
+    const acct = document.createElement("select");
+    const expenseAccounts = state.chart
+      .filter((a) => /expense|cost|asset|direct/i.test(a.type))
+      .sort((a, b) => (a.code || a.name).localeCompare(b.code || b.name));
+    for (const a of expenseAccounts) {
+      const opt = document.createElement("option");
+      opt.value = a.code || a.name;
+      opt.textContent = `${a.code ? `${a.code} ` : ""}${a.name}`;
+      acct.append(opt);
+    }
+    field("Account", acct);
+
+    const qty = document.createElement("input");
+    qty.type = "number";
+    qty.min = "0.01";
+    qty.step = "any";
+    qty.value = "1";
+    field("Quantity", qty);
+
+    const unitPrice = document.createElement("input");
+    unitPrice.type = "text";
+    unitPrice.placeholder = "0.00";
+    field("Unit price (excl. tax)", unitPrice);
+
+    const gstRate = document.createElement("select");
+    const taxLabel = sayTax("GST");
+    const defaultRate = noSalesTax() ? 0 : gstPercent();
+    const rateChoices: readonly (readonly [string, string])[] = noSalesTax()
+      ? [["0", "No tax"]]
+      : [[String(defaultRate), `${defaultRate}% ${taxLabel}`], ["0", `No ${taxLabel} (0%)`]];
+    for (const [val, lbl] of rateChoices) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = lbl;
+      gstRate.append(opt);
+    }
+    field(noSalesTax() ? "Tax" : taxLabel, gstRate);
+
+    form.append(grid);
+
+    const actions = document.createElement("div");
+    actions.className = "invoice-actions";
+    const savePo = button("Save Draft PO", async () => {
+      const sup = supplier.value.trim();
+      const d = desc.value.trim();
+      const q = Number(qty.value);
+      const unitCents = Math.round(Number(unitPrice.value.replace(/[$,\s]/g, "")) * 100);
+      if (sup === "") return await tellOnPage("Enter a supplier name.");
+      if (d === "") return await tellOnPage("Enter a line description.");
+      if (!Number.isFinite(q) || q <= 0) return await tellOnPage("Quantity must be greater than zero.");
+      if (!Number.isFinite(unitCents) || unitCents <= 0) return await tellOnPage("Enter a valid unit price.");
+      const ratePct = Number(gstRate.value);
+      const net = Math.round(q * unitCents) as Cents;
+      const tax = Math.round((net * ratePct) / 100) as Cents;
+      const gross = (net + tax) as Cents;
+      const po: PurchaseOrder = {
+        number: numInput.value.trim() || poNumber,
+        supplier: sup,
+        reference: ref.value.trim(),
+        issued: today(),
+        deliveryDate: delivery.value || null,
+        currency: booksCurrency(),
+        status: "Draft",
+        lines: [
+          {
+            description: d,
+            accountCode: acct.value,
+            taxType: ratePct > 0 ? `${ratePct}% ${taxLabel} on Expenses` : `No ${taxLabel}`,
+            quantity: q,
+            unitPrice: unitCents as Cents,
+            net,
+            tax,
+            gross,
+          },
+        ],
+        total: gross,
+        tax,
+      };
+      state.ledger = { ...state.ledger, purchaseOrders: [...list, po] };
+      state.persistent = await savePart(state.ledger);
+      addingPo = false;
+      noteBriefly(`Saved purchase order ${po.number}.`);
+      redraw("bills");
+    });
+    savePo.className = "primary";
+    actions.append(savePo, button("Cancel", () => { addingPo = false; redraw("bills"); }));
+    form.append(actions);
+    section.append(form);
+  }
+
+  if (list.length === 0) {
+    if (!addingPo) {
+      section.append(note("No purchase orders yet. Create one to track supplier orders and match them against incoming bills."));
+    }
+    return section;
+  }
+
+  const table = document.createElement("table");
+  table.className = "report-table owner-table match-table bills-table";
+  const head = document.createElement("thead");
+  head.innerHTML = "<tr><th>PO #</th><th>Supplier</th><th>Issued</th><th>Delivery</th><th>Total</th><th>Status</th><th></th></tr>";
+  const tbody = document.createElement("tbody");
+
+  const updatePo = async (target: PurchaseOrder, updated: PurchaseOrder, msg: string): Promise<void> => {
+    const next = (state.ledger.purchaseOrders ?? []).map((p) => (p === target ? updated : p));
+    state.ledger = { ...state.ledger, purchaseOrders: next };
+    state.persistent = await savePart(state.ledger);
+    noteBriefly(msg);
+    redraw("bills");
+  };
+
+  for (const po of [...list].reverse()) {
+    const tr = document.createElement("tr");
+    tr.append(nameCell(po.number), nameCell(po.supplier));
+    const issued = nameCell(po.issued);
+    issued.classList.add("report-date");
+    const deliv = nameCell(po.deliveryDate ?? "");
+    deliv.classList.add("report-date");
+    tr.append(issued, deliv, amountCell(money(po.total)), nameCell(po.status));
+
+    const act = document.createElement("td");
+    act.className = "report-amount bill-actions";
+    if (po.status === "Draft") {
+      const app = button("Approve", () => void updatePo(po, { ...po, status: "Approved" }, `Approved ${po.number}.`));
+      app.className = "primary";
+      act.append(app);
+      act.append(button("Cancel", () => void updatePo(po, { ...po, status: "Cancelled" }, `Cancelled ${po.number}.`)));
+    }
+    if (po.status === "Approved" || po.status === "Sent") {
+      const conv = button("Convert to Bill", async () => {
+        const existingBills = (state.ledger.invoices ?? []).filter((i) => i.kind === "purchase");
+        const billNumber = `BILL-${String(existingBills.length + 1).padStart(4, "0")}`;
+        const entityId = state.entityFilter || billEntities()[0]?.id;
+        const rawBill = convertPoToBill(po, { billNumber, issued: today() });
+        const bill: Invoice = entityId !== undefined ? { ...rawBill, entityId } : rawBill;
+        const billedDoc = documentKey(bill);
+        state.ledger = {
+          ...state.ledger,
+          invoices: [...(state.ledger.invoices ?? []), bill],
+          purchaseOrders: (state.ledger.purchaseOrders ?? []).map((p) =>
+            p === po ? { ...p, status: "Billed", billedDocument: billedDoc } : p,
+          ),
+        };
+        state.persistent = await savePart(state.ledger, "invoices");
+        state.persistent = await savePart(state.ledger);
+        noteBriefly(`Created Draft bill ${bill.number} from ${po.number}.`);
+        redraw("bills");
+      });
+      conv.className = "primary";
+      act.append(conv);
+    }
+    if (po.billedDocument !== undefined) {
+      act.append(
+        button("Check vs Bill", () => {
+          const bill = (state.ledger.invoices ?? []).find((i) => documentKey(i) === po.billedDocument);
+          if (bill === undefined) {
+            void tellOnPage(`Linked bill (${po.billedDocument}) was not found.`);
+            return;
+          }
+          const result = matchPoToBill(po, bill);
+          if (result.matched) {
+            void tellOnPage(`${po.number} matches bill ${bill.number} exactly (${money(result.orderedTotal)}).`);
+          } else {
+            const detail = result.lineVariances
+              .map(
+                (v) =>
+                  `Line ${v.lineIndex + 1} (${v.description}): ordered qty ${v.orderedQty} (${money(v.orderedGross)}), ` +
+                  `billed qty ${v.billedQty} (${money(v.billedGross)}), variance ${money(v.variance)}`,
+              )
+              .join("\n");
+            void tellOnPage(
+              `${po.number} vs ${bill.number} variance: ${money(result.totalVariance)}` +
+                (detail !== "" ? `\n${detail}` : ""),
+            );
+          }
+        }),
+      );
+    }
+    tr.append(act);
+    tbody.append(tr);
+  }
+  table.append(head, tbody);
+  section.append(table);
+  return section;
 }
 
 export function wireBills(): void {
