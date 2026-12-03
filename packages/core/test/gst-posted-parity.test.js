@@ -160,3 +160,20 @@ test("an invoice taxed at a rate worded another country's way is still on the po
   const taxed = journal.lines.filter((l) => l.taxBase !== undefined);
   assert.deepEqual(taxed.map((l) => [l.taxType, l.taxBase]), [["OUTPUT2", 1100]]);
 });
+
+test("a converted bank line keeps its own currency, amount and rate through posting and reading back", async () => {
+  const { postTransaction, fromPostedJournal, toPostedJournal, commitEntries, emptyPostedPart, activeEntries } = await import("../dist/index.js");
+  const usd = line("u1", "2026-05-03", -16000, "429", {
+    extras: { fxCurrency: "USD", fxAmount: "-10000", fxRate: "1.6" },
+  });
+  const journal = postTransaction(usd, [{ amount: -16000, code: "429", classification: { side: "purchases", treatment: "standard" } }]);
+  const bank = journal.lines.find((l) => l.accountCode === "Cheque");
+  assert.deepEqual(bank.fx, { currency: "USD", amount: -10000, rate: 1.6 });
+  const draft = fromPostedJournal(journal, { sourceRef: "tx:u1", accountMeta: () => ({ accountType: "bank", entityId: "" }) });
+  const { posted } = commitEntries({ ...emptyPostedPart(), migratedAt: "2026-12-03T00:00:00Z" }, [draft], { postedAt: "2026-12-03T00:00:00Z" });
+  const back = toPostedJournal(activeEntries(posted)[0]);
+  assert.deepEqual(back.lines.find((l) => l.accountCode === "Cheque").fx, { currency: "USD", amount: -10000, rate: 1.6 });
+  // A line in the books' own currency carries none.
+  const nzd = postTransaction(line("n1", "2026-05-03", -1000, "429"), [{ amount: -1000, code: "429", classification: { side: "purchases", treatment: "standard" } }]);
+  assert.equal(nzd.lines.find((l) => l.accountCode === "Cheque").fx, undefined);
+});
