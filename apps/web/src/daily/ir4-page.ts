@@ -143,6 +143,7 @@ export function renderIr4Page(): void {
   pick.className = "page-actions";
   if (list.length > 1) {
     const who = document.createElement("select");
+    who.setAttribute("aria-label", "Company");
     for (const e of list) {
       const option = document.createElement("option");
       option.value = e.id;
@@ -157,6 +158,7 @@ export function renderIr4Page(): void {
     pick.append(who);
   }
   const when = document.createElement("select");
+  when.setAttribute("aria-label", "Year");
   for (const y of years) {
     const option = document.createElement("option");
     option.value = String(y);
@@ -221,6 +223,7 @@ export function renderIr4Page(): void {
   for (const a of income) {
     const tr = document.createElement("tr");
     const select = document.createElement("select");
+    select.setAttribute("aria-label", `What ${a.code} ${a.name} is`);
     const held = inputs.classes[a.code] ?? defaultIr4IncomeClass(a);
     for (const [value, label] of IR4_INCOME_CLASSES) {
       const option = document.createElement("option");
@@ -258,6 +261,7 @@ export function renderIr4Page(): void {
   for (const a of expenses) {
     const tr = document.createElement("tr");
     const select = document.createElement("select");
+    select.setAttribute("aria-label", `What ${a.code} ${a.name} is`);
     const held = inputs.placements[a.code] ?? defaultIr4ExpensePlacement(a);
     for (const [value, label] of IR4_EXPENSE_PLACEMENTS) {
       const option = document.createElement("option");

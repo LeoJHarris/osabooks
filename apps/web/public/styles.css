@@ -1776,7 +1776,8 @@ main:has(#page-check:not([hidden])) { max-width: none; }
    says on hover that the answer can be changed. */
 .code-invoice .invoice-matched {
   font-weight: 600;
-  color: #1f6f4a;
+  /* The theme's green, which lightens in dark mode: a fixed dark green read at 2.6:1 there. */
+  color: var(--in, #1f6f4a);
   background: none;
   border: 0;
   padding: 0;
@@ -2259,7 +2260,8 @@ details.fold-section > :last-child { margin-bottom: 0; }
 /* A table wider than its page scrolls within itself. */
 .wide-table { overflow-x: auto; max-width: 100%; }
 /* A report's chosen dates, and the year-earlier choice, beside its year. */
-.report-dates { display: inline-flex; align-items: center; gap: 6px; }
+/* Wraps on a phone: from and to side by side ran past the edge at 375px. */
+.report-dates { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; }
 .report-compare { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 /* Payslips shown on the page, to print or save. */
 .ask-on-page.payslip-view { width: min(760px, 94vw); max-width: none; }
@@ -2492,7 +2494,8 @@ tr.job-open td { background: var(--accent-soft, #eef4fa); }
 .dashboard-said { font-size: 0.85rem; color: var(--muted); }
 .dashboard-said.dashboard-stale { color: var(--warn, #b45309); }
 .dashboard-title { margin: 0 0 0.8rem; }
-.dashboard-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem 1.4rem; }
+/* Two panels side by side where they fit; on a phone the column is the width there is, not 22rem past it. */
+.dashboard-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: 1rem 1.4rem; }
 .dashboard-panel { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
   padding: 0.4rem 1rem 0.8rem; margin: 0 0 1rem; min-width: 0; }
 .dashboard-panel .chart-heading { margin-top: 0.6rem; }
@@ -2865,6 +2868,9 @@ body.page-opening { cursor: progress; }
   background: var(--surface-2);
 }
 
+/* "a" too: dark mode's link colour (:root:not(...) a) outranked the class
+   alone and painted the active link the colour of its own background. */
+a.import-subnav-link.active,
 .import-subnav-link.active {
   background: var(--accent);
   color: var(--accent-text);
