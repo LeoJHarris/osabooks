@@ -11,7 +11,7 @@ import {
   gstAccountsFrom,
   postInvoice,
   postTransaction,
-  postTransfer,
+  postTransferLegs,
   taxTypeFromRate,
 } from "./posting.js";
 import type { PostedJournal, PostingOptions } from "./posting.js";
@@ -212,7 +212,7 @@ export function postLedger(options: PostLedgerOptions): PostedJournal[] {
     if (leg === undefined || partner === undefined) continue;
     // Both halves are recorded, so take the outgoing one and ignore its mirror.
     if (leg.amount >= 0) continue;
-    transferJournals.push(postTransfer({ from: leg, to: partner }, posting));
+    transferJournals.push(...postTransferLegs({ from: leg, to: partner }, posting));
     postedAsTransfer.add(leg.id);
     postedAsTransfer.add(partner.id);
   }

@@ -47,6 +47,7 @@ import { chosenStartDate } from "./migrate/onboarding-state.js";
 import {
   agentStatementJournal,
   agentStatementProblems,
+  assertFxRatesPresent,
   DEFAULT_ENTITY_NAME,
   chartTreatments,
   codingCounts,
@@ -2056,7 +2057,11 @@ export function postedLineOwners(): (journal: PostedJournal) => (string | undefi
     isBank: (code: string) => held.has(code),
     stored: (id: string) => stored[id],
   };
-  return (journal) => lineOwners(journal, options);
+  return (journal) => {
+    const derived = lineOwners(journal, options);
+    // Principle P9: honour frozen entityId on Persisted-GL lines so entity reassignments don't shift history.
+    return journal.lines.map((line, i) => (line.entityId && line.entityId !== "" ? line.entityId : derived[i]));
+  };
 }
 
 /**
@@ -3441,7 +3446,7 @@ export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRu
   const start = state.ledger;
   if (start.posted?.migratedAt === undefined) return { posted: 0, locked: 0 };
   const yearEndDate = taxYearEnd(year);
-  const nextYearStart = `${year}-04-01`;
+  const nextYearStart = taxYearStart(year + 1);
   const isYearEnd = (j: { adjusting?: boolean; source: string }): boolean =>
     j.adjusting === true && (j.source === "adjustment" || j.source === "fx");
   const base = postedJournals({ includeProvisional: false }).filter(
@@ -3574,6 +3579,7 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
   for (const id of changedKeys(keyedById(prev.auPayroll?.payRuns), keyedById(ledger.auPayroll?.payRuns))) want(`au-payroll:${id}`, `pay:au:${id}`);
   for (const id of changedKeys(keyedById(prev.usPayroll?.payRuns), keyedById(ledger.usPayroll?.payRuns))) want(`manual:us-payrun-${id}`, `pay:us:${id}`);
   for (const id of changedKeys(keyedById(prev.agentStatements), keyedById(ledger.agentStatements))) want(`manual:agent-${id}`, `agent:${id}`);
+  for (const id of changedKeys(keyedById(prev.stockAdjustments), keyedById(ledger.stockAdjustments))) want(`stock-adj:${id}`);
 
   // A sale is worked out from the asset and what it sold for.
   const disposalOf = (books: StoredLedger): Record<string, unknown> =>
@@ -3589,6 +3595,38 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
   state.ledger = ledger;
   let current = ledger;
   try {
+    // Principle P9: refuse silent 1:1 posting when a changed foreign bank line
+    // or posted foreign document has no exchange rate loaded.
+    const foreignCurrencies: string[] = [];
+    const overridesNow = ledger.overrides ?? {};
+    const matchesNow = ledger.invoiceMatches ?? {};
+    for (const id of lines) {
+      const baseId = bankLineOf(id);
+      const isPosting =
+        overridesNow[baseId]?.confirmed === true ||
+        overridesNow[id]?.confirmed === true ||
+        (matchesNow[id] ?? "") !== "" ||
+        (matchesNow[baseId] ?? "") !== "";
+      if (!isPosting) continue;
+      const tx = ledger.transactions.find((t) => t.id === baseId);
+      if (tx?.currency) foreignCurrencies.push(tx.currency);
+    }
+    for (const key of new Set([...prevDocs.keys(), ...nextDocs.keys()])) {
+      if (JSON.stringify(prevDocs.get(key)) === JSON.stringify(nextDocs.get(key))) continue;
+      const inv = nextDocs.get(key);
+      if (inv !== undefined && inv.status !== "Draft" && inv.status !== "Voided" && inv.currency) {
+        foreignCurrencies.push(inv.currency);
+      }
+    }
+    if (foreignCurrencies.length > 0) {
+      try {
+        assertFxRatesPresent(foreignCurrencies, booksCurrency(), fxRates());
+      } catch (fxErr) {
+        state.ledger = prev;
+        throw new LockedChange((fxErr as Error).message);
+      }
+    }
+
     const derived = derivedJournalsNow();
 
     // A realised exchange difference is named after its document and the

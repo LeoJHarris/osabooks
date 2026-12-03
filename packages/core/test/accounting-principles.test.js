@@ -339,3 +339,123 @@ test("P10: Bank transfer straddling balance date (31 Mar -> 1 Apr) posts via Tra
     .reduce((s, l) => s + l.amount, 0);
   assert.equal(clearingNet, 0);
 });
+
+test("P1: postTransfer & postTransferLegs balance even without exchangeAccount; checkManualJournal rejects fractional cents", async () => {
+  const { postTransfer, postTransferLegs, checkManualJournal } = await import("../dist/index.js");
+  const base = {
+    currency: "NZD", serial: "", trn: "", particulars: "", code: "", reference: "",
+    otherParty: "Wise", origin: "", type: "", batch: "", otherPartyAccount: "",
+    source: { importer: "wise", file: "w.csv" },
+  };
+  const from = { ...base, id: "fx-out", date: "2026-03-31", amount: -100000, account: "bnz", extras: { fxCurrency: "USD" } };
+  const to = { ...base, id: "fx-in", date: "2026-04-01", amount: 98500, account: "usd-bank", extras: { fxCurrency: "USD" } };
+  const single = postTransfer({ from, to });
+  assert.equal(single.lines.reduce((s, l) => s + l.amount, 0), 0);
+  const legs = postTransferLegs({ from, to });
+  assert.equal(legs[0].lines.reduce((s, l) => s + l.amount, 0), 0);
+  assert.equal(legs[1].lines.reduce((s, l) => s + l.amount, 0), 0);
+  assert.equal(
+    [...legs[0].lines, ...legs[1].lines].filter((l) => l.accountCode === "899").reduce((s, l) => s + l.amount, 0),
+    0,
+  );
+
+  const problems = checkManualJournal({
+    id: "mj-frac", date: "2026-05-01", narration: "Bad cents",
+    lines: [{ code: "200", amount: 10.5 }, { code: "090", amount: -10.5 }],
+  });
+  assert.ok(problems.some((p) => /whole cents/i.test(p.message)));
+});
+
+test("P4/P7: disposalJournals respects explicit accumulatedDepreciationAccountCode", async () => {
+  const { disposalJournals } = await import("../dist/index.js");
+  const chart = [
+    { code: "710", name: "Computer Equipment", type: "Fixed Asset" },
+    { code: "711", name: "Less Accumulated Depreciation on Computer Equipment", type: "Fixed Asset" },
+    { code: "799", name: "Less Accumulated Depreciation — Custom", type: "Fixed Asset" },
+    { code: "470", name: "Loss on Sale of Fixed Assets", type: "Expense" },
+  ];
+  const assets = [{
+    number: "FA-1", name: "Server", type: "Computer Equipment", status: "Disposed",
+    purchased: "2024-04-01", depreciationFrom: "2024-04-01", cost: 100000, rate: 50,
+    method: "DV", averaging: "Full month", disposed: "2025-10-01",
+    accumulatedDepreciationAccountCode: "799",
+  }];
+  const tx = [{ id: "t1", date: "2025-10-01", amount: 10000, account: "090", currency: "NZD", serial: "", trn: "", particulars: "", code: "", reference: "", otherParty: "", origin: "", type: "", batch: "", otherPartyAccount: "", source: { importer: "bnz", file: "a.csv" } }];
+  const journals = disposalJournals({ assets, proceeds: { "FA-1": 20000 }, transactions: tx, chart });
+  assert.equal(journals.length, 1);
+  assert.ok(journals[0].lines.some((l) => l.accountCode === "799"), "disposal must reverse explicit contra account 799");
+  assert.ok(!journals[0].lines.some((l) => l.accountCode === "711"), "must not fall back to fuzzy 711");
+});
+
+test("P9: assertFxRatesPresent rejects zero rates", async () => {
+  const { assertFxRatesPresent } = await import("../dist/index.js");
+  assert.throws(() => assertFxRatesPresent(["USD"], "NZD", { USD: [{ date: "2026-01-01", rate: 0 }] }), /Missing exchange rates for USD/);
+});
+
+test("P10: postLedger routes cross-date transfers via 899 and cashFlowStatement keeps in-transit in operating", async () => {
+  const { postLedger, cashFlowStatement } = await import("../dist/index.js");
+  const base = {
+    currency: "NZD", serial: "", trn: "", particulars: "", code: "", reference: "",
+    otherParty: "Transfer", origin: "", type: "", batch: "", otherPartyAccount: "",
+    source: { importer: "bnz", file: "a.csv" },
+  };
+  const from = { ...base, id: "tx-a", date: "2026-03-31", amount: -25000, account: "bnz-1" };
+  const to = { ...base, id: "tx-b", date: "2026-04-01", amount: 25000, account: "bnz-2" };
+  const journals = postLedger({
+    transactions: [from, to],
+    chart: [],
+    invoices: [],
+    settled: new Map(),
+    byId: new Map([[from.id, from], [to.id, to]]),
+    bankLabels: new Map([["bnz-1", "BNZ 1"], ["bnz-2", "BNZ 2"]]),
+    codeOf: () => "",
+    manualJournals: [],
+    transfers: { "tx-a": "tx-b", "tx-b": "tx-a" },
+    classify: () => ({ treatment: "out-of-scope", side: "none" }),
+  });
+  assert.equal(journals.length, 2);
+  assert.equal(journals[0].date, "2026-03-31");
+  assert.equal(journals[1].date, "2026-04-01");
+  assert.ok(journals[0].lines.some((l) => l.accountCode === "899"));
+
+  const cf = cashFlowStatement({
+    transactions: [from, to],
+    period: { from: "2025-04-01", to: "2026-03-31" },
+    banks: new Set(["bnz-1", "bnz-2"]),
+    transfers: { "tx-a": "tx-b", "tx-b": "tx-a" },
+    codeOf: () => "200",
+    typeOf: () => "Revenue",
+  });
+  const op = cf.sections.find((s) => s.activity === "operating");
+  const fin = cf.sections.find((s) => s.activity === "financing");
+  assert.ok(op.lines.some((l) => /in transit/i.test(l.label)));
+  assert.equal(fin.lines.length, 0);
+});
+
+test("P4/P8/P9: toPostedJournal preserves frozen accountType, entityId, claimIn and Balance Sheet honours frozen accountType", async () => {
+  const { emptyPostedPart, commitEntries, postedPartToJournals, computeBalanceSheet } = await import("../dist/index.js");
+  const posted = commitEntries(emptyPostedPart("2026-04-01T00:00:00Z"), [{
+    sourceRef: "tx:frozen-1",
+    date: "2026-05-01",
+    claimIn: "2026-06-30",
+    narration: "Equipment purchase",
+    source: "bank",
+    taxBasis: "both",
+    lines: [
+      { accountCode: "bnz", accountName: "BNZ", accountType: "Bank", entityId: "ent-1", amount: -100000, taxType: "NONE", description: "" },
+      { accountCode: "710", accountName: "Equipment", accountType: "Fixed Asset", entityId: "ent-1", amount: 100000, taxType: "NONE", description: "" },
+    ],
+  }], { postedAt: "2026-05-01T00:00:00Z" }).posted;
+
+  const journals = postedPartToJournals(posted);
+  assert.equal(journals[0].claimIn, "2026-06-30");
+  assert.equal(journals[0].lines[1].accountType, "Fixed Asset");
+  assert.equal(journals[0].lines[1].entityId, "ent-1");
+
+  // Even if the user later changes account 710's type in the live chart to Expense,
+  // Balance Sheet must still classify the frozen entry as a Non-Current / Fixed Asset.
+  const mutatedChart = [{ code: "710", name: "Equipment", type: "Expense" }];
+  const bs = computeBalanceSheet({ asAt: "2026-05-31", journals, chart: mutatedChart });
+  assert.equal(bs.imbalance, 0);
+  assert.ok(bs.nonCurrentAssets.lines.some((l) => l.code === "710" && l.closing === 100000));
+});

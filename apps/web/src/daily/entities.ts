@@ -2899,15 +2899,17 @@ function setTreatment(label: string, rate: string): void {
   // RuleSet is the shape core consumes; the file carries GST fields alongside
   // it, which is why the app works in terms of RuleFileShape throughout.
   state.rules = { ...file, codeTreatments } as RuleSet;
-  void record(
-    "codeTreatment",
-    `${label} GST set to ${rate === "" ? "not set" : rate + "%"}`,
-    wasTreated,
-    codeTreatments[label] ?? null,
-    label,
-  );
   reclassify();
-  void persistRules().then(() => redraw("entities"));
+  void persistRules().then(async () => {
+    await record(
+      "codeTreatment",
+      `${label} GST set to ${rate === "" ? "not set" : rate + "%"}`,
+      wasTreated,
+      codeTreatments[label] ?? null,
+      label,
+    );
+    redraw("entities");
+  });
 }
 
 /** What the kind of entity changes about a loss, in the books' country. */

@@ -323,7 +323,7 @@ function openAdjustModal(stocked: readonly Item[], tracked: ReturnType<typeof st
     void savePart(state.ledger).then(async (persistent) => {
       state.persistent = persistent;
       const itemName = stocked.find((i) => i.id === adj.itemId)?.name ?? adj.itemId;
-      await record("stock", `Stock adjustment (${reason}): ${itemName} (${quantityDelta > 0 ? "+" : ""}${quantityDelta})`, before, next);
+      await record("stockAdjustments", `Stock adjustment (${reason}): ${itemName} (${quantityDelta > 0 ? "+" : ""}${quantityDelta})`, before, next);
       reclassify();
       finish();
       redraw("items");

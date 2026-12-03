@@ -2,6 +2,7 @@ import { redraw } from "../app.js";
 import { bookYears, record } from "../books.js";
 import { taxYearStart } from "../tax-year.js";
 import { booksCurrency, booksLocale } from "../country.js";
+import { LockedChange, ReadOnlyChange } from "../lock.js";
 import { $, state } from "../state.js";
 import { save, savePart } from "../store.js";
 import { askOnPage, escapeHtml, note, tellOnPage } from "../ui.js";
@@ -108,6 +109,7 @@ function currencySection(body: HTMLElement, currency: string, use: { from: strin
         await keepRates({ ...held(), [currency]: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)) }, `${got.length} ${currency} rates fetched, ${got[0]!.date} to ${got[got.length - 1]!.date}`);
       })
       .catch(async (error: unknown) => {
+        if (error instanceof LockedChange || error instanceof ReadOnlyChange) throw error;
         await tellOnPage(`The rates could not be fetched: ${(error as Error).message || "no answer"}. Type them in below instead.`);
         redraw("currencies");
       });

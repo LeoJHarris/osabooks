@@ -183,7 +183,7 @@ export function cashFlowStatement(options: CashFlowOptions): CashFlowStatement {
 
   if (inTransit !== 0) {
     sums.set("Transfers between these accounts, in transit at the period's edge", {
-      activity: "financing",
+      activity: "operating",
       amount: inTransit,
     });
   }

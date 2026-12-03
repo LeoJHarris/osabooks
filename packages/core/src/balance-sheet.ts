@@ -263,6 +263,8 @@ export function computeBalanceSheet(options: {
   // The same, before the current financial year began: earlier years' profit.
   const earlierOf = new Map<string, Cents>();
   const nameOf = new Map<string, string>();
+  // Principle P4: honour frozen accountType from Persisted-GL lines over mutable chart types.
+  const frozenTypeOf = new Map<string, string>();
   const yearFrom = options.currentYearFrom;
 
   for (const journal of journals) {
@@ -276,6 +278,9 @@ export function computeBalanceSheet(options: {
       movementOf.set(code, (movementOf.get(code) ?? 0) + line.amount);
       if (earlier) earlierOf.set(code, (earlierOf.get(code) ?? 0) + line.amount);
       if (!nameOf.has(code)) nameOf.set(code, line.accountName || code);
+      if (line.accountType && !frozenTypeOf.has(code) && placeOfType(line.accountType) !== null) {
+        frozenTypeOf.set(code, line.accountType);
+      }
     }
   }
 
@@ -302,8 +307,9 @@ export function computeBalanceSheet(options: {
     // for, posted by name: that belongs with the assets it wears down.
     const banks = options.bankAccounts;
     const isBank = banks === undefined ? () => false : Array.isArray(banks) ? (c: string) => (banks as readonly string[]).includes(c) : (c: string) => (banks as ReadonlySet<string>).has(c);
-    const missing = account === undefined && !/accumulated depreciation/i.test(code) && looksLikeChartCode(code) && !isBank(code);
-    const type = missing ? "" : account?.type ?? (/accumulated depreciation/i.test(code) ? "Fixed Asset" : "Bank");
+    const frozen = frozenTypeOf.get(code);
+    const missing = frozen === undefined && account === undefined && !/accumulated depreciation/i.test(code) && looksLikeChartCode(code) && !isBank(code);
+    const type = missing ? "" : frozen ?? account?.type ?? (/accumulated depreciation/i.test(code) ? "Fixed Asset" : "Bank");
     const gathered = options.shareholderCurrentAccounts;
     if (
       (gathered === true || (typeof gathered === "function" && gathered(code))) &&

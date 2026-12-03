@@ -115,6 +115,10 @@ export function checkManualJournal(journal: ManualJournal): ManualJournalProblem
     });
   }
   for (const line of lines) {
+    if (!Number.isInteger(line.amount)) {
+      problems.push({ id: journal.id, message: "amounts must be whole cents" });
+      break;
+    }
     if (line.code.trim() === "") {
       problems.push({ id: journal.id, message: "a line has no account" });
       break;
