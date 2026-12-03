@@ -23,6 +23,7 @@ import { isPersistedGl } from "../posted-gl.js";
 import { activeEntries, formatJournalNumber } from "@nzosa/core";
 import {
   recordFiledReturn,
+  confirmedVarianceInput,
   varianceInput,
   accountsFor,
   accountsForEditing,
@@ -2534,35 +2535,50 @@ function renderJournal(body: HTMLElement, year: number): void {
     body.append(bar);
 
     if (showAuditReversals) {
-      const entries = activeEntries(posted, { includeReversals: true }).filter(
-        (e) => e.date >= from && e.date <= to,
-      );
+      const ent = state.entityFilter;
+      const entries = activeEntries(posted, { includeReversals: true })
+        .filter((e) => e.date >= from && e.date <= to)
+        .map((e) => ({
+          entry: e,
+          lines: ent === "" ? e.lines : e.lines.filter((l) => l.entityId === "" || l.entityId === ent),
+        }))
+        .filter((x) => x.lines.length > 0);
       const revTable = document.createElement("table");
       revTable.className = "report-table";
       revTable.innerHTML =
-        "<thead><tr><th>Journal #</th><th>Date</th><th>Source</th><th>Narration</th><th>Posted by</th><th>Status</th></tr></thead>";
+        "<thead><tr><th>Journal #</th><th>Date</th><th>Account</th><th>Description</th><th>Debit</th><th>Credit</th><th>Posted by</th><th>Status</th></tr></thead>";
       const tb = document.createElement("tbody");
-      for (const e of entries) {
-        const tr = document.createElement("tr");
+      for (const { entry: e, lines } of entries) {
+        const reversedSeq = e.reversesId !== undefined ? posted.entries[e.reversesId]?.seq : undefined;
         const status =
           e.reversesId !== undefined
-            ? "Reversal"
+            ? `Reversal${reversedSeq !== undefined ? ` of ${formatJournalNumber(reversedSeq)}` : ""}`
             : e.id in posted.reversals
               ? "Reversed"
               : "Active";
-        for (const text of [
-          formatJournalNumber(e.seq),
-          e.date,
-          e.source,
-          e.narration,
-          e.postedBy ?? "",
-          status,
-        ]) {
-          const td = document.createElement("td");
-          td.textContent = text;
-          tr.append(td);
-        }
-        tb.append(tr);
+        lines.forEach((line, idx) => {
+          const tr = document.createElement("tr");
+          if (e.reversesId !== undefined || e.id in posted.reversals) tr.className = "muted";
+          const debit = line.amount > 0 ? money(line.amount) : "";
+          const credit = line.amount < 0 ? money(-line.amount) : "";
+          const cells: [string, string][] = [
+            [idx === 0 ? formatJournalNumber(e.seq) : "", "report-note"],
+            [idx === 0 ? e.date : "", "report-note"],
+            [`${line.accountCode} ${line.accountName}`.trim(), "report-name"],
+            [line.description || (idx === 0 ? e.narration : ""), "report-note"],
+            [debit, "report-amount"],
+            [credit, "report-amount"],
+            [idx === 0 ? (e.postedBy ?? "") : "", "report-note"],
+            [idx === 0 ? status : "", "report-note"],
+          ];
+          for (const [text, cls] of cells) {
+            const td = document.createElement("td");
+            td.className = cls;
+            td.textContent = text;
+            tr.append(td);
+          }
+          tb.append(tr);
+        });
       }
       revTable.append(tb);
       body.append(revTable);
@@ -3402,17 +3418,7 @@ let gstBoxFocus: "sales" | "purchases" | "late" | null = null;
 let gstIncludeUnconfirmed = false;
 
 function gstVarianceInput(): ReturnType<typeof varianceInput> {
-  const base = varianceInput();
-  if (gstIncludeUnconfirmed) return base;
-  const overrides = state.ledger.overrides ?? {};
-  const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
-  const transfers = state.ledger.transfers ?? {};
-  return {
-    ...base,
-    transactions: base.transactions.filter(
-      (t) => overrides[t.id]?.confirmed === true || settled.has(t.id) || t.id in transfers,
-    ),
-  };
+  return confirmedVarianceInput({ includeUnconfirmed: gstIncludeUnconfirmed }).input;
 }
 
 /** Every return a financial year holds, from the coding, at the filing frequency. */

@@ -1,7 +1,9 @@
 import type { Cents } from "./money.js";
 import type { IsoDate } from "./dates.js";
 import type { DocumentKey } from "./document-key.js";
+import type { GstPeriod, GstReturnBoxes, GstReturnResult } from "./gst.js";
 import type { LockDates } from "./lock-dates.js";
+import { taxSummary } from "./posting.js";
 import type { JournalSource, PostedJournal, PostedLine, TaxBasis, TaxType } from "./posting.js";
 
 /**
@@ -584,4 +586,110 @@ export function migrateJournalsToPosted(
   }
 
   return { posted, parityOk: diffs.length === 0, diffs };
+}
+
+export interface PostedGstReturnOptions {
+  basis: "invoice" | "payments";
+  sharePercent?: number;
+  adjustments?: Cents;
+  creditAdjustments?: Cents;
+  refundsAsAdjustments?: boolean;
+  /** Optional filter on frozen lines (e.g. GST-registered entities only, using frozen `line.entityId`). */
+  includeLine?: (line: FrozenLine, entry: LedgerEntry) => boolean;
+}
+
+/**
+ * Principle P8: Compute a GST / BAS / VAT return directly from immutable
+ * `posted` GL entries rather than re-deriving from live rules or settings.
+ * Honours frozen `taxType`, `taxBase`, `taxBasis`, `claimIn`, and `entityId`.
+ */
+export function gstReturnFromPosted(
+  posted: PostedPart,
+  period: GstPeriod,
+  options: PostedGstReturnOptions,
+): GstReturnResult {
+  const sharePercent = options.sharePercent ?? 100;
+  const share = (n: number): number =>
+    sharePercent === 100 ? n : Math.round((n * sharePercent) / 100);
+
+  const normalJournals: PostedJournal[] = [];
+  const lateJournals: PostedJournal[] = [];
+
+  for (const entry of activeEntries(posted)) {
+    const effective = entry.claimIn ?? entry.date;
+    if (effective < period.from || effective > period.to) continue;
+    const filteredEntry =
+      options.includeLine === undefined
+        ? entry
+        : { ...entry, lines: entry.lines.filter((line) => options.includeLine!(line, entry)) };
+    if (filteredEntry.lines.length === 0) continue;
+    const journal = toPostedJournal(filteredEntry);
+    const isLate = entry.claimIn !== undefined && entry.date < period.from;
+    if (isLate) lateJournals.push(journal);
+    else normalJournals.push(journal);
+  }
+
+  const normal = taxSummary(normalJournals, { basis: options.basis });
+  const late = taxSummary(lateJournals, { basis: options.basis });
+
+  let box5 = share(normal.box5);
+  let box6 = share(normal.box6);
+  let box8 = share(normal.box8);
+  let box9 = share(late.box8) + (options.adjustments ?? 0);
+  let box11 = share(normal.box11);
+  let box12 = share(normal.box12);
+  let box13 = share(normal.box13 + late.box12 + late.box13) + (options.creditAdjustments ?? 0);
+
+  let toBox13 = 0;
+  let toBox9 = 0;
+  if (options.refundsAsAdjustments === true) {
+    if (box5 < 0) {
+      toBox13 = -box8;
+      box13 += toBox13;
+      box5 = 0;
+      box6 = 0;
+      box8 = 0;
+    }
+    if (box11 < 0) {
+      toBox9 = -box12;
+      box9 += toBox9;
+      box11 = 0;
+      box12 = 0;
+    }
+  }
+
+  const box7 = box5 - box6;
+  const box10 = box8 + box9;
+  const box14 = box12 + box13;
+  const diff = box10 - box14;
+  const boxes: GstReturnBoxes = {
+    box5: box5 as Cents,
+    box6: box6 as Cents,
+    box7: box7 as Cents,
+    box8: box8 as Cents,
+    box9: box9 as Cents,
+    box10: box10 as Cents,
+    box11: box11 as Cents,
+    box12: box12 as Cents,
+    box13: box13 as Cents,
+    box14: box14 as Cents,
+    box15: Math.abs(diff) as Cents,
+    outcome: diff > 0 ? "pay" : diff < 0 ? "refund" : "nil",
+  };
+
+  return {
+    period,
+    basis: options.basis,
+    sharePercent,
+    boxes,
+    lines: [],
+    excluded: [],
+    lateClaims: [],
+    missingTaxPoint: [],
+    otherPurchases: [],
+    otherSales: [],
+    ...(toBox13 !== 0 || toBox9 !== 0
+      ? { refundsMoved: { toBox13: toBox13 as Cents, toBox9: toBox9 as Cents } }
+      : {}),
+  };
 }

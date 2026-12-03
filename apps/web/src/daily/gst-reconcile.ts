@@ -1,5 +1,5 @@
 import { booksCurrency } from "../country.js";
-import { gstBasis, recomputeVariance, record, recordFiledReturn, saveEntities, varianceInput, varianceStale } from "../books.js";
+import { confirmedVarianceInput, gstBasis, recomputeVariance, record, recordFiledReturn, saveEntities, varianceStale } from "../books.js";
 import { bookYearsEnded, gstContexts, myirCard } from "./myir-cards.js";
 import { gstAccountSection } from "./gst-account-panel.js";
 import { $, state } from "../state.js";
@@ -400,7 +400,7 @@ function filedReturnTools(): HTMLElement {
   const today = localToday();
   let ours: GstReturnResult[] = [];
   try {
-    ours = computeOurReturns(varianceInput(), first, last);
+    ours = computeOurReturns(confirmedVarianceInput().input, first, last);
   } catch {
     ours = [];
   }

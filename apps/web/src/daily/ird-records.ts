@@ -1,7 +1,7 @@
 import { redraw } from "../app.js";
 import { sameRegistration } from "@nzosa/core";
 import { allMyirCards } from "./myir-cards.js";
-import { asCsvText, entityBankAccounts, recomputeVariance, record, varianceInput } from "../books.js";
+import { asCsvText, confirmedVarianceInput, entityBankAccounts, recomputeVariance, record } from "../books.js";
 import { gstSummaryReturns } from "@nzosa/core";
 import { $, state } from "../state.js";
 import { save } from "../store.js";
@@ -129,7 +129,7 @@ function ourGstReturns(entityId: string | undefined, from: IsoDate, to: IsoDate)
   state.varianceAccounts = [];
   try {
     const out = new Map<string, { from: string; boxes: GstBoxes }>();
-    for (const r of computeOurReturns(varianceInput(), from, to)) {
+    for (const r of computeOurReturns(confirmedVarianceInput().input, from, to)) {
       const b = r.boxes;
       out.set(r.period.to, {
         from: r.period.from,
