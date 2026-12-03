@@ -1,5 +1,6 @@
 import {
   accountEntityKey,
+  bankOwner as coreBankOwner,
   canonicalType,
   commitEntries,
   emptyEntityModel,
@@ -19,6 +20,7 @@ import type {
   PostedPart,
   PostedWatermarks,
 } from "@nzosa/core";
+import { currentSession } from "./cloud.js";
 import { state } from "./state.js";
 import { partChanged } from "./store.js";
 import type { StoredLedger } from "./store.js";
@@ -59,7 +61,8 @@ export function buildAccountMeta(ledger: StoredLedger = state.ledger): AccountMe
     if (hit !== undefined) return hit;
     if (banks.has(accountCode)) {
       const serves = model.banks[accountCode] ?? [];
-      return { accountType: "bank", entityId: serves.length === 1 ? serves[0]! : "" };
+      const owner = serves.length === 1 ? serves[0]! : (coreBankOwner(model, accountCode) ?? "");
+      return { accountType: "bank", entityId: owner };
     }
     return { accountType: "other", entityId: "" };
   };
@@ -104,7 +107,7 @@ export function syncSourceToPosted(
   const combined = [...journals, ...companions];
   const accountMeta = buildAccountMeta(ledger);
   const postedAt = new Date().toISOString();
-  const postedBy = state.who.trim();
+  const postedBy = state.who.trim() || currentSession()?.email?.trim() || "";
   // What is posted for this record now: under its name, any older name, and
   // the money between entities that went with each.
   const refs = [sourceRef, ...(options.legacyRefs ?? [])];
@@ -185,7 +188,9 @@ export function syncSourceToPosted(
  * rather than posting beside it.
  */
 export function canonicalSourceRef(journal: PostedJournal): string {
-  if (journal.source === "transfer") return `xfer:${journal.transactionId}`;
+  if (journal.source === "transfer") {
+    return `xfer:${journal.transactionId.replace(/:(out|in)$/, "")}`;
+  }
   if (journal.source === "bank") {
     const colon = journal.transactionId.lastIndexOf(":");
     const base = colon > 0 && /^\d+$/.test(journal.transactionId.slice(colon + 1))

@@ -1,3 +1,5 @@
+import { validateEntryLines } from "@nzosa/core";
+import { currentSession } from "./cloud.js";
 import type { LedgerEvent } from "./events.js";
 import { appendEvent, makeEvent } from "./events.js";
 import { resetLockBaseline } from "./lock.js";
@@ -162,6 +164,19 @@ export async function restoreBackup(
         "Nothing was changed.",
     };
   }
+  const incomingPosted = (isBackup ? parsed.ledger?.posted : old.posted);
+  if (incomingPosted !== undefined) {
+    try {
+      for (const entry of Object.values(incomingPosted.entries ?? {})) {
+        validateEntryLines(entry.lines);
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        why: `That backup's General Ledger failed integrity validation: ${(err as Error).message}. Nothing was changed.`,
+      };
+    }
+  }
 
   partChanged(...BACKUP_PARTS);
   // A backup is everything, so it replaces everything. An old ledger file holds
@@ -186,7 +201,7 @@ export async function restoreBackup(
   // left there, and it ends with the restore itself. An old ledger file has no
   // history: what was here is kept, and the restore added to it.
   const restored = makeEvent(
-    state.who,
+    state.who.trim() || currentSession()?.email?.trim() || "",
     "restore",
     `Restored from ${file.name}${isBackup && typeof parsed.takenAt === "string" ? `, a backup taken ${parsed.takenAt.slice(0, 10)}` : ""}`,
     null,

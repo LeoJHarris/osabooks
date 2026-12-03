@@ -489,18 +489,18 @@ function commitRule(draft: RuleDraft): void {
   };
   if (draft.index === null) rules.push(rule);
   else rules[draft.index] = rule;
-  void record(
-    "rule",
-    `${before === null ? "Added" : "Changed"} rule: ${rule.keyword ?? rule.account ?? "everything"} → ${rule.code}`,
-    before,
-    rule,
-    String(index),
-  );
-
   state.rules = { ...file, rules };
   state.ruleDraft = null;
   reclassify();
-  void persistRules();
+  void persistRules().then(() =>
+    record(
+      "rule",
+      `${before === null ? "Added" : "Changed"} rule: ${rule.keyword ?? rule.account ?? "everything"} → ${rule.code}`,
+      before,
+      rule,
+      String(index),
+    ),
+  );
 }
 
 async function deleteRule(index: number, rule: CategoryRule): Promise<void> {
@@ -517,17 +517,17 @@ async function deleteRule(index: number, rule: CategoryRule): Promise<void> {
   const rules = [...(file.rules ?? [])];
   const removed = rules[index] ?? null;
   rules.splice(index, 1);
-  void record(
+  state.rules = { ...file, rules };
+  state.ruleDraft = null;
+  reclassify();
+  await persistRules();
+  await record(
     "rule",
     `Deleted rule: ${rule.keyword ?? rule.account ?? "everything"} → ${rule.code}`,
     removed,
     null,
     String(index),
   );
-  state.rules = { ...file, rules };
-  state.ruleDraft = null;
-  reclassify();
-  void persistRules();
 }
 
 /**

@@ -670,16 +670,54 @@ export function renderKrVat(body: HTMLElement, year: number): void {
   );
 }
 
+let basIncludeUnconfirmed = false;
+
 /** The BAS, quarter by quarter: G1, 1A, 1B and the net, and PAYG instalment income (T1). */
 export function renderBas(body: HTMLElement, year: number): void {
   const title = document.createElement("h3");
   title.textContent = `Business activity statement — year to 30 June ${year}`;
   body.append(title);
+  const from = taxYearStart(year);
+  const to = taxYearEnd(year);
+  const baseInput = { ...varianceInput(), belongsTo: registeredForGst() };
+  // Principle P8: exclude unconfirmed/uncoded bank lines by default on BAS, with a preview toggle.
+  const overrides = state.ledger.overrides ?? {};
+  const matchedBases = new Set(Object.keys(state.ledger.invoiceMatches ?? {}).map((k) => {
+    const colon = k.lastIndexOf(":");
+    return colon > 0 && /^\d+$/.test(k.slice(colon + 1)) ? k.slice(0, colon) : k;
+  }));
+  const inPeriod = baseInput.transactions.filter((t) => t.date >= from && t.date <= to);
+  const isConfirmed = (id: string): boolean => overrides[id]?.confirmed === true || matchedBases.has(id);
+  const unconfirmedCount = inPeriod.filter((t) => !isConfirmed(t.id)).length;
+  const basInput = basIncludeUnconfirmed
+    ? baseInput
+    : { ...baseInput, transactions: baseInput.transactions.filter((t) => isConfirmed(t.id)) };
+  if (unconfirmedCount > 0) {
+    const banner = document.createElement("div");
+    banner.className = "notice";
+    const msg = document.createElement("span");
+    msg.textContent = basIncludeUnconfirmed
+      ? `Preview mode: including ${unconfirmedCount} unconfirmed bank line${unconfirmedCount === 1 ? "" : "s"} in this year. Confirm lines on Reconcile before lodging. `
+      : `${unconfirmedCount} unconfirmed bank line${unconfirmedCount === 1 ? "" : "s"} in this year ${unconfirmedCount === 1 ? "is" : "are"} excluded from the BAS until confirmed on Reconcile. `;
+    const toggleLabel = document.createElement("label");
+    toggleLabel.style.marginLeft = "0.5rem";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = basIncludeUnconfirmed;
+    cb.addEventListener("change", () => {
+      basIncludeUnconfirmed = cb.checked;
+      body.innerHTML = "";
+      renderBas(body, year);
+    });
+    toggleLabel.append(cb, " Include unconfirmed (preview)");
+    banner.append(msg, toggleLabel);
+    body.append(banner);
+  }
   let returns: ReturnType<typeof computeOurReturns> = [];
   try {
     // Only what the GST-registered entities do: a rental kept apart and not
     // registered has no place on the BAS.
-    returns = computeOurReturns({ ...varianceInput(), belongsTo: registeredForGst() }, taxYearStart(year), taxYearEnd(year));
+    returns = computeOurReturns(basInput, from, to);
   } catch {
     returns = [];
   }

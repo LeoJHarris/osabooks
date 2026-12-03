@@ -98,6 +98,10 @@ export interface PostedLine {
   className?: string;
   /** Optional line-level Job attribution (overrides whole-document Job when set). */
   jobId?: string;
+  /** Frozen account type at posting time (Persisted GL, Principle P4). */
+  accountType?: string;
+  /** Frozen entity ID at posting time (Persisted GL, Principle P9). */
+  entityId?: string;
 }
 
 /** What kind of event produced a journal. */
@@ -149,6 +153,8 @@ export interface PostedJournal {
    * shared by a sale and a bill.
    */
   document?: DocumentKey;
+  /** Frozen late GST claim period end date (Persisted GL, Principle P8). */
+  claimIn?: IsoDate;
 }
 
 /**
@@ -771,15 +777,14 @@ export function postTransfer(
         taxType: "NONE",
         description: to.otherParty || to.particulars || "",
       },
-      // A conversion between currencies: the legs, each at its own rate, are
-      // not equal, and the difference is an exchange gain or loss.
-      ...((from.extras?.["fxCurrency"] !== undefined || to.extras?.["fxCurrency"] !== undefined) &&
-      from.amount + to.amount !== 0 &&
-      options.exchangeAccount !== undefined
+      // A conversion between currencies (or any unequal pair): the legs are not
+      // equal, so balance the difference to Foreign Currency Gains and Losses
+      // (Principle P1: never emit an unbalanced journal).
+      ...(from.amount + to.amount !== 0
         ? [
             {
-              accountCode: options.exchangeAccount.code,
-              accountName: options.exchangeAccount.name,
+              accountCode: (options.exchangeAccount ?? { code: "498", name: "Foreign Currency Gains and Losses" }).code,
+              accountName: (options.exchangeAccount ?? { code: "498", name: "Foreign Currency Gains and Losses" }).name,
               amount: -(from.amount + to.amount),
               taxType: "NONE" as const,
               description: "Exchange difference on the conversion",
@@ -836,10 +841,8 @@ export function postTransferLegs(
   };
 
   const fxDiff = from.amount + to.amount;
-  const isFx =
-    (from.extras?.["fxCurrency"] !== undefined || to.extras?.["fxCurrency"] !== undefined) &&
-    fxDiff !== 0 &&
-    options.exchangeAccount !== undefined;
+  const hasDiff = fxDiff !== 0;
+  const fxAcct = options.exchangeAccount ?? { code: "498", name: "Foreign Currency Gains and Losses" };
 
   const inLeg: PostedJournal = {
     transactionId: `${baseId}:in`,
@@ -856,15 +859,15 @@ export function postTransferLegs(
       {
         accountCode: clearing.code,
         accountName: clearing.name,
-        amount: (isFx ? from.amount : -to.amount) as Cents,
+        amount: (hasDiff ? from.amount : -to.amount) as Cents,
         taxType: "NONE",
         description: `Arrived from ${name(from.account)}`,
       },
-      ...(isFx
+      ...(hasDiff
         ? [
             {
-              accountCode: options.exchangeAccount!.code,
-              accountName: options.exchangeAccount!.name,
+              accountCode: fxAcct.code,
+              accountName: fxAcct.name,
               amount: (-fxDiff) as Cents,
               taxType: "NONE" as const,
               description: "Exchange difference on the conversion",

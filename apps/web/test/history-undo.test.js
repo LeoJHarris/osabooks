@@ -99,3 +99,13 @@ test("undoing a deposit takes the deposit and its line's coding together, and a 
   const later = coding("2026-10-07T00:00:00.000Z-0009", "t1");
   assert.equal(canReverse([later, made], made).ok, false);
 });
+
+test("undoing a stock adjustment restores stockAdjustments without overwriting stockCounts", () => {
+  const counts = [{ id: "cnt-1", date: "2026-03-31", lines: [] }];
+  const beforeAdj = [{ id: "adj-1", date: "2026-04-01", itemId: "i1", quantityDelta: 5, reason: "opening" }];
+  const afterAdj = [...beforeAdj, { id: "adj-2", date: "2026-04-02", itemId: "i1", quantityDelta: -1, reason: "damage" }];
+  const ledger = { transactions: [], stockCounts: counts, stockAdjustments: afterAdj };
+  const undone = reverse(ledger, { id: "5", at: "5", who: "x", kind: "stockAdjustments", summary: "", before: beforeAdj, after: afterAdj });
+  assert.deepEqual(undone.stockAdjustments, beforeAdj);
+  assert.deepEqual(undone.stockCounts, counts);
+});

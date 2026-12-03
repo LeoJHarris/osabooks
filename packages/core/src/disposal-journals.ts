@@ -62,7 +62,11 @@ export function disposalJournals(options: DisposalJournalsOptions): PostedJourna
       if (sold === undefined) continue;
 
       const assetAccount = bestAccountMatch(fixed, row.asset.type);
-      const contra = bestAccountMatch(accumulated, row.asset.type);
+      // Prefer explicit accumulated depreciation account stored on the asset (Principle P4 & P7).
+      const explicitContra = row.asset.accumulatedDepreciationAccountCode
+        ? chart.find((a) => a.code === row.asset.accumulatedDepreciationAccountCode)
+        : undefined;
+      const contra = explicitContra ?? bestAccountMatch(accumulated, row.asset.type);
       const outcome = disposalOutcomeAccounts(chart, assetAccount?.code);
       const recovered = outcome.recovered;
       const gain = outcome.gain;

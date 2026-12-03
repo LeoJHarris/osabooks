@@ -400,18 +400,25 @@ export function documentRevaluationJournals(
       let settledForeign = 0;
       for (const p of docPayments) {
         if (p.date > date) continue;
-        if (p.currency.trim().toUpperCase() === currency) {
+        const pCur = p.currency.trim().toUpperCase();
+        if (pCur === currency) {
           settledForeign += p.amount;
         } else {
-          // Payment recorded in books currency: convert back at payment-day rate to estimate foreign settled.
+          // Convert payment into book currency first (if third currency), then into invoice currency.
+          let inBooks = p.amount;
+          if (isForeign(pCur, books)) {
+            const pBookRate = rateOn(rates, pCur, p.date, books);
+            if (pBookRate !== null) inBooks = convert(p.amount, pBookRate);
+          }
           const pRate = rateOn(rates, currency, p.date, books) ?? closing;
-          if (pRate > 0) settledForeign += Math.round(p.amount / pRate);
+          if (pRate > 0) settledForeign += Math.round(inBooks / pRate);
         }
       }
 
-      const total = Math.abs(invoice.total);
+      const rawTotal = invoice.broughtForward ?? invoice.total;
+      const total = Math.abs(rawTotal);
       const openForeign = Math.max(0, total - settledForeign);
-      const sign = invoice.total < 0 ? -1 : 1;
+      const sign = rawTotal < 0 ? -1 : 1;
       const targetUnrealised =
         openForeign === 0
           ? 0
@@ -465,7 +472,7 @@ export function assertFxRatesPresent(
     const c = raw.trim().toUpperCase();
     if (!c || !isForeign(c, books) || seen.has(c)) continue;
     seen.add(c);
-    if ((rates[c]?.length ?? 0) === 0) missing.push(c);
+    if (!(rates[c] ?? []).some((r) => Number.isFinite(r.rate) && r.rate > 0)) missing.push(c);
   }
   if (missing.length > 0) {
     throw new Error(

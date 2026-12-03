@@ -2529,19 +2529,19 @@ export async function confirmLine(
   void saved.then(
     (ok) => {
       state.persistent = ok;
+      void record(
+        "coding",
+        `${one.transaction.date} ${formatAmount(one.transaction.amount)} ${one.transaction.otherParty} → ${code || "settled by its split or invoice"}`,
+        wasCoded ?? null,
+        overrides[one.transaction.id],
+        one.transaction.id,
+      ).catch(() => undefined);
     },
     (err) => {
       if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
       state.persistent = false;
     },
   );
-  void record(
-    "coding",
-    `${one.transaction.date} ${formatAmount(one.transaction.amount)} ${one.transaction.otherParty} → ${code || "settled by its split or invoice"}`,
-    wasCoded ?? null,
-    overrides[one.transaction.id],
-    one.transaction.id,
-  ).catch(() => undefined);
 
   // Nothing suggested a code and a person supplied one: that is a rule being
   // stated, not merely a line being coded.
@@ -2729,6 +2729,7 @@ async function addRule(rule: CategoryRule, why: string): Promise<void> {
   if (state.rulesName === "") state.rulesName = "rules.json";
   reclassify();
   const alsoCoded = Math.max(0, codedNow() - before);
+  await persistRules();
   await record(
     "rule",
     `${rule.keyword} → ${rule.code}, ${why}` +
@@ -2739,7 +2740,6 @@ async function addRule(rule: CategoryRule, why: string): Promise<void> {
     rule,
     String(rules.length),
   );
-  await persistRules();
   state.lastRule = {
     keyword: rule.keyword ?? "",
     code: rule.code,
@@ -2829,6 +2829,7 @@ async function changeRuleCode(index: number, from: string, to: string): Promise<
   rules[index] = after;
   state.rules = { ...file, rules } as RuleSet;
   reclassify();
+  await persistRules();
   await record(
     "rule",
     `Changed rule: ${before.keyword ?? before.account ?? "everything"} → ${to} (was ${from})`,
@@ -2836,7 +2837,6 @@ async function changeRuleCode(index: number, from: string, to: string): Promise<
     after,
     String(index),
   );
-  await persistRules();
   redraw("reconcile");
 }
 
@@ -2911,6 +2911,7 @@ async function fixRule(): Promise<void> {
   state.rules = { ...file, rules } as RuleSet;
   reclassify();
   const alsoCoded = Math.max(0, codedNow() - coded);
+  await persistRules();
   await record(
     "rule",
     `Fixed rule: ${fixed.keyword} → ${fixed.code}, words in any order` +
@@ -2921,7 +2922,6 @@ async function fixRule(): Promise<void> {
     fixed,
     String(notice.index),
   );
-  await persistRules();
   state.lastRule = {
     keyword: fixed.keyword ?? "",
     code: fixed.code,

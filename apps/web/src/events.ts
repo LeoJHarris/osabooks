@@ -93,6 +93,8 @@ export type EventKind =
   | "uspayroll"
   /** Stock counts, whole. */
   | "stock"
+  /** Stock adjustments (opening, damage, shrinkage, write-off), whole. */
+  | "stockAdjustments"
   /** One account in the chart. `id` is its code and name. */
   | "chart"
   /** Entities, their owners and their account assignments, whole. */
@@ -408,6 +410,8 @@ export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger 
       return ledger;
     case "stock":
       return { ...ledger, stockCounts: (event.before ?? []) as NonNullable<StoredLedger["stockCounts"]> };
+    case "stockAdjustments":
+      return { ...ledger, stockAdjustments: (event.before ?? []) as NonNullable<StoredLedger["stockAdjustments"]> };
     case "time":
       return { ...ledger, timeEntries: (event.before ?? []) as NonNullable<StoredLedger["timeEntries"]> };
     case "aupayroll":
@@ -854,6 +858,7 @@ export const KIND_LABELS: Record<EventKind, string> = {
   fxRates: "Exchange rates",
   purchaseOrders: "Purchase orders",
   deposit: "Customer deposits",
+  stockAdjustments: "Stock adjustments",
 };
 
 /** How often one bank line's coding has been changed, and the latest change. */

@@ -451,6 +451,8 @@ export function toPostedJournal(entry: LedgerEntry): PostedJournal {
     description: line.description,
     ...(line.className !== undefined ? { className: line.className } : {}),
     ...(line.jobId !== undefined ? { jobId: line.jobId } : {}),
+    ...(line.accountType !== "" ? { accountType: line.accountType } : {}),
+    ...(line.entityId !== "" ? { entityId: line.entityId } : {}),
   }));
   return {
     transactionId: entry.sourceRef,
@@ -461,6 +463,7 @@ export function toPostedJournal(entry: LedgerEntry): PostedJournal {
     taxBasis: entry.taxBasis,
     ...(entry.adjusting !== undefined ? { adjusting: entry.adjusting } : {}),
     ...(entry.document !== undefined ? { document: entry.document } : {}),
+    ...(entry.claimIn !== undefined ? { claimIn: entry.claimIn } : {}),
   };
 }
 
