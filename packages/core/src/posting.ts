@@ -73,6 +73,25 @@ export function taxTypeFor(classification: GstClassification): TaxType {
   return "NONE";
 }
 
+/** A converted amount as it was in its own currency. */
+export interface ForeignDetail {
+  currency: string;
+  /** In the foreign currency's own minor units. */
+  amount: Cents;
+  /** Books' currency per unit of the foreign one, as used. */
+  rate: number;
+}
+
+/** What a converted bank line carried in its own currency, from the conversion's own notes. */
+export function foreignDetail(transaction: Transaction): ForeignDetail | undefined {
+  const extras = transaction.extras ?? {};
+  const currency = extras["fxCurrency"];
+  const amount = Number(extras["fxAmount"]);
+  const rate = Number(extras["fxRate"]);
+  if (currency === undefined || currency === "" || !Number.isFinite(amount) || !Number.isFinite(rate)) return undefined;
+  return { currency, amount, rate };
+}
+
 export interface PostedLine {
   /** Chart code where there is one, or the bank account's own id. */
   accountCode: string;
@@ -98,6 +117,11 @@ export interface PostedLine {
   className?: string;
   /** Optional line-level Job attribution (overrides whole-document Job when set). */
   jobId?: string;
+  /**
+   * The line as it was in its own currency, where it was converted into the
+   * books': the currency, the amount in it, and the rate used (Principle P9).
+   */
+  fx?: ForeignDetail;
   /** Frozen account type at posting time (Persisted GL, Principle P4). */
   accountType?: string;
   /** Frozen entity ID at posting time (Persisted GL, Principle P9). */
@@ -326,12 +350,14 @@ export function postTransaction(
   const lines: PostedLine[] = [];
 
   // The bank side. Money in is a debit to the asset; money out is a credit.
+  const fx = foreignDetail(transaction);
   lines.push({
     accountCode: transaction.account,
     accountName: bankName,
     amount: transaction.amount,
     taxType: "NONE",
     description: transaction.otherParty || transaction.particulars || "",
+    ...(fx !== undefined ? { fx } : {}),
   });
 
   // Settling an invoice moves the balance out of receivables or payables. The
@@ -773,6 +799,7 @@ export function postTransfer(
         amount: from.amount,
         taxType: "NONE",
         description: from.otherParty || from.particulars || "",
+        ...(foreignDetail(from) !== undefined ? { fx: foreignDetail(from)! } : {}),
       },
       {
         accountCode: to.account,
@@ -780,6 +807,7 @@ export function postTransfer(
         amount: to.amount,
         taxType: "NONE",
         description: to.otherParty || to.particulars || "",
+        ...(foreignDetail(to) !== undefined ? { fx: foreignDetail(to)! } : {}),
       },
       // A conversion between currencies (or any unequal pair): the legs are not
       // equal, so balance the difference to Foreign Currency Gains and Losses
@@ -833,6 +861,7 @@ export function postTransferLegs(
         amount: from.amount,
         taxType: "NONE",
         description: from.otherParty || from.particulars || "",
+        ...(foreignDetail(from) !== undefined ? { fx: foreignDetail(from)! } : {}),
       },
       {
         accountCode: clearing.code,
@@ -861,6 +890,7 @@ export function postTransferLegs(
         amount: to.amount,
         taxType: "NONE",
         description: to.otherParty || to.particulars || "",
+        ...(foreignDetail(to) !== undefined ? { fx: foreignDetail(to)! } : {}),
       },
       {
         accountCode: clearing.code,

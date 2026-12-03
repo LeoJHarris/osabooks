@@ -1,9 +1,10 @@
 import { isCostType, canonicalType } from "@nzosa/core";
+import { exchangeAccounts } from "../fx-books.js";
 import { changesByLine } from "../events.js";
 import { LockedChange, ReadOnlyChange } from "../lock.js";
 import { afterNextFrame } from "../busy.js";
 import { xeroSettles } from "../migrate/coding-reconciliation.js";
-import { booksCountry, booksLocale, noSalesTax, gstPercent, sayTax, taxTypeLabel } from "../country.js";
+import { booksCountry, booksCurrency, booksLocale, noSalesTax, gstPercent, sayTax, taxTypeLabel } from "../country.js";
 import { offerAsset } from "./assets.js";
 import { redraw, showPage } from "../app.js";
 import { lastFeedStatus } from "../feed-route.js";
@@ -1535,12 +1536,28 @@ async function linkTransfer(
   const partner = state.ledger.transactions.find((t) => t.id === partnerId);
   if (partner === undefined) return;
 
+  const out = transaction.amount < 0 ? transaction : partner;
+  const into = transaction.amount < 0 ? partner : transaction;
+
+  // One currency into another: the two sides are worth different amounts in
+  // the books' currency, and the difference is an exchange gain or loss. As
+  // with the transit account, the person adds the account; nothing here
+  // makes one up.
+  const books = booksCurrency();
+  const currencyOf = (t: Transaction): string => (t.currency || books).toUpperCase();
+  if (currencyOf(out) !== currencyOf(into) && exchangeAccounts() === null) {
+    await tellOnPage(
+      `This transfer turns ${currencyOf(out)} in ${bankLabel(out.account)} into ${currencyOf(into)} in ${bankLabel(into.account)}.\n\n` +
+        "The two sides are worth different amounts in the books' currency, and the difference is an exchange gain or loss, " +
+        "so the books need an account for it.\n\nAdd the exchange gains and losses accounts on Currencies, then pair these lines again.",
+    );
+    return;
+  }
+
   // Left in one financial year and arrived in the next: at year end the money
   // is in neither account, and the chart needs an account to hold it. As in
   // Xero, the person adds it; nothing here makes one up. Checked before any
   // coding is removed, so a refusal changes nothing.
-  const out = transaction.amount < 0 ? transaction : partner;
-  const into = transaction.amount < 0 ? partner : transaction;
   if (transitAccount() === null && transferNeedsTransit(out.date, into.date)) {
     await tellOnPage(
       `This transfer left ${bankLabel(out.account)} on ${out.date} and arrived in ${bankLabel(into.account)} on ${into.date}, after the year end.\n\n` +

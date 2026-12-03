@@ -5,7 +5,7 @@ import type { GstClassification, GstPeriod, GstReturnResult } from "./gst.js";
 import { gstReturn } from "./gst.js";
 import type { Transaction } from "./types.js";
 import type { LockDates } from "./lock-dates.js";
-import type { JournalSource, PostedJournal, PostedLine, TaxBasis, TaxType } from "./posting.js";
+import type { ForeignDetail, JournalSource, PostedJournal, PostedLine, TaxBasis, TaxType } from "./posting.js";
 
 /**
  * Append-only persisted General Ledger (`posted` part).
@@ -45,6 +45,8 @@ export interface FrozenLine {
   className?: string;
   /** Line-level Job id, when the line has one of its own. */
   jobId?: string;
+  /** The line in its own currency where it was converted: frozen with the rate used (Principle P9). */
+  fx?: ForeignDetail;
 }
 
 export interface LedgerEntry {
@@ -456,6 +458,7 @@ export function toPostedJournal(entry: LedgerEntry): PostedJournal {
     ...(line.jobId !== undefined ? { jobId: line.jobId } : {}),
     ...(line.accountType !== "" ? { accountType: line.accountType } : {}),
     ...(line.entityId !== "" ? { entityId: line.entityId } : {}),
+    ...(line.fx !== undefined ? { fx: line.fx } : {}),
   }));
   return {
     transactionId: entry.sourceRef,
@@ -507,6 +510,7 @@ export function fromPostedJournal(
       description: line.description,
       ...(line.className !== undefined ? { className: line.className } : {}),
       ...(line.jobId !== undefined ? { jobId: line.jobId } : {}),
+      ...(line.fx !== undefined ? { fx: line.fx } : {}),
     };
   });
   return {
