@@ -2785,6 +2785,55 @@ export function stockTracked(): ReturnType<typeof trackStock> | null {
  * inventory to cost of goods sold, on each document's date. Derived each time,
  * as depreciation is.
  */
+/**
+ * Records kept in their own registers that post nothing, and so are missing
+ * from every report: pay runs before their accounts are chosen, stock sold
+ * with no Inventory or Cost of Goods Sold account, and assets disposed of
+ * with no sale price entered. Each is said, with where it is put right,
+ * rather than left out quietly (Principle P7).
+ */
+export function postingNowhere(): { what: string; count: number; fix: string; page: string }[] {
+  const out: { what: string; count: number; fix: string; page: string }[] = [];
+  const nzRuns = state.ledger.payroll?.payRuns?.length ?? 0;
+  if (nzRuns > 0 && payrollAccounts() === null) {
+    out.push({ what: "pay runs", count: nzRuns, fix: "choose the accounts pay runs post to on Payroll", page: "payroll" });
+  }
+  const usRuns = state.ledger.usPayroll?.payRuns?.length ?? 0;
+  const usPosted = usRuns === 0 ? 0 : usPayRunJournals().length;
+  if (usRuns > usPosted) {
+    out.push({ what: "US pay runs", count: usRuns - usPosted, fix: "choose the accounts pay runs post to on Payroll", page: "uspayroll" });
+  }
+  const tracked = stockTracked();
+  if (tracked !== null) {
+    const { inventory, cost } = stockAccounts();
+    const openingOffset = openingStockAccount();
+    const unposted = tracked.costs.filter((c) => {
+      const invCode = c.inventoryAccountCode ?? inventory?.code;
+      const cogsCode = c.cogsAccountCode ?? (c.opening === true ? openingOffset?.code : cost?.code);
+      return c.cost !== 0 && (!invCode || !cogsCode);
+    }).length;
+    if (unposted > 0) {
+      out.push({
+        what: "stock movements",
+        count: unposted,
+        fix: "add an Inventory and a Cost of Goods Sold account to the chart, or choose them on the product",
+        page: "items",
+      });
+    }
+  }
+  const proceeds = assetProceedsInUse();
+  const unsold = (state.ledger.assets ?? []).filter((a) => a.disposed !== null && proceeds[a.number] === undefined).length;
+  if (unsold > 0) {
+    out.push({
+      what: "disposed assets",
+      count: unsold,
+      fix: "enter what each sold for on Fixed assets (0 if scrapped): until then each stays on the balance sheet",
+      page: "assets",
+    });
+  }
+  return out;
+}
+
 function stockCostJournals(): PostedJournal[] {
   const tracked = stockTracked();
   const { inventory, cost } = stockAccounts();
@@ -2927,6 +2976,27 @@ function acceptedSettlements(): Set<string> {
   );
 }
 
+/**
+ * Whether a bank line, or one part of a split line, is posted rather than
+ * read live: confirmed, settling a document somebody accepted, or one leg of
+ * a transfer. A split part goes with its line -- the same rule the sync posts
+ * by. Asking of the part's own id alone read every part of a confirmed split
+ * as unconfirmed, so the split was posted and shown again on top of itself.
+ */
+function postedLine(id: string, accepted: ReadonlySet<string>): boolean {
+  const overrides = state.ledger.overrides ?? {};
+  const transfers = state.ledger.transfers ?? {};
+  const line = bankLineOf(id);
+  return (
+    overrides[id]?.confirmed === true ||
+    overrides[line]?.confirmed === true ||
+    accepted.has(id) ||
+    accepted.has(line) ||
+    id in transfers ||
+    line in transfers
+  );
+}
+
 export function postedJournals(options?: { includeReversals?: boolean; includeProvisional?: boolean }): PostedJournal[] {
   // Persisted-GL mode (Option 2): read immutable posted entries directly from
   // `state.ledger.posted` (O(N)), optionally overlaying live-derived journals
@@ -2938,13 +3008,9 @@ export function postedJournals(options?: { includeReversals?: boolean; includePr
     if (options?.includeProvisional === false) return frozen;
     const engine = reportEngine();
     if (engine === null) return frozen;
-    const overrides = state.ledger.overrides ?? {};
     const settled = invoiceAssignments();
     const accepted = acceptedSettlements();
-    const transfers = state.ledger.transfers ?? {};
-    const waiting = engine.transactions.filter(
-      (t) => overrides[t.id]?.confirmed !== true && !accepted.has(t.id) && !(t.id in transfers),
-    );
+    const waiting = engine.transactions.filter((t) => !postedLine(t.id, accepted));
     if (waiting.length === 0) return frozen;
     const unconfirmed = waiting.filter((t) => !settled.has(t.id));
     // A payment the matcher settled by itself and nobody has ticked: shown
@@ -3008,16 +3074,14 @@ export function postedJournals(options?: { includeReversals?: boolean; includePr
  * double-counts provisional lines overlaid by `postedJournals()`.
  */
 export function confirmedDerivedJournalsNow(): PostedJournal[] {
-  const overrides = state.ledger.overrides ?? {};
   // A match the matcher found by itself is not a person's say-so: it waits
   // to be ticked, as Xero's suggested match waits for OK.
   const accepted = acceptedSettlements();
-  const transfers = state.ledger.transfers ?? {};
   const unconfirmedIds = new Set<string>();
   const engine = reportEngine();
   if (engine !== null) {
     for (const t of engine.transactions) {
-      if (overrides[t.id]?.confirmed !== true && !accepted.has(t.id) && !(t.id in transfers)) {
+      if (!postedLine(t.id, accepted)) {
         unconfirmedIds.add(t.id);
       }
     }

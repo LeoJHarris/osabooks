@@ -623,7 +623,7 @@ export function taxTypeFromRate(rate: string, kind: "sales" | "purchase"): TaxTy
   if (text.includes("import")) return "GSTONIMPORTS";
   if (text.includes("zero")) return "ZERORATED";
   if (text.includes("exempt")) return "EXEMPTOUTPUT";
-  if (text.startsWith("15%") || text.includes("gst on")) {
+  if (text.startsWith("15%") || text.includes("gst on") || text.includes("vat on")) {
     return kind === "sales" ? "OUTPUT2" : "INPUT2";
   }
   return "NONE";
@@ -663,7 +663,11 @@ export function postInvoice(invoice: Invoice, options: PostingOptions = {}): Pos
 
   for (const line of invoice.lines) {
     const account = resolve(line.accountCode);
-    const taxType = taxTypeFromRate(line.taxType, invoice.kind);
+    // A line that carries tax is a taxable supply whatever its rate is called:
+    // wording no rule knows ("10% VAT on Income") left it tagged NONE, so a
+    // return worked from the posted ledger never saw the document (P8).
+    const named = taxTypeFromRate(line.taxType, invoice.kind);
+    const taxType: TaxType = named === "NONE" && line.tax !== 0 ? (sales ? "OUTPUT2" : "INPUT2") : named;
     lines.push({
       accountCode: account.code,
       accountName: account.name,

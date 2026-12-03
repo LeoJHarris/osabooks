@@ -14,6 +14,7 @@ import {
   gstFrequency,
   betweenEntities,
   bankLabel,
+  postingNowhere,
 } from "../books.js";
 import { DIRECTORY_VIA, aiSuggestionFor, suggestFromDirectory } from "../ai.js";
 import { feedTieNow } from "./opening-balances.js";
@@ -24,7 +25,8 @@ import {
   diagnoseAllBankBalances,
   openBankReconcileReport,
 } from "./balance-diagnostics.js";
-import { save } from "../store.js";
+import { booksAreEmpty, save } from "../store.js";
+import { isPersistedGl } from "../posted-gl.js";
 import { morningNow } from "../nightly.js";
 import { codingReconciliationWaiting, unmatchedReferenceWaiting } from "../migrate/coding-reconciliation.js";
 import { bankLinkState, setupSteps } from "../migrate/setup-wizard.js";
@@ -130,6 +132,40 @@ export function actionItems(): ActionItem[] {
         showPage("actions");
         document.getElementById("suggested-inbox")?.scrollIntoView({ behavior: "smooth", block: "start" });
       },
+    });
+  }
+
+  // Books that still work their ledger out afresh on every open: a setting
+  // changed today moves last year's figures with it. The upgrade commits what
+  // is confirmed as numbered journals that never change, after checking every
+  // account and GST return to the cent.
+  if (!isPersistedGl(state.ledger) && !booksAreEmpty(state.ledger)) {
+    items.push({
+      key: "immutable-ledger",
+      what: "Move to the immutable General Ledger",
+      count: 1,
+      urgency: "amber",
+      detail:
+        "These books still work out their ledger afresh each time, so changing a rule or an account moves earlier " +
+        "figures too. Upgrading posts every confirmed line as a numbered journal that never changes, after a check " +
+        "that every account and GST return agrees to the cent.",
+      go: () => {
+        showPage("settings");
+        document.getElementById("immutable-ledger")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+    });
+  }
+
+  // Kept in a register of their own but posting nothing: missing from every
+  // report until an account or a sale price is given.
+  for (const nowhere of postingNowhere()) {
+    items.push({
+      key: `posting-nowhere-${nowhere.page}-${nowhere.what}`,
+      what: `${nowhere.what.charAt(0).toUpperCase()}${nowhere.what.slice(1)} not in the books`,
+      count: nowhere.count,
+      urgency: "amber",
+      detail: `${plural(nowhere.count, nowhere.what.replace(/s$/, ""), nowhere.what)} ${nowhere.count === 1 ? "posts" : "post"} nothing yet, so no report includes ${nowhere.count === 1 ? "it" : "them"}: ${nowhere.fix}.`,
+      go: () => showPage(nowhere.page),
     });
   }
 

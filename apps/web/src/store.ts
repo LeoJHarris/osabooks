@@ -557,6 +557,27 @@ export function emptyLedger(): StoredLedger {
   return { version: 1, legitimateDuplicates: [], removedDuplicates: [], transactions: [] };
 }
 
+/**
+ * Whether books hold nothing that posts: no bank lines, documents, journals,
+ * pay runs, assets, stock or opening figures. Settings and the chart alone do
+ * not count -- nothing is in a ledger until something posts.
+ */
+export function booksAreEmpty(ledger: StoredLedger): boolean {
+  return (
+    ledger.transactions.length === 0 &&
+    (ledger.invoices?.length ?? 0) === 0 &&
+    (ledger.manualJournals?.length ?? 0) === 0 &&
+    (ledger.payroll?.payRuns?.length ?? 0) === 0 &&
+    (ledger.auPayroll?.payRuns?.length ?? 0) === 0 &&
+    (ledger.usPayroll?.payRuns?.length ?? 0) === 0 &&
+    (ledger.assets?.length ?? 0) === 0 &&
+    (ledger.stockCounts?.length ?? 0) === 0 &&
+    (ledger.stockAdjustments?.length ?? 0) === 0 &&
+    (ledger.agentStatements?.length ?? 0) === 0 &&
+    ledger.openingBalances === undefined
+  );
+}
+
 function openNamed(name: string, create: boolean): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(name, DB_VERSION);

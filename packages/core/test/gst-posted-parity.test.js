@@ -147,3 +147,16 @@ test("a filer's share, and the form's rounding elsewhere, agree as well", () => 
   const form = bothWays(txs, period, { rounding: "form", refundsAsAdjustments: false });
   assertSame(form.live, form.fromPosted);
 });
+
+test("an invoice taxed at a rate worded another country's way is still on the posted return", async () => {
+  const { postInvoice, taxTypeFromRate } = await import("../dist/index.js");
+  assert.equal(taxTypeFromRate("10% VAT on Income", "sales"), "OUTPUT2");
+  assert.equal(taxTypeFromRate("10% VAT on Expenses", "purchase"), "INPUT2");
+  const invoice = {
+    kind: "sales", number: "INV-1", contact: "Customer", issued: "2026-05-10", due: "2026-05-20", status: "Awaiting Payment",
+    total: 1100, lines: [{ accountCode: "401", description: "Coffee", gross: 1100, net: 1000, tax: 100, taxType: "Some rate nobody named" }],
+  };
+  const journal = postInvoice(invoice);
+  const taxed = journal.lines.filter((l) => l.taxBase !== undefined);
+  assert.deepEqual(taxed.map((l) => [l.taxType, l.taxBase]), [["OUTPUT2", 1100]]);
+});

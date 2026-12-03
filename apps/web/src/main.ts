@@ -142,6 +142,7 @@ import { reportsFromMenu, wireMenu } from "./menu.js";
 import { $, state } from "./state.js";
 import {
   dedupeReference,
+  emptyPostedPart,
   separateCodingNotes,
 } from "@nzosa/core";
 import {
@@ -169,8 +170,10 @@ import {
   savesPending,
   cloudBookRefused,
   ledgerName,
+  booksAreEmpty,
 } from "./store.js";
 import { renderEntityFilter } from "./widgets.js";
+import { upgradeRestoredBooks } from "./daily/lock-dates.js";
 import { MOVED_TO, keptInBrowser, moved, movedNotice } from "./moved.js";
 import { downloadBackupNow } from "./backup.js";
 
@@ -343,10 +346,6 @@ async function init(): Promise<void> {
     const separated = separateCodingNotes(overridesNow);
     const notesMoved = separated !== overridesNow;
     if (notesMoved) state.ledger = { ...state.ledger, overrides: separated };
-    // New books are not put in Immutable General Ledger mode on their own: a
-    // book that is empty when the page opens is often about to be filled by an
-    // import, and the upgrade in Settings checks parity on what is there. It
-    // stays a choice made there, for now.
     resetLockBaseline();
     if (notesMoved && kept === null) await savePart(state.ledger);
     if (kept !== null) {
@@ -389,6 +388,16 @@ async function init(): Promise<void> {
       const before = booksCountry().id;
       await seedBrowser();
       if (booksCountry().id !== before) applyCountry();
+    }
+
+    // Brand-new empty books start on the Immutable General Ledger: every
+    // confirmed posting is a numbered journal that never changes. What an
+    // import brings in is posted as it is saved, like anything else. Books
+    // that already hold records keep the upgrade, with its 0-cent parity check,
+    // offered on Actions required.
+    // After any seed, so a seed is not read as books starting empty.
+    if (state.ledger.posted === undefined && booksAreEmpty(state.ledger)) {
+      state.ledger = { ...state.ledger, posted: { ...emptyPostedPart(), migratedAt: new Date().toISOString() } };
     }
 
     setLoadingStatus("Preparing workspace…");
@@ -513,6 +522,9 @@ async function init(): Promise<void> {
     }
 
     showPage(state.page);
+    // Restored books that came back on the derived ledger move to the
+    // Immutable General Ledger now, with their own rules and chart loaded.
+    void upgradeRestoredBooks();
   } finally {
     dismissLoading();
   }

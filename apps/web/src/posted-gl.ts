@@ -21,6 +21,7 @@ import type {
   PostedWatermarks,
 } from "@nzosa/core";
 import { currentSession } from "./cloud.js";
+import { canonicalSourceRef, upgradeSourceRefs } from "./source-refs.js";
 import { state } from "./state.js";
 import { partChanged } from "./store.js";
 import type { StoredLedger } from "./store.js";
@@ -111,8 +112,17 @@ export function syncSourceToPosted(
   // What is posted for this record now: under its name, any older name, and
   // the money between entities that went with each.
   const refs = [sourceRef, ...(options.legacyRefs ?? [])];
+  // Books upgraded before companions were named so kept each under its
+  // primary's bare transaction id: found there too, so an edit reverses it.
+  const bareIds = new Set([
+    ...refs.filter((r) => r.startsWith("tx:")).map((r) => r.slice(3)),
+    ...journals.map((j) => j.transactionId),
+  ]);
   const active = [...new Map(
-    refs.flatMap((r) => [...entriesForSource(posted, r), ...entriesForSource(posted, `between:${r}`)]).map((e) => [e.id, e]),
+    [
+      ...refs.flatMap((r) => [...entriesForSource(posted, r), ...entriesForSource(posted, `between:${r}`)]),
+      ...[...bareIds].flatMap((id) => entriesForSource(posted, id).filter((e) => e.source === "between")),
+    ].map((e) => [e.id, e]),
   ).values()];
   const activeIds = active.map((e) => e.id);
   const groupId = combined.length > 1 ? `grp_${sourceRef}_${posted.nextSeq}` : undefined;
@@ -183,30 +193,6 @@ export function syncSourceToPosted(
 }
 
 /**
- * The name a journal is posted under: the same name the upgrade gives it, so
- * a later change to the record finds what the upgrade posted and replaces it
- * rather than posting beside it.
- */
-export function canonicalSourceRef(journal: PostedJournal): string {
-  if (journal.source === "transfer") {
-    return `xfer:${journal.transactionId.replace(/:(out|in)$/, "")}`;
-  }
-  if (journal.source === "bank") {
-    const colon = journal.transactionId.lastIndexOf(":");
-    const base = colon > 0 && /^\d+$/.test(journal.transactionId.slice(colon + 1))
-      ? journal.transactionId.slice(0, colon)
-      : journal.transactionId;
-    return `tx:${base}`;
-  }
-  // A document's revaluation at a balance date is posted by the FX revaluation
-  // run, each date on its own, not with the document: a year end passing is
-  // not a change to the invoice.
-  if (journal.source === "fx" && journal.adjusting === true) return journal.transactionId;
-  if (journal.document !== undefined) return `doc:${journal.document}`;
-  return journal.transactionId;
-}
-
-/**
  * One-time 0-cent parity migration of a derived book into persisted-GL mode.
  */
 export function migrateBookToPosted(
@@ -222,7 +208,9 @@ export function migrateBookToPosted(
     migratedAt,
     postedBy,
     accountMeta: buildAccountMeta(ledger),
-    sourceRefFor: (j) => canonicalSourceRef(j),
+    // Each between-entity journal under its primary's name, as a later sync
+    // looks for it: named otherwise, an edit posted a second one beside it.
+    sourceRefFor: upgradeSourceRefs(derivedJournals),
     claimInFor: (j) => overrides[j.transactionId]?.claimIn,
     ...(options.watermarks !== undefined ? { watermarks: options.watermarks } : {}),
   });
@@ -238,3 +226,5 @@ export function migrateBookToPosted(
     diffs: [],
   };
 }
+
+export { canonicalSourceRef };

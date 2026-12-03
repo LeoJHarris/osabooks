@@ -1,4 +1,5 @@
 import { chartWarnings } from "../daily/account-type-notice.js";
+import { postSeededBooks, upgradeRestoredBooks } from "../daily/lock-dates.js";
 import { booksCountry, booksCurrency } from "../country.js";
 import { documentKey, jurisdictionOf, localToday } from "@nzosa/core";
 import {
@@ -2013,6 +2014,7 @@ export async function loadDemoData(button: HTMLButtonElement, persona?: string):
     if (state.ledger.transactions.length > 0) rememberDemoPersona(which);
     reclassify();
     await ensureBetweenAccounts();
+    postSeededBooks();
     // Another country's books come with another country's reports, tax and
     // currency, set as the app opens: drawn again from the start, so none of
     // the last books' pages is left behind. What was loaded is already kept.
@@ -2022,6 +2024,7 @@ export async function loadDemoData(button: HTMLButtonElement, persona?: string):
     }
     state.entityFilter = "";
     showPage(landing);
+    void upgradeRestoredBooks();
   } catch (error) {
     await tellOnPage(`Could not load the demo data: ${(error as Error).message}`);
     button.disabled = false;
@@ -2142,6 +2145,7 @@ export async function seedBrowser(): Promise<void> {
   // The accounts for money between entities, which the opening added before
   // these books were in: without them each entity's balance sheet was out.
   await ensureBetweenAccounts();
+  postSeededBooks();
   const about = DEMO_PERSONAS.find((p) => p.id === which)?.about;
   state.startupMessage =
     (which === "" || about === undefined

@@ -3,6 +3,7 @@ import { currentSession } from "./cloud.js";
 import type { LedgerEvent } from "./events.js";
 import { appendEvent, makeEvent } from "./events.js";
 import { resetLockBaseline } from "./lock.js";
+import { upgradeAfterRestore } from "./daily/lock-dates.js";
 import { redraw } from "./app.js";
 import { state } from "./state.js";
 import {
@@ -185,6 +186,9 @@ export async function restoreBackup(
     ? { ...parsed.ledger, version: 1 }
     : { ...state.ledger, ...old, version: 1 }) as StoredLedger;
   state.chart = state.ledger.chart ?? [];
+  // Books restored on the derived ledger move to the Immutable General Ledger
+  // when they next open, once their own rules are loaded to check against.
+  if (state.ledger.posted?.migratedAt === undefined) upgradeAfterRestore();
   // A restore replaces the books, locks and all: the comparison starts again.
   resetLockBaseline();
   const saved = await save(state.ledger);
