@@ -6711,37 +6711,107 @@ function renderGeneralLedger(body: HTMLElement, year: number): void {
   });
   body.append(save);
 
-  const table = document.createElement("table");
-  table.className = "extract-table";
-  table.innerHTML =
-    "<thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Description</th>" +
-    "<th>Debit</th><th>Credit</th><th>Tax</th></tr></thead>";
-  const tbody = document.createElement("tbody");
-
-  let last = "";
-  for (const row of rows.slice(0, 300)) {
-    const tr = document.createElement("tr");
-    // The entry is named once and its other lines are indented under it, so
-    // three rows read as one thing rather than as three coincidences.
-    const first = row.journal !== last;
-    last = row.journal;
-    if (first) tr.classList.add("entry-start");
-    tr.append(nameCell(first ? row.date : ""));
-    tr.append(nameCell(first ? row.narration : ""));
-    tr.append(nameCell(row.accountCode ? balanceSheetLabel({ code: row.accountCode, name: row.accountName }) : row.accountName));
-    tr.append(nameCell(row.description));
-    tr.append(amountCell(row.debit === 0 ? "" : formatAmount(row.debit)));
-    tr.append(amountCell(row.credit === 0 ? "" : formatAmount(row.credit)));
-    tr.append(nameCell(ledgerTaxWords(row.taxType)));
-    tbody.append(tr);
+  // One account, or words anywhere in a line: a year's ledger is thousands of
+  // lines, and the first 300 were all anybody could see of it here.
+  const accountLabel = (row: (typeof rows)[number]): string =>
+    row.accountCode ? balanceSheetLabel({ code: row.accountCode, name: row.accountName }) : row.accountName;
+  const accounts = [...new Set(rows.map(accountLabel))].sort((a, b) => a.localeCompare(b));
+  const bar = document.createElement("div");
+  bar.className = "toolbar";
+  const pick = document.createElement("select");
+  pick.setAttribute("aria-label", "Account");
+  const everyAccount = document.createElement("option");
+  everyAccount.value = "";
+  everyAccount.textContent = "Every account";
+  pick.append(everyAccount);
+  for (const label of accounts) {
+    const option = document.createElement("option");
+    option.value = label;
+    option.textContent = label;
+    pick.append(option);
   }
-  table.append(tbody);
-  body.append(table);
+  pick.value = accounts.includes(glAccount) ? glAccount : "";
+  const search = document.createElement("input");
+  search.type = "search";
+  search.placeholder = "Search descriptions and accounts…";
+  search.setAttribute("aria-label", "Search the general ledger");
+  search.value = glSearch;
+  bar.append(pick, search);
+  body.append(bar);
+  const listing = document.createElement("div");
+  body.append(listing);
 
-  if (rows.length > 300) {
-    body.append(note(`Showing the first 300 of ${rows.length}. The export holds them all.`));
-  }
+  const draw = (): void => {
+    listing.textContent = "";
+    const words = search.value.trim().toLowerCase();
+    // An entry is kept whole when any of its lines matches, so a line is read
+    // beside the other side of it.
+    const keep = new Set(
+      rows
+        .filter((row) => (pick.value === "" || accountLabel(row) === pick.value) &&
+          (words === "" || `${accountLabel(row)} ${row.description} ${row.narration}`.toLowerCase().includes(words)))
+        .map((row) => row.journal),
+    );
+    const shown = pick.value === "" && words === "" ? rows : rows.filter((row) => keep.has(row.journal));
+    const most = glShowAll ? shown.length : 300;
+
+    const table = document.createElement("table");
+    table.className = "extract-table";
+    table.innerHTML =
+      "<thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Description</th>" +
+      "<th>Debit</th><th>Credit</th><th>Tax</th></tr></thead>";
+    const tbody = document.createElement("tbody");
+    let last = "";
+    for (const row of shown.slice(0, most)) {
+      const tr = document.createElement("tr");
+      // The entry is named once and its other lines are indented under it, so
+      // three rows read as one thing rather than as three coincidences.
+      const first = row.journal !== last;
+      last = row.journal;
+      if (first) tr.classList.add("entry-start");
+      // The account looked for, picked out among its entries' other lines.
+      if (pick.value !== "" && accountLabel(row) === pick.value) tr.classList.add("report-total");
+      tr.append(nameCell(first ? row.date : ""));
+      tr.append(nameCell(first ? row.narration : ""));
+      tr.append(nameCell(accountLabel(row)));
+      tr.append(nameCell(row.description));
+      tr.append(amountCell(row.debit === 0 ? "" : formatAmount(row.debit)));
+      tr.append(amountCell(row.credit === 0 ? "" : formatAmount(row.credit)));
+      tr.append(nameCell(ledgerTaxWords(row.taxType)));
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    if (shown.length === 0) listing.append(note("No lines match."));
+    else listing.append(table);
+    if (shown.length > most) {
+      const all = document.createElement("button");
+      all.type = "button";
+      all.className = "link-button";
+      all.textContent = `Show all ${shown.length}`;
+      all.addEventListener("click", () => {
+        glShowAll = true;
+        draw();
+      });
+      listing.append(note(`Showing the first ${most} of ${shown.length}. The export holds them all. `), all);
+    }
+  };
+  pick.addEventListener("change", () => {
+    glAccount = pick.value;
+    glShowAll = false;
+    draw();
+  });
+  search.addEventListener("input", () => {
+    glSearch = search.value;
+    glShowAll = false;
+    draw();
+  });
+  draw();
 }
+
+/** The general ledger's account and search, kept while the page is redrawn. */
+let glAccount = "";
+let glSearch = "";
+let glShowAll = false;
 
 /**
  * A posting's tax type as the general ledger shows it: Xero's own codes in New
