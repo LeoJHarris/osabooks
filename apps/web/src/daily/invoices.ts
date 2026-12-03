@@ -127,6 +127,14 @@ import { booksCountry, booksCurrency, booksLocale, booksMoney, documentOptions, 
 let editingInvoice: DocumentKey | "" | null = null;
 
 /**
+ * What the editor held when a save was refused (a lock, or read-only books),
+ * for the redraw that follows: rebuilt from the stored document, a new bill
+ * came back blank and everything typed was lost. Used once, for the same
+ * document only.
+ */
+let refusedDraft: { key: DocumentKey | ""; built: Invoice } | null = null;
+
+/**
  * Which page the editor is open on.
  *
  * One editor for both, because a bill and an invoice are the same document
@@ -377,11 +385,15 @@ export function renderInvoiceEditor(): void {
       : (state.ledger.invoices ?? []).find((i) => documentKey(i) === editingInvoice);
   // A working copy: nothing reaches the ledger until Save, so closing the form
   // leaves the invoice exactly as it was.
-  const draft: Invoice = existing
-    ? { ...existing, lines: existing.lines.map((l) => ({ ...l })) }
-    : copyingFrom !== null
-      ? copyOf(copyingFrom)
-      : blankInvoice();
+  const kept = refusedDraft !== null && refusedDraft.key === editingInvoice ? refusedDraft.built : null;
+  refusedDraft = null;
+  const draft: Invoice = kept !== null
+    ? { ...kept, lines: kept.lines.map((l) => ({ ...l })) }
+    : existing
+      ? { ...existing, lines: existing.lines.map((l) => ({ ...l })) }
+      : copyingFrom !== null
+        ? copyOf(copyingFrom)
+        : blankInvoice();
   const copiedFrom = existing === undefined ? copyingFrom : null;
   copyingFrom = null;
   // A sale paid as it is made: no due date, nothing owing, the money in a
@@ -1520,6 +1532,8 @@ async function creditLimitAllows(built: Invoice, existing: Invoice | undefined):
 }
 
 async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promise<void> {
+  // Held until the save goes through, so a refusal's redraw shows it again.
+  if (editingInvoice !== null) refusedDraft = { key: editingInvoice, built };
   const noun = built.kind === "purchase" ? "bill" : "invoice";
   if (built.number === "") {
     await tellOnPage(`Give the ${noun} a number.`);
@@ -1604,6 +1618,7 @@ async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promi
     built,
     built.number,
   );
+  refusedDraft = null;
   editingInvoice = null;
   redraw("invoiceEditor");
   redraw("invoices");
