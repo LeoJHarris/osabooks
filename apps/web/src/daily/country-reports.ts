@@ -39,7 +39,7 @@ import {
   localToday,
 } from "@nzosa/core";
 import type { ContractorPayment, Entity, FormDefinition, FormSchedule, FullBas, IsoDate, Transaction } from "@nzosa/core";
-import { gstBasis, postedJournals, registeredForGst, reportEngine, saveEntities, varianceInput } from "../books.js";
+import { confirmedVarianceInput, gstBasis, postedJournals, registeredForGst, reportEngine, saveEntities, varianceInput } from "../books.js";
 import { state } from "../state.js";
 import { note } from "../ui.js";
 import { computeOurReturns } from "../variance.js";
@@ -622,14 +622,44 @@ export function renderKrRental(body: HTMLElement, year: number): void {
   formFor(body, year, KR_RENTAL_STATEMENT, isRental, "No rental properties in these books. Add one on Entities & accounts.");
 }
 
+let krVatIncludeUnconfirmed = false;
+
 /** 부가가치세: each half year's VAT, from the returns the books work out. */
 export function renderKrVat(body: HTMLElement, year: number): void {
   const title = document.createElement("h3");
   title.textContent = `부가가치세 VAT — ${year}`;
   body.append(title);
+  const from = taxYearStart(year);
+  const to = taxYearEnd(year);
+  const { input: vatInput, unconfirmedCount } = confirmedVarianceInput({
+    includeUnconfirmed: krVatIncludeUnconfirmed,
+    from,
+    to,
+  });
+  if (unconfirmedCount > 0) {
+    const banner = document.createElement("div");
+    banner.className = "notice";
+    const msg = document.createElement("span");
+    msg.textContent = krVatIncludeUnconfirmed
+      ? `Preview mode: including ${unconfirmedCount} unconfirmed bank line${unconfirmedCount === 1 ? "" : "s"}. Confirm lines on Reconcile before filing. `
+      : `${unconfirmedCount} unconfirmed bank line${unconfirmedCount === 1 ? "" : "s"} excluded from VAT until confirmed on Reconcile. `;
+    const toggleLabel = document.createElement("label");
+    toggleLabel.style.marginLeft = "0.5rem";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = krVatIncludeUnconfirmed;
+    cb.addEventListener("change", () => {
+      krVatIncludeUnconfirmed = cb.checked;
+      body.innerHTML = "";
+      renderKrVat(body, year);
+    });
+    toggleLabel.append(cb, " Include unconfirmed (preview)");
+    banner.append(msg, toggleLabel);
+    body.append(banner);
+  }
   let returns: ReturnType<typeof computeOurReturns> = [];
   try {
-    returns = computeOurReturns(varianceInput(), taxYearStart(year), taxYearEnd(year));
+    returns = computeOurReturns(vatInput, from, to);
   } catch {
     returns = [];
   }
@@ -679,19 +709,12 @@ export function renderBas(body: HTMLElement, year: number): void {
   body.append(title);
   const from = taxYearStart(year);
   const to = taxYearEnd(year);
-  const baseInput = { ...varianceInput(), belongsTo: registeredForGst() };
-  // Principle P8: exclude unconfirmed/uncoded bank lines by default on BAS, with a preview toggle.
-  const overrides = state.ledger.overrides ?? {};
-  const matchedBases = new Set(Object.keys(state.ledger.invoiceMatches ?? {}).map((k) => {
-    const colon = k.lastIndexOf(":");
-    return colon > 0 && /^\d+$/.test(k.slice(colon + 1)) ? k.slice(0, colon) : k;
-  }));
-  const inPeriod = baseInput.transactions.filter((t) => t.date >= from && t.date <= to);
-  const isConfirmed = (id: string): boolean => overrides[id]?.confirmed === true || matchedBases.has(id);
-  const unconfirmedCount = inPeriod.filter((t) => !isConfirmed(t.id)).length;
-  const basInput = basIncludeUnconfirmed
-    ? baseInput
-    : { ...baseInput, transactions: baseInput.transactions.filter((t) => isConfirmed(t.id)) };
+  const { input: basInput, unconfirmedCount } = confirmedVarianceInput({
+    base: { ...varianceInput(), belongsTo: registeredForGst() },
+    includeUnconfirmed: basIncludeUnconfirmed,
+    from,
+    to,
+  });
   if (unconfirmedCount > 0) {
     const banner = document.createElement("div");
     banner.className = "notice";

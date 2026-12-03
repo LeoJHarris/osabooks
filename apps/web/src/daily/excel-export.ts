@@ -4,7 +4,7 @@ import {
   invoiceAssignments,
   postedJournals,
   reportEngine,
-  varianceInput,
+  confirmedVarianceInput,
   entityView,
   betweenTagFor,
 } from "../books.js";
@@ -1306,7 +1306,7 @@ function buildDepreciationSheet(ctx: SheetContext): string {
  */
 function buildGstReturnsSheet(ctx: SheetContext): string {
   const { year, from, to, entityName, gstNumber } = ctx;
-  const vInput = varianceInput();
+  const vInput = confirmedVarianceInput().input;
   const returnResults = computeOurReturns(vInput, from, to);
 
   const widths = [14, 12, 12, 12, 18, 16, 18, 16, 16, 18, 18, 16, 16, 18, 18, 22];

@@ -7,6 +7,7 @@ import {
   gstPeriods,
   gstResolver,
   gstReturn,
+  gstReturnFromPosted,
   isGstReturnSummary,
   parseFiledReturn,
   parseGstReturnSummary,
@@ -16,10 +17,13 @@ import {
 } from "@nzosa/core";
 import type {
   FiledReturn,
+  FrozenLine,
   GstRulesOptions,
   GstReturnResult,
+  LedgerEntry,
   OtherPurchase,
   Overrides,
+  PostedPart,
   RuleSet,
   Settlement,
   Splits,
@@ -55,6 +59,14 @@ export interface VarianceInput {
    * account. When set, it is used in place of `accounts` to choose lines.
    */
   belongsTo?: (account: string, code: string) => boolean;
+  /**
+   * Principle P8: when set (Persisted-GL books in confirmed-only mode),
+   * `computeOurReturns` computes returns directly from frozen `posted` GL
+   * entries instead of re-deriving from live rules or settings.
+   */
+  posted?: PostedPart;
+  postedBasis?: "invoice" | "payments";
+  includePostedLine?: (line: FrozenLine, entry: LedgerEntry) => boolean;
   /**
    * How the chart of accounts says a code is treated, when nothing else does.
    *
@@ -199,6 +211,23 @@ export async function readFiledReturns(
  * so the two cannot drift apart and quietly compare different things.
  */
 export function computeOurReturns(input: VarianceInput, from: string, to: string): GstReturnResult[] {
+  // Principle P8: on Persisted-GL books (outside unconfirmed preview mode),
+  // compute returns directly from frozen `posted` GL entries so live settings
+  // or rule edits never retroactively alter filed GST / BAS / VAT returns.
+  if (input.posted?.migratedAt !== undefined) {
+    const periods = gstPeriods({ from, to }, { months: input.months ?? 2, anchorMonth: booksCountry().yearEnd.endMonth });
+    const basis = input.postedBasis ?? (input.accrualDocuments !== undefined ? "invoice" : "payments");
+    return periods.map((period) =>
+      gstReturnFromPosted(input.posted!, period, {
+        basis,
+        ...(input.sharePercent !== undefined ? { sharePercent: input.sharePercent } : {}),
+        adjustments: Math.round(((input.debitAdjustments?.(period) ?? 0) * (input.sharePercent ?? 100)) / 100),
+        refundsAsAdjustments: booksCountry().id === "nz",
+        ...(input.includePostedLine !== undefined ? { includeLine: input.includePostedLine } : {}),
+      }),
+    );
+  }
+
   const split = expandSplits(input.transactions, input.splits, input.overrides);
   const documents = input.accrualDocuments;
   const settles = input.settles;

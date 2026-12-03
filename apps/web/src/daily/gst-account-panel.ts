@@ -1,4 +1,4 @@
-import { postedJournals, reportEngine, varianceInput } from "../books.js";
+import { confirmedVarianceInput, postedJournals, reportEngine } from "../books.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
 import { state } from "../state.js";
 import { note, wideTable } from "../ui.js";
@@ -47,7 +47,7 @@ export function gstAccountSection(): HTMLElement | null {
   const to = dates[dates.length - 1] ?? "";
   if (from === "" || to === "") return null;
 
-  const returns = computeOurReturns(varianceInput(), from, to).map((r) => ({
+  const returns = computeOurReturns(confirmedVarianceInput().input, from, to).map((r) => ({
     periodEnd: r.period.to,
     // Signed: a refund takes away from what is owing.
     box15: signedBox15(r.boxes),

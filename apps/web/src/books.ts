@@ -1115,6 +1115,60 @@ export function varianceInput(basis: "cash" | "accruals" = gstBasis()): Variance
 }
 
 /**
+ * Principle P8: GST / BAS / VAT returns exclude unconfirmed bank lines by
+ * default so uncoded lines cannot over-claim tax. Normalises split-part
+ * invoice match keys (`txId:1` -> `txId`) and includes paired transfers.
+ */
+export function confirmedVarianceInput(options: {
+  base?: VarianceInput;
+  includeUnconfirmed?: boolean;
+  from?: string;
+  to?: string;
+} = {}): { input: VarianceInput; unconfirmedCount: number } {
+  const base = options.base ?? varianceInput();
+  const overrides = state.ledger.overrides ?? {};
+  const matchedBases = new Set(
+    Object.keys(state.ledger.invoiceMatches ?? {}).map((k) => bankLineOf(k)),
+  );
+  const transfers = state.ledger.transfers ?? {};
+  const isConfirmed = (id: string): boolean =>
+    overrides[id]?.confirmed === true || matchedBases.has(id) || id in transfers;
+  const inPeriod =
+    options.from !== undefined && options.to !== undefined
+      ? base.transactions.filter((t) => t.date >= options.from! && t.date <= options.to!)
+      : base.transactions;
+  const unconfirmedCount = inPeriod.filter((t) => !isConfirmed(t.id)).length;
+  if (options.includeUnconfirmed === true) return { input: base, unconfirmedCount };
+  const posted = isPersistedGl(state.ledger) ? state.ledger.posted : undefined;
+  let includePostedLine: VarianceInput["includePostedLine"];
+  if (posted !== undefined) {
+    const model = state.ledger.entities ?? emptyEntityModel();
+    if (model.entities.length >= 2) {
+      const allowed = new Set(
+        state.entityFilter !== ""
+          ? [state.entityFilter]
+          : model.entities.filter((e) => e.gstRegistered !== false && e.kind !== "personal").map((e) => e.id),
+      );
+      includePostedLine = (line) => line.entityId === "" || allowed.has(line.entityId);
+    }
+  }
+  return {
+    input: {
+      ...base,
+      transactions: base.transactions.filter((t) => isConfirmed(t.id)),
+      ...(posted !== undefined
+        ? {
+            posted,
+            postedBasis: gstBasis() === "accruals" ? "invoice" : "payments",
+            ...(includePostedLine !== undefined ? { includePostedLine } : {}),
+          }
+        : {}),
+    },
+    unconfirmedCount,
+  };
+}
+
+/**
  * Whether these books report GST on the cash basis or on accruals: in New
  * Zealand the payments basis or the invoice basis. Asked of New Zealand and
  * Australian books; everywhere else it is cash, as the return is worked.

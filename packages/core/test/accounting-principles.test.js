@@ -459,3 +459,58 @@ test("P4/P8/P9: toPostedJournal preserves frozen accountType, entityId, claimIn 
   assert.equal(bs.imbalance, 0);
   assert.ok(bs.nonCurrentAssets.lines.some((l) => l.code === "710" && l.closing === 100000));
 });
+
+test("P8: gstReturnFromPosted computes Boxes 5-15 from frozen posted entries with late claimIn, entity filter & refunds", async () => {
+  const { emptyPostedPart, commitEntries, gstReturnFromPosted } = await import("../dist/index.js");
+  let posted = emptyPostedPart("2026-04-01T00:00:00Z");
+  posted = commitEntries(posted, [
+    // Taxable sale $1,150 ($150 GST) for ent-reg
+    {
+      sourceRef: "tx:s1", date: "2026-04-15", narration: "Sale", source: "bank", taxBasis: "both",
+      lines: [
+        { accountCode: "bnz", accountName: "BNZ", accountType: "Bank", entityId: "ent-reg", amount: 115000, taxType: "NONE", description: "" },
+        { accountCode: "200", accountName: "Sales", accountType: "Revenue", entityId: "ent-reg", amount: -100000, taxType: "OUTPUT2", taxBase: 115000, description: "" },
+        { accountCode: "820", accountName: "GST", accountType: "Current Liability", entityId: "ent-reg", amount: -15000, taxType: "OUTPUT2", description: "" },
+      ],
+    },
+    // Zero-rated export sale $500 for ent-reg
+    {
+      sourceRef: "tx:s2", date: "2026-05-10", narration: "Export", source: "bank", taxBasis: "both",
+      lines: [
+        { accountCode: "bnz", accountName: "BNZ", accountType: "Bank", entityId: "ent-reg", amount: 50000, taxType: "NONE", description: "" },
+        { accountCode: "200", accountName: "Sales", accountType: "Revenue", entityId: "ent-reg", amount: -50000, taxType: "ZERORATED", taxBase: 50000, description: "" },
+      ],
+    },
+    // Late-claimed purchase from prior period ($230, $30 GST) claimed in May 2026
+    {
+      sourceRef: "tx:p-late", date: "2026-03-10", claimIn: "2026-05-31", narration: "Late receipt", source: "bank", taxBasis: "both",
+      lines: [
+        { accountCode: "bnz", accountName: "BNZ", accountType: "Bank", entityId: "ent-reg", amount: -23000, taxType: "NONE", description: "" },
+        { accountCode: "400", accountName: "Supplies", accountType: "Expense", entityId: "ent-reg", amount: 20000, taxType: "INPUT2", taxBase: -23000, description: "" },
+        { accountCode: "820", accountName: "GST", accountType: "Current Liability", entityId: "ent-reg", amount: 3000, taxType: "INPUT2", description: "" },
+      ],
+    },
+    // Unregistered entity sale — must be excluded by includeLine
+    {
+      sourceRef: "tx:unreg", date: "2026-04-20", narration: "Rental", source: "bank", taxBasis: "both",
+      lines: [
+        { accountCode: "bnz2", accountName: "BNZ 2", accountType: "Bank", entityId: "ent-unreg", amount: 115000, taxType: "NONE", description: "" },
+        { accountCode: "200R", accountName: "Rent", accountType: "Revenue", entityId: "ent-unreg", amount: -100000, taxType: "OUTPUT2", taxBase: 115000, description: "" },
+        { accountCode: "820R", accountName: "GST", accountType: "Current Liability", entityId: "ent-unreg", amount: -15000, taxType: "OUTPUT2", description: "" },
+      ],
+    },
+  ], { postedAt: "2026-05-20T00:00:00Z" }).posted;
+
+  const ret = gstReturnFromPosted(posted, { from: "2026-04-01", to: "2026-05-31" }, {
+    basis: "payments",
+    refundsAsAdjustments: true,
+    includeLine: (line) => line.entityId === "ent-reg",
+  });
+  assert.equal(ret.boxes.box5, 165000);
+  assert.equal(ret.boxes.box6, 50000);
+  assert.equal(ret.boxes.box7, 115000);
+  assert.equal(ret.boxes.box8, 15000);
+  assert.equal(ret.boxes.box13, 3000);
+  assert.equal(ret.boxes.box15, 12000);
+  assert.equal(ret.boxes.outcome, "pay");
+});
