@@ -307,11 +307,26 @@ export interface TransferCandidate {
   daysApart: number;
   /** True when the counterparty account on one leg names the other's account. */
   accountsAgree: boolean;
+  /** The other leg's currency, where it is not this one's: a conversion, not a move of the same money. */
+  currency?: string;
 }
 
 export interface TransferSearch {
   /** Bank accounts that belong to the same entity as the line in hand. */
   sameEntity: ReadonlySet<string>;
+  /**
+   * Each line's currency, for a transfer between currencies: the two legs are
+   * different amounts, so the same-amount match never finds them. Without it
+   * only same-amount legs are offered, as before.
+   */
+  currencyOf?: (transaction: Transaction) => string;
+  /**
+   * A line's value in the books' currency where a rate converts it, or null.
+   * With both legs converted, a leg in another currency is offered only
+   * within a tenth of this one's value; with no rate it is offered on its
+   * dates alone, and said to be in that currency.
+   */
+  inBooks?: (transaction: Transaction) => number | null;
   /** Legs already spoken for, so one leg cannot serve two transfers. */
   taken: ReadonlySet<string>;
   /**
@@ -395,8 +410,37 @@ export function transferCandidates(
     });
   }
 
-  // Best evidence first: the accounts naming each other, then the closest date.
+  // Another currency: the money changed as it moved, so the amounts differ.
+  // Those in the same direction's opposite, on this entity's own accounts,
+  // within the same days -- after every same-amount leg.
+  if (search.currencyOf !== undefined) {
+    const mine = search.currencyOf(transaction);
+    const value = search.inBooks?.(transaction) ?? null;
+    for (const other of all) {
+      if (other.id === transaction.id || search.taken.has(other.id)) continue;
+      if (other.account === transaction.account || !search.sameEntity.has(other.account)) continue;
+      if (Math.sign(other.amount) !== -Math.sign(transaction.amount) || other.amount === 0) continue;
+      const theirs = search.currencyOf(other);
+      if (theirs === mine) continue;
+      const gap = Math.abs(Date.parse(other.date) - when);
+      if (gap > windowMs) continue;
+      const otherValue = search.inBooks?.(other) ?? null;
+      if (value !== null && otherValue !== null && Math.abs(value + otherValue) > Math.abs(value) / 10) continue;
+      candidates.push({
+        transaction: other,
+        daysApart: Math.round(gap / 86_400_000),
+        accountsAgree:
+          (transaction.otherPartyAccount ?? "") === other.account ||
+          (other.otherPartyAccount ?? "") === transaction.account,
+        currency: theirs,
+      });
+    }
+  }
+
+  // Best evidence first: the same money before a conversion, the accounts
+  // naming each other, then the closest date.
   candidates.sort((a, b) => {
+    if ((a.currency === undefined) !== (b.currency === undefined)) return a.currency === undefined ? -1 : 1;
     if (a.accountsAgree !== b.accountsAgree) return a.accountsAgree ? -1 : 1;
     return a.daysApart - b.daysApart;
   });

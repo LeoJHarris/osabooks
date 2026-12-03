@@ -82,3 +82,28 @@ test("a new list of lines is searched afresh", () => {
   const second = [...first, { id: "z", date: "2025-01-02", amount: 500, account: "b" }];
   assert.equal(transferCandidates(one, second, search).length, 2);
 });
+
+test("a leg in another currency is offered after same-amount legs, and only near its converted value", () => {
+  const line = (id, account, date, amount, currency) => ({ id, account, date, amount, currency, otherPartyAccount: "" });
+  const out = line("out", "nzd-1", "2026-06-10", -165000, "NZD");
+  const usd = line("usd", "usd-1", "2026-06-11", 100000, "USD");
+  const far = line("far", "usd-1", "2026-06-30", 100000, "USD");
+  const same = line("same", "nzd-2", "2026-06-10", 165000, "NZD");
+  const wrongWay = line("wrong", "usd-1", "2026-06-10", -100000, "USD");
+  const all = [out, usd, far, same, wrongWay];
+  const search = { sameEntity: new Set(["nzd-1", "nzd-2", "usd-1"]), taken: new Set(), currencyOf: (t) => t.currency };
+
+  // Without currencies the search is as it was: the same money only.
+  assert.deepEqual(transferCandidates(out, all, { sameEntity: search.sameEntity, taken: search.taken }).map((c) => c.transaction.id), ["same"]);
+
+  // With them, the conversion too, after it, and saying its currency.
+  const found = transferCandidates(out, all, search);
+  assert.deepEqual(found.map((c) => c.transaction.id), ["same", "usd"]);
+  assert.equal(found[1].currency, "USD");
+
+  // With rates, only one near the converted value: USD 1,000 at 1.65 is the
+  // NZD 1,650; at 1.20 it is not.
+  const at = (rate) => (t) => (t.currency === "NZD" ? t.amount : t.amount * rate);
+  assert.deepEqual(transferCandidates(out, all, { ...search, inBooks: at(1.65) }).map((c) => c.transaction.id), ["same", "usd"]);
+  assert.deepEqual(transferCandidates(out, all, { ...search, inBooks: at(1.2) }).map((c) => c.transaction.id), ["same"]);
+});
