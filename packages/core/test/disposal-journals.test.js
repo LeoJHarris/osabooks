@@ -239,7 +239,9 @@ test("depreciation recovered never goes to the capital gain account, nor a capit
   const out = disposalOutcomeAccounts(chart, "710");
   assert.equal(out.gain.code, "301");
   assert.notEqual(out.recovered.code, "301");
+  assert.notEqual(out.loss.code, "301");
   assert.ok(out.standIns.includes("recovered"));
+  assert.ok(out.standIns.includes("loss"));
   // Once the recovered account is added, each has its own.
   const both = disposalOutcomeAccounts([...chart, acct("302", "Depreciation Recovered", "Other Income")], "710");
   assert.equal(both.recovered.code, "302");

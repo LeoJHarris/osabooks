@@ -101,6 +101,7 @@ export function renderPersonalYearEnd(): void {
   const pick = document.createElement("div");
   pick.className = "page-actions";
   const yearSelect = document.createElement("select");
+  yearSelect.setAttribute("aria-label", "Year");
   for (const y of years) {
     const option = document.createElement("option");
     option.value = String(y);
@@ -113,6 +114,7 @@ export function renderPersonalYearEnd(): void {
     renderPersonalYearEnd();
   });
   const ownerSelect = document.createElement("select");
+  ownerSelect.setAttribute("aria-label", "Owner");
   for (const name of owners) {
     const option = document.createElement("option");
     option.value = name;

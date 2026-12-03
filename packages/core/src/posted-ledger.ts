@@ -616,16 +616,27 @@ export interface PostedGstReturnOptions {
 }
 
 /** How a frozen tax tag is treated on the return, and which way its gross runs. */
-function frozenClassification(taxType: TaxType, gross: Cents): GstClassification | null {
+function frozenClassification(taxType: TaxType, gross: Cents, accountType?: string): GstClassification | null {
   switch (taxType) {
     case "OUTPUT2":
       return { side: "sales", treatment: "standard" };
     case "INPUT2":
       return { side: "purchases", treatment: "standard" };
-    case "ZERORATED":
-      // A zero-rated sale is in Box 5 and Box 6; a zero-rated purchase claims
-      // nothing, and the return excludes it with its reason, as it does live.
-      return { side: gross >= 0 ? "sales" : "purchases", treatment: "zero-rated" };
+    case "ZERORATED": {
+      // A zero-rated sale (including a credit/refund on one) is in Box 5 and Box 6;
+      // a zero-rated purchase claims nothing. Prefer frozen accountType when present
+      // so a negative zero-rated customer refund stays on the sales side.
+      const t = (accountType ?? "").trim();
+      const side =
+        /revenue|sales|income/i.test(t)
+          ? "sales"
+          : /expense|cost|overhead|direct/i.test(t)
+            ? "purchases"
+            : gross >= 0
+              ? "sales"
+              : "purchases";
+      return { side, treatment: "zero-rated" };
+    }
     case "GSTONIMPORTS":
     case "BADDEBT":
       return { side: "imports", treatment: "standard" };
@@ -674,13 +685,22 @@ export function gstReturnFromPosted(
           ? -line.amount
           : line.taxBase ?? (line.taxType === "ZERORATED" ? -line.amount : undefined);
       if (gross === undefined || gross === 0) continue;
-      const classification = frozenClassification(line.taxType, gross);
+      const classification = frozenClassification(line.taxType, gross, line.accountType);
       if (classification === null) continue;
       taxed.push({ line, gross, classification });
     }
 
     taxed.forEach(({ line, gross, classification }, n) => {
-      const id = `${bank?.id ?? entry.id}${taxed.length > 1 ? `:${n + 1}` : ""}`;
+      const baseId = bank?.id ?? entry.id;
+      let id = `${baseId}${taxed.length > 1 ? `:${n + 1}` : ""}`;
+      // Split bank lines store each part as its own LedgerEntry sharing the same
+      // sourceRef ("tx:<id>"). Disambiguate when an earlier split entry already
+      // took baseId so mixed tax treatments never overwrite each other in classOf.
+      if (classOf.has(id)) {
+        let k = 2;
+        while (classOf.has(`${baseId}#${k}`)) k += 1;
+        id = `${baseId}#${k}`;
+      }
       const base: Transaction = bank ?? {
         id,
         date: entry.date,

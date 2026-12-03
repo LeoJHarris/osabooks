@@ -557,3 +557,54 @@ test("P8: gstReturnFromPosted computes Boxes 5-15 from frozen posted entries wit
   assert.equal(ret.boxes.box15, 12000);
   assert.equal(ret.boxes.outcome, "pay");
 });
+
+test("P8: gstReturnFromPosted keeps split bank lines with mixed tax treatments separate and preserves zero-rated customer refunds", async () => {
+  const { emptyPostedPart, commitEntries, gstReturnFromPosted, foreignDetail } = await import("../dist/index.js");
+  let posted = emptyPostedPart("2026-04-01T00:00:00Z");
+  // Two split entries sharing sourceRef "tx:split-1": Part 1 OUTPUT2 ($115), Part 2 ZERORATED ($50)
+  posted = commitEntries(posted, [
+    {
+      sourceRef: "tx:split-1", date: "2026-04-15", narration: "Mixed split part 1", source: "bank", taxBasis: "both",
+      lines: [
+        { accountCode: "bnz", accountName: "BNZ", accountType: "Bank", entityId: "e1", amount: 11500, taxType: "NONE", description: "" },
+        { accountCode: "200", accountName: "Sales", accountType: "Revenue", entityId: "e1", amount: -10000, taxType: "OUTPUT2", taxBase: 11500, description: "Local" },
+        { accountCode: "820", accountName: "GST", accountType: "Current Liability", entityId: "e1", amount: -1500, taxType: "OUTPUT2", description: "" },
+      ],
+    },
+    {
+      sourceRef: "tx:split-1", date: "2026-04-15", narration: "Mixed split part 2", source: "bank", taxBasis: "both",
+      lines: [
+        { accountCode: "bnz", accountName: "BNZ", accountType: "Bank", entityId: "e1", amount: 5000, taxType: "NONE", description: "" },
+        { accountCode: "200", accountName: "Sales", accountType: "Revenue", entityId: "e1", amount: -5000, taxType: "ZERORATED", taxBase: 5000, description: "Export" },
+      ],
+    },
+    // Zero-rated customer refund (-$100) on a Revenue account must reduce Box 5 & Box 6
+    {
+      sourceRef: "tx:zr-refund", date: "2026-04-20", narration: "Export refund", source: "bank", taxBasis: "both",
+      lines: [
+        { accountCode: "bnz", accountName: "BNZ", accountType: "Bank", entityId: "e1", amount: -10000, taxType: "NONE", description: "" },
+        { accountCode: "200", accountName: "Sales", accountType: "Revenue", entityId: "e1", amount: 10000, taxType: "ZERORATED", taxBase: -10000, description: "Refund" },
+      ],
+    },
+  ], { postedAt: "2026-04-25T00:00:00Z" }).posted;
+
+  const bankLine = (id) => ({
+    id, date: "2026-04-15", amount: 16500, account: "bnz", currency: "NZD",
+    serial: "", trn: "", particulars: "", code: "", reference: "", otherParty: "Customer",
+    origin: "", type: "", batch: "", otherPartyAccount: "", source: { importer: "bnz", file: "a.csv" },
+  });
+  const ret = gstReturnFromPosted(posted, { from: "2026-04-01", to: "2026-05-31" }, {
+    basis: "payments",
+    bankLine,
+  });
+  // Box 5 = 11500 (OUTPUT2) + 5000 (ZERORATED) - 10000 (ZERORATED refund) = 6500
+  // Box 6 = 5000 - 10000 = -5000
+  // Box 8 = 1500 (from OUTPUT2 only)
+  assert.equal(ret.boxes.box5, 6500);
+  assert.equal(ret.boxes.box6, -5000);
+  assert.equal(ret.boxes.box8, 1500);
+
+  // foreignDetail rejects empty strings and zero/negative rates
+  assert.equal(foreignDetail({ extras: { fxCurrency: "USD", fxAmount: "", fxRate: "" } }), undefined);
+  assert.equal(foreignDetail({ extras: { fxCurrency: "USD", fxAmount: "100", fxRate: "0" } }), undefined);
+});

@@ -670,6 +670,7 @@ export function renderContacts(): void {
   controls.className = "contacts-controls";
   const choose = document.createElement("select");
   choose.id = "contacts-filter";
+  choose.setAttribute("aria-label", "Show");
   for (const [value, text] of [
     ["all", "Everyone"],
     ["customer", "Customers"],

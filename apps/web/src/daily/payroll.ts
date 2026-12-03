@@ -358,6 +358,8 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
     const label = document.createElement("label");
     label.textContent = spec.required ? `${spec.label} *` : spec.label;
     const pick = document.createElement("select");
+    // The label beside it is not tied to it: named, or read as "combo box".
+    pick.setAttribute("aria-label", spec.label);
     const none = document.createElement("option");
     none.value = "";
     none.textContent = spec.required
@@ -394,6 +396,7 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
     const row = document.createElement("div");
     row.className = "payroll-form-actions";
     const entity = document.createElement("select");
+    entity.setAttribute("aria-label", "Entity");
     for (const e of employers) {
       const option = document.createElement("option");
       option.value = e.id;

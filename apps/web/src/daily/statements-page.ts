@@ -68,6 +68,7 @@ export function renderStatements(): void {
   const controls = document.createElement("div");
   controls.className = "contacts-controls";
   const pick = document.createElement("select");
+  pick.setAttribute("aria-label", "Account");
   for (const id of accounts) {
     const option = document.createElement("option");
     option.value = id;

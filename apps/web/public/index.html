@@ -402,7 +402,7 @@
           <h1 id="page-title">Reconcile</h1>
           <label class="entity-filter">
             <span>Entity</span>
-            <select id="entity-filter"></select>
+            <select id="entity-filter" aria-label="Entity"></select>
           </label>
           <span class="books-flag" id="books-flag"></span>
           <a class="donate-link" href="https://buy.stripe.com/28EaEX2sY2Ar7vy49pd7q00" target="_blank" rel="noopener" title="OsaBooks is free. If it helps you, you can buy its maker a coffee.">
@@ -594,7 +594,7 @@
         <div class="page-head">
           <h2>Initial set-up</h2>
           <div class="page-actions">
-            <select id="setup-source">
+            <select id="setup-source" aria-label="Coming from">
               <option value="xero">I use Xero</option>
               <option value="sheet">I use QuickBooks, SlowBooks or a spreadsheet</option>
               <option value="new">I am starting from new</option>
@@ -623,7 +623,7 @@
               <span>You are</span>
               <input id="who" type="text" placeholder="Your name" />
             </label>
-            <select id="history-kind"><option value="">Everything</option></select>
+            <select id="history-kind" aria-label="Kind of change"><option value="">Everything</option></select>
           </div>
         </div>
         <p class="page-hint">
@@ -954,7 +954,7 @@
         <div class="page-head">
           <h2>Reports</h2>
           <div class="page-actions">
-            <select id="report-basis">
+            <select id="report-basis" aria-label="Basis">
               <option value="posted">Accrual (our postings)</option>
               <option value="accrual">Accrual (imported file)</option>
               <option value="cash">Cash (bank data)</option>
@@ -966,7 +966,7 @@
             <label id="report-unadjusted-wrap" class="checkbox" hidden title="The books as they stood before the year-end and accountant's adjusting entries">
               <input id="report-unadjusted" type="checkbox"> Before adjusting entries
             </label>
-            <select id="report-kind">
+            <select id="report-kind" aria-label="Report">
               <option value="home">All reports</option>
               <optgroup label="Financial statements">
                 <option value="pl">Profit and loss</option>
@@ -1007,8 +1007,8 @@
                 <option value="xerocheck" data-module="xero">Xero books checked</option>
               </optgroup>
             </select>
-            <select id="report-owner"></select>
-            <select id="report-year"></select>
+            <select id="report-owner" aria-label="Owner"></select>
+            <select id="report-year" aria-label="Year"></select>
             <select id="report-period" title="Which part of the year" hidden></select>
             <span id="report-dates" class="report-dates" hidden>
               <input type="date" id="report-from" aria-label="From" /> to
@@ -1082,7 +1082,7 @@
         <div class="page-head">
           <h2>Opening balances</h2>
           <div class="page-actions">
-            <select id="opening-year"></select>
+            <select id="opening-year" aria-label="Year"></select>
             <button id="opening-bank" type="button" class="primary">Enter bank balances</button>
             <button id="opening-enter" type="button">Enter opening balances</button>
             <button id="opening-pick" type="button">Import trial balance&hellip;</button>

@@ -288,6 +288,7 @@ export function myirCard(id: MyirFileId, ctx: MyirContext, years: readonly numbe
     const entities = (state.ledger.entities ?? emptyEntityModel()).entities;
     const fixed = ctx.entityId ?? (ctx.owner !== undefined ? ownEntity(ctx.owner) : undefined);
     const whom = document.createElement("select");
+    whom.setAttribute("aria-label", "Whose account");
     whom.hidden = fixed !== undefined;
     const blank = document.createElement("option");
     blank.value = "";

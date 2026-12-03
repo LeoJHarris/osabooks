@@ -83,6 +83,7 @@ function betweenSettings(model: EntityModel): HTMLElement {
       label.textContent = `${nameOf(a)} and ${nameOf(b)}`;
       const cell = document.createElement("td");
       const pick = document.createElement("select");
+      pick.setAttribute("aria-label", `Money between ${nameOf(a)} and ${nameOf(b)}`);
       const usual: "loan" | "equity" = isSeparatePerson(one) || isSeparatePerson(two) ? "loan" : "equity";
       const current = model.between?.[key] ?? usual;
       for (const [value, text] of [

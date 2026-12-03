@@ -483,6 +483,7 @@ export function incomeReturnPanel(redraw: () => void): HTMLElement {
   const which = document.createElement("div");
   which.className = "migration-actions";
   const formPick = document.createElement("select");
+  formPick.setAttribute("aria-label", "Which return");
   for (const [value, caption, allowed] of [
     ["IR4", "A company's return (IR4)", firms.length > 0],
     ["IR3", "An individual's return (IR3)", persons.length > 0],

@@ -1,6 +1,6 @@
 import { isCostType, canonicalType } from "@nzosa/core";
 import { keepAsCustomerCredit } from "./invoices.js";
-import { exchangeAccounts } from "../fx-books.js";
+import { accountingLines, exchangeAccounts } from "../fx-books.js";
 import { changesByLine } from "../events.js";
 import { LockedChange, ReadOnlyChange } from "../lock.js";
 import { afterNextFrame } from "../busy.js";
@@ -1330,6 +1330,25 @@ function transferPartners(transfers: Readonly<Record<string, string>>): {
 }
 
 /**
+ * A bank line's value in the books' currency, where it is in it or a rate
+ * converts it; null where no rate does. For telling which leg in another
+ * currency is the same money as a conversion's other side.
+ */
+const convertedById = new WeakMap<readonly Transaction[], Map<string, Transaction>>();
+function convertedValue(t: Transaction): number | null {
+  const books = booksCurrency().toUpperCase();
+  if ((t.currency || books).toUpperCase() === books) return t.amount;
+  const lines = accountingLines();
+  let byId = convertedById.get(lines);
+  if (byId === undefined) {
+    byId = new Map(lines.map((x) => [x.id, x]));
+    convertedById.set(lines, byId);
+  }
+  const converted = byId.get(t.id);
+  return converted !== undefined && converted.extras?.["fxRate"] !== undefined ? converted.amount : null;
+}
+
+/**
  * The transfer row under a bank line: the leg it pairs with, or which it might.
  *
  * Only offered where there is something to offer, so an ordinary payment is not
@@ -1367,6 +1386,10 @@ function transferLineFor(
               .filter((t) => t.id !== transaction.id && decided(t.id))
               .map((t) => t.id),
           ]),
+          // A leg in another currency, for a conversion between accounts:
+          // offered here to choose, never paired by the app on its own.
+          currencyOf: (t) => (t.currency || booksCurrency()).toUpperCase(),
+          inBooks: (t) => convertedValue(t),
         });
 
   // A rejection outranks the offer. The candidate stays available, so changing
@@ -1385,7 +1408,8 @@ function transferLineFor(
   // Never on a line that has an account already: that one is still asked, since
   // it may have been coded in error, but nothing is chosen for it.
   const found =
-    !refused && !decided(transaction.id) && candidates.length === 1
+    // Never a leg in another currency: a conversion is chosen, not found.
+    !refused && !decided(transaction.id) && candidates.length === 1 && candidates[0]?.currency === undefined
       ? (candidates[0]?.transaction.id ?? undefined)
       : undefined;
   const partnerId = recorded ?? found;
@@ -1497,7 +1521,7 @@ function transferLineFor(
       candidate.daysApart === 0 ? "same day" : `${candidate.daysApart}d apart`;
     option.textContent =
       `${bankLabel(candidate.transaction.account)} · ${candidate.transaction.date} · ` +
-      `${formatAmount(candidate.transaction.amount)} · ${when}` +
+      `${candidate.currency !== undefined ? `${candidate.currency} ` : ""}${formatAmount(candidate.transaction.amount)} · ${when}` +
       (candidate.accountsAgree ? " · accounts agree" : "");
     select.append(option);
   }
@@ -1551,7 +1575,10 @@ async function linkTransfer(
   // makes one up.
   const books = booksCurrency();
   const currencyOf = (t: Transaction): string => (t.currency || books).toUpperCase();
-  if (currencyOf(out) !== currencyOf(into) && exchangeAccounts() === null) {
+  const fxDiffPossible =
+    currencyOf(out) !== currencyOf(into) ||
+    (currencyOf(out) !== books.toUpperCase() && out.date !== into.date);
+  if (fxDiffPossible && exchangeAccounts() === null) {
     await tellOnPage(
       `This transfer turns ${currencyOf(out)} in ${bankLabel(out.account)} into ${currencyOf(into)} in ${bankLabel(into.account)}.\n\n` +
         "The two sides are worth different amounts in the books' currency, and the difference is an exchange gain or loss, " +
@@ -2221,7 +2248,10 @@ async function matchToInvoices(
   // as before, where it is something else (a tip, a mistake to refund).
   const customers = new Set(assigned.map((i) => i.contact.trim().toLowerCase()));
   const customer = assigned[0]?.contact.trim() ?? "";
-  if (transaction.amount > 0 && left > 0 && customers.size === 1 && customer !== "" && assigned.every((i) => i.kind === "sales")) {
+  const homeCurrency =
+    (transaction.currency ?? "") === "" ||
+    transaction.currency!.toUpperCase() === booksCurrency().toUpperCase();
+  if (homeCurrency && transaction.amount > 0 && left > 0 && customers.size === 1 && customer !== "" && assigned.every((i) => i.kind === "sales")) {
     const numbers = assigned.map((i) => i.number).join(", ");
     if (
       await askOnPage(

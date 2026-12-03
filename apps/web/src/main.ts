@@ -171,6 +171,7 @@ import {
   cloudBookRefused,
   ledgerName,
   booksAreEmpty,
+  partChanged,
 } from "./store.js";
 import { renderEntityFilter } from "./widgets.js";
 import { upgradeRestoredBooks } from "./daily/lock-dates.js";
@@ -398,6 +399,7 @@ async function init(): Promise<void> {
     // After any seed, so a seed is not read as books starting empty.
     if (state.ledger.posted === undefined && booksAreEmpty(state.ledger)) {
       state.ledger = { ...state.ledger, posted: { ...emptyPostedPart(), migratedAt: new Date().toISOString() } };
+      partChanged("posted");
     }
 
     setLoadingStatus("Preparing workspace…");

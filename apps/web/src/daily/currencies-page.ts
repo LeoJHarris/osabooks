@@ -240,6 +240,7 @@ export function renderCurrencies(): void {
   const another = document.createElement("div");
   another.className = "contacts-controls";
   const pick = document.createElement("select");
+  pick.setAttribute("aria-label", "Currency");
   for (const c of COMMON_CURRENCIES.filter((c) => c !== books && !currencies.includes(c))) {
     const option = document.createElement("option");
     option.value = c;
