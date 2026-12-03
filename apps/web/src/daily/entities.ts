@@ -29,6 +29,7 @@ import { formSelect, nonProfitSettings } from "./non-profit-panel.js";
 import { applyButton } from "./between-settings.js";
 import { trustSettings } from "./trust-panel.js";
 import type { RuleFileShape } from "../rules-ui.js";
+import { accountNamedIn, usedAccountLabels } from "../account-uses.js";
 import { $, state } from "../state.js";
 import { save, savePart } from "../store.js";
 import { askChoiceOnPage, askOnPage, askTextOnPage, download, note, tellOnPage, wideTable } from "../ui.js";
@@ -65,7 +66,6 @@ import {
   LOGO_MAX_BYTES,
   cleanLogo,
   recodeElsewhere,
-  splitAccountLabel,
   treatmentsAfterRename,
   isGstControlCode,
   isLoanBank,
@@ -2693,33 +2693,21 @@ async function setAccountInactive(account: Account, inactive: boolean): Promise<
  * bank account or one the books keep for themselves (GST, receivables,
  * payables, retained earnings).
  */
+/**
+ * Whether anything uses the account, for History: undoing the change that
+ * added it would leave what uses it pointing at an account that is gone.
+ */
+export function accountInUse(account: Account): boolean {
+  return accountNamedIn(usedAccountLabels(state.ledger, state.rules as RuleFileShape | undefined, postedJournals()), account);
+}
+
 function unusedAccounts(): Account[] {
-  const used = new Set<string>();
-  const note = (text: string | undefined): void => {
-    if (text === undefined || text.trim() === "") return;
-    const { code, name } = splitAccountLabel(text);
-    if (code !== "") used.add(code);
-    used.add(name.trim().toLowerCase());
-    used.add(text.trim());
-  };
-  for (const journal of postedJournals()) for (const line of journal.lines) note(line.accountCode);
-  for (const o of Object.values(state.ledger.overrides ?? {})) note(o.code);
-  for (const parts of Object.values(state.ledger.splits ?? {})) for (const p of parts) note(p.code);
-  const file = state.rules as RuleFileShape | undefined;
-  for (const r of file?.rules ?? []) note(r.code);
-  for (const r of file?.defaults ?? []) note(r.code);
-  for (const j of state.ledger.manualJournals ?? []) for (const l of j.lines) note(l.code);
-  for (const i of state.ledger.invoices ?? []) for (const l of i.lines) note(l.accountCode);
-  for (const i of state.ledger.items ?? []) note(i.accountCode);
-  for (const c of state.ledger.contacts ?? []) note(c.defaultAccount);
-  for (const key of Object.keys(state.ledger.openingBalances?.accounts ?? {})) note(key);
-  for (const year of Object.values(state.ledger.budgets ?? {})) for (const key of Object.keys(year)) note(key);
-  for (const code of Object.values(state.ledger.payroll?.accounts ?? {})) note(code);
+  const used = usedAccountLabels(state.ledger, state.rules as RuleFileShape | undefined, postedJournals());
   return state.chart.filter((a) => {
     const code = a.code.trim();
     if (code === "" || (a.ledgerAccount ?? "").trim() !== "") return false;
     if (/bank|receivable|payable|retained|current year/i.test(`${a.type} ${a.name}`) || isGstControlCode(code) || /\bGST\b/i.test(a.name)) return false;
-    return !used.has(code) && !used.has(a.name.trim().toLowerCase());
+    return !accountNamedIn(used, a);
   });
 }
 

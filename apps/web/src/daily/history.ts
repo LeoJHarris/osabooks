@@ -11,7 +11,7 @@ import type { Account, Attachment, Invoice, RuleSet } from "@nzosa/core";
 import { depositUses, isPosted, spreadsheetCell } from "@nzosa/core";
 import { voidDocument } from "./invoices.js";
 import { deleteFile } from "../files.js";
-import { renameAccountBack } from "./entities.js";
+import { accountInUse, renameAccountBack } from "./entities.js";
 import { postedJournals } from "../books.js";
 import { daysWork, formatAmount, localDay, moveStillHolds, sourceIdsOf, transactionIdsIn, localStamp } from "@nzosa/core";
 import type { MoveSnapshot } from "@nzosa/core";
@@ -106,6 +106,26 @@ export async function undo(event: LedgerEvent): Promise<void> {
     await saveEvents(state.events);
     redraw("history");
     return;
+  }
+
+  // An account added is not taken back out while something uses it: a
+  // posting, coding, document or payment would be left naming an account the
+  // chart no longer has.
+  if (event.kind === "chart" && (event.before === null || event.before === undefined) && event.after !== null && event.after !== undefined) {
+    const added = (Array.isArray(event.after) ? event.after : [event.after]).filter(
+      (a): a is Account => typeof a === "object" && a !== null && typeof (a as Account).name === "string",
+    );
+    const busy = added.filter((x) => state.chart.some((a) => a.code === x.code && a.name === x.name) && accountInUse(x));
+    if (busy.length > 0) {
+      const names = busy.map((x) => `${x.code} ${x.name}`.trim()).join(", ");
+      // A voided document counts: undoing its void would post to the account again.
+      const one = busy.length === 1;
+      await tellOnPage(
+        `${names} ${one ? "is" : "are"} still used in these books: by a posting, coding, rule or document, a voided one included. ` +
+          `Make ${one ? "it" : "them"} inactive on Entities & accounts instead.`,
+      );
+      return;
+    }
   }
 
   // A deposit recorded is not undone while an invoice is paid from it: the
