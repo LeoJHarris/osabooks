@@ -607,6 +607,9 @@ function purchaseOrdersSection(): HTMLElement {
   section.append(header);
 
   const list = state.ledger.purchaseOrders ?? [];
+  // With an entity chosen at the top, its own orders; one given no entity is
+  // seen under All entities, as invoices are.
+  const shown = state.entityFilter === "" ? list : list.filter((po) => po.entityId === state.entityFilter);
 
   if (addingPo) {
     const form = document.createElement("div");
@@ -753,9 +756,9 @@ function purchaseOrdersSection(): HTMLElement {
     section.append(form);
   }
 
-  if (list.length === 0) {
+  if (shown.length === 0) {
     if (!addingPo) {
-      section.append(note("No purchase orders yet. Create one to track supplier orders and match them against incoming bills."));
+      section.append(note(list.length > 0 ? "No purchase orders for this entity. Choose All entities to see the rest." : "No purchase orders yet. Create one to track supplier orders and match them against incoming bills."));
     }
     return section;
   }
@@ -776,7 +779,7 @@ function purchaseOrdersSection(): HTMLElement {
     redraw("bills");
   };
 
-  for (const po of [...list].reverse()) {
+  for (const po of [...shown].reverse()) {
     const tr = document.createElement("tr");
     tr.append(nameCell(po.number), nameCell(po.supplier));
     const issued = nameCell(po.issued);

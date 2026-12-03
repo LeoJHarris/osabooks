@@ -456,8 +456,15 @@ export function renderBudgetVsActual(body: HTMLElement, year: number): void {
     "<thead><tr><th>Account</th><th>Budget</th><th>Actual</th><th>Difference</th><th>Budget to date</th><th>Actual less to date</th></tr></thead>";
   const tbody = document.createElement("tbody");
   let net = { budget: 0, actual: 0, toDate: 0 };
-  const rowFor = (label: string, budget: number, got: number, income: boolean, total = false): void => {
-    const toDate = Math.round((budget * months) / 12);
+  // Where the months are budgeted one by one, the year to date is those
+  // months; otherwise the year spread evenly.
+  const monthly = state.ledger.monthlyBudgets?.[String(year)] ?? {};
+  const toDateOf = (code: string, budget: number): number => {
+    const months12 = monthly[code];
+    return months12 !== undefined ? months12.slice(0, months).reduce((s, x) => s + x, 0) : Math.round((budget * months) / 12);
+  };
+  let seasonal = false;
+  const rowFor = (label: string, budget: number, got: number, income: boolean, total = false, toDate = Math.round((budget * months) / 12)): void => {
     const tr = document.createElement("tr");
     if (total) tr.className = "report-total";
     const cells: [string, string][] = [
@@ -483,25 +490,35 @@ export function renderBudgetVsActual(body: HTMLElement, year: number): void {
     const rows = accounts.filter((a) => (side === "income" ? isIncomeType(a.type) : isCostType(a.type)));
     let b = 0;
     let a2 = 0;
+    let d = 0;
     for (const account of rows) {
       const budget = budgets[account.code] ?? 0;
       // Credits are negative in the journals: income is the other way round.
       const got = side === "income" ? -(actual.get(account.code.trim()) ?? 0) : (actual.get(account.code.trim()) ?? 0);
       if (budget === 0 && got === 0) continue;
-      rowFor(`${account.code} ${account.name}`.trim(), budget, got, side === "income");
+      const toDate = toDateOf(account.code, budget);
+      if (monthly[account.code] !== undefined) seasonal = true;
+      rowFor(`${account.code} ${account.name}`.trim(), budget, got, side === "income", false, toDate);
       b += budget;
       a2 += got;
+      d += toDate;
     }
-    rowFor(side === "income" ? "Total income" : "Total expenses", b, a2, side === "income", true);
-    net = side === "income" ? { ...net, budget: net.budget + b, actual: net.actual + a2 } : { ...net, budget: net.budget - b, actual: net.actual - a2 };
+    rowFor(side === "income" ? "Total income" : "Total expenses", b, a2, side === "income", true, d);
+    net =
+      side === "income"
+        ? { budget: net.budget + b, actual: net.actual + a2, toDate: net.toDate + d }
+        : { budget: net.budget - b, actual: net.actual - a2, toDate: net.toDate - d };
   }
-  rowFor("Net (income less expenses)", net.budget, net.actual, true, true);
+  rowFor("Net (income less expenses)", net.budget, net.actual, true, true, net.toDate);
   table.append(tbody);
   body.append(
     table,
     note(
-      `Difference is actual less budget. The year to date is the budget spread evenly over ${months} of 12 months; ` +
-        "a budget with a season in it is better judged against the full year.",
+      seasonal
+        ? `Difference is actual less budget. The year to date is the first ${months} of 12 months as budgeted month by month on Budgets, ` +
+            "and the year spread evenly for an account budgeted only for the year."
+        : `Difference is actual less budget. The year to date is the budget spread evenly over ${months} of 12 months; ` +
+            "a budget with a season in it is better set month by month on Budgets.",
     ),
   );
 }

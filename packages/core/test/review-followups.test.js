@@ -7,13 +7,17 @@ import {
   emptyPostedPart,
   entriesMatchDrafts,
   fromPostedJournal,
+  gstReturn,
+  invoiceTaxShares,
   jobProfits,
   leaveBalance,
   outsidePaymentJournals,
+  outsideSales,
   postInvoice,
   postTransaction,
   postedPartToJournals,
   profitAndLossByClass,
+  settledGst,
   taxSummary,
   terminationLeavePayout,
   trialBalance,
@@ -236,4 +240,110 @@ test("GL cash flow: a mid-year start opens at its balances; loans and other enti
       ["Transfers with Trust account", -20000],
     ],
   );
+});
+
+// ---------------------------------------------------------------------------
+// Zero-rated sales paid for: Box 5 and Box 6 on the payments basis, whichever
+// way the money came in.
+
+const exportSale = (lines, total, tax) => ({
+  number: "INV-90",
+  kind: "sales",
+  contact: "Tokyo Imports",
+  reference: "",
+  issued: "2026-05-01",
+  due: "2026-05-20",
+  total,
+  tax,
+  paid: 0,
+  outstanding: total,
+  status: "Approved",
+  lines,
+});
+const zeroLine = { description: "Export", accountCode: "200", taxType: "Zero Rated", net: 100000, tax: 0, gross: 100000 };
+const taxedLine = { description: "Local", accountCode: "200", taxType: "15% GST on Income", net: 20000, tax: 3000, gross: 23000 };
+const exemptLine = { description: "Interest", accountCode: "270", taxType: "No GST", net: 10000, tax: 0, gross: 10000 };
+
+test("invoiceTaxShares: taxed, zero-rated and the rest; a bill has no zero-rated share", () => {
+  const mixed = exportSale([zeroLine, taxedLine, exemptLine], 133000, 3000);
+  const shares = invoiceTaxShares(mixed);
+  assert.ok(Math.abs(shares.taxable - 23000 / 133000) < 1e-9);
+  assert.ok(Math.abs(shares.zeroRated - 100000 / 133000) < 1e-9);
+  assert.equal(invoiceTaxShares({ ...mixed, kind: "purchase" }).zeroRated, 0);
+});
+
+test("a wholly zero-rated sale paid outside the bank is in Box 5 and Box 6 (journals and the bank-line return)", () => {
+  const sale = { ...exportSale([zeroLine], 100000, 0), paidOutside: [{ date: "2026-05-10", amount: 100000, accountCode: "Cash" }] };
+  const journals = outsidePaymentJournals(sale, { control: { code: "610", name: "Accounts Receivable" } });
+  const s = taxSummary(journals, { basis: "payments" });
+  assert.equal(s.box5, 100000);
+  assert.equal(s.box6, 100000);
+  assert.equal(s.box8, 0);
+  const others = outsideSales([sale], { from: "2026-05-01", to: "2026-05-31" });
+  assert.deepEqual(others.map((o) => [o.gross, o.gst, o.zeroRated]), [[100000, 0, 100000]]);
+  const ret = gstReturn([], { from: "2026-05-01", to: "2026-05-31" }, {
+    resolve: () => ({ treatment: "out-of-scope", side: "none" }),
+    basis: "payments",
+    otherSales: others,
+  });
+  assert.equal(ret.boxes.box5, 100000);
+  assert.equal(ret.boxes.box6, 100000);
+});
+
+test("a bank line paying a mixed sale divides three ways, the same in the ledger and in the return", () => {
+  const sale = exportSale([zeroLine, taxedLine, exemptLine], 133000, 3000);
+  const shares = invoiceTaxShares(sale);
+  const receipt = { id: "r9", account: "090", date: "2026-05-10", amount: 133000, otherParty: "Tokyo Imports", particulars: "", code: "", reference: "" };
+  const journal = postTransaction(receipt, [], {
+    settles: { number: sale.number, kind: "sales", taxType: "OUTPUT2", total: sale.total, ...shares },
+  });
+  const s = taxSummary([journal], { basis: "payments" });
+  assert.equal(s.box5, 123000, "taxed 23,000 + zero-rated 100,000; the no-GST part is outside");
+  assert.equal(s.box6, 100000);
+  assert.equal(s.box8, 3000);
+  assert.equal(journal.lines.reduce((sum, l) => sum + l.amount, 0), 0);
+
+  const settled = settledGst([receipt], {}, () => ({ side: "sales", number: sale.number, ...shares }));
+  assert.deepEqual(settled.transactions.map((t) => [t.id, t.amount]), [["r9#taxed", 23000], ["r9#zero", 100000], ["r9#untaxed", 10000]]);
+  assert.equal(settled.overrides["r9#zero"].treatment, "zero-rated");
+  // A bill's payment never takes a zero-rated share.
+  const bill = settledGst([{ ...receipt, id: "p9", amount: -50000 }], {}, () => ({ side: "purchases", taxable: 0, zeroRated: 1, number: "B-9" }));
+  assert.equal(bill.overrides["p9"].treatment, "exempt");
+});
+
+test("a deposit paying a zero-rated sale: Box 6 has the sale, and nothing is handed back", () => {
+  const sale = exportSale([zeroLine], 100000, 0);
+  const deposit = {
+    id: "dep-z", date: "2026-04-20", contact: "Tokyo Imports", reference: "", gross: 100000, tax: 0, net: 100000,
+    taxType: "NONE", bankAccount: "090", transactionId: "t-z", liabilityAccount: "835",
+  };
+  const payment = depositPayment(deposit, [sale], { amount: 100000, owing: 100000, date: "2026-05-01", accountCode: "835" });
+  const journals = outsidePaymentJournals({ ...sale, paidOutside: [payment] }, { control: { code: "610", name: "Accounts Receivable" }, gst: { code: "820", name: "GST" } });
+  assert.equal(journals.length, 1, "no GST to hand back");
+  const s = taxSummary(journals, { basis: "payments" });
+  assert.equal(s.box5, 100000);
+  assert.equal(s.box6, 100000);
+});
+
+test("GL cash flow says uncoded bank lines, in operating", () => {
+  const statement = cashFlowFromJournals({
+    journals: [
+      {
+        transactionId: "u1", date: "2026-05-01", narration: "?", source: "bank", taxBasis: "both",
+        lines: [
+          { accountCode: "bnz", accountName: "BNZ", amount: -4000, taxType: "NONE", description: "" },
+          { accountCode: "", accountName: "(uncoded)", amount: 4000, taxType: "NONE", description: "" },
+        ],
+      },
+    ],
+    period: { from: "2026-04-01", to: "2027-03-31" },
+    banks: new Set(["bnz"]),
+    typeOf: () => null,
+  });
+  assert.equal(statement.uncodedCount, 1);
+  assert.equal(statement.uncoded, -4000);
+  const operating = statement.sections.find((s) => s.activity === "operating");
+  assert.equal(operating.total, -4000);
+  assert.equal(operating.lines.length, 0);
+  assert.equal(statement.netChange, -4000);
 });

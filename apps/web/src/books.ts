@@ -1,4 +1,4 @@
-import { isCostOfSalesType, canonicalType, isProfitAndLossType } from "@nzosa/core";
+import { isCostOfSalesType, canonicalType, invoiceTaxShares, isProfitAndLossType } from "@nzosa/core";
 import { redraw, showPage } from "./app.js";
 import { filedByPeriod, filedKey, sameRegistration,
   betweenEntityJournals,
@@ -1304,10 +1304,11 @@ function settlementOf(transactionId: string): Settlement | undefined {
   if (key === undefined) return undefined;
   const invoice = invoicesInPlay().find((i) => documentKey(i) === key);
   if (invoice === undefined || invoice.total === 0) return undefined;
-  const taxedGross = invoice.lines.filter((l) => l.tax !== 0).reduce((sum, l) => sum + l.gross, 0);
+  const shares = invoiceTaxShares(invoice);
   return {
     side: invoice.kind === "sales" ? "sales" : "purchases",
-    taxable: Math.min(1, Math.max(0, taxedGross / invoice.total)),
+    taxable: shares.taxable,
+    ...(shares.zeroRated > 0 ? { zeroRated: shares.zeroRated } : {}),
     number: invoice.number,
   };
 }
