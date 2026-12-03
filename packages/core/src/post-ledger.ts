@@ -11,6 +11,7 @@ import {
   gstAccountsFrom,
   postInvoice,
   postTransaction,
+  postTransfer,
   postTransferLegs,
   taxTypeFromRate,
 } from "./posting.js";
@@ -63,6 +64,26 @@ export interface PostLedgerOptions {
   settled: ReadonlyMap<string, string>;
   /** Each leg pointing at its partner; both directions are present. */
   transfers: Readonly<Record<string, string>>;
+  /**
+   * The account a transfer sits in over a year end, when it leaves one account
+   * in one financial year and arrives in the other in the next (31 March to
+   * 1 April), so each bank account agrees with its statement on balance date.
+   * The chart's own: nothing is made up. Without it such a transfer posts as
+   * one journal on the day it arrived, as it always did.
+   */
+  transitAccount?: { code: string; name: string };
+  /**
+   * Which financial year a date falls in. Only a transfer whose two days are
+   * in different years goes through the transit account: inside a year the two
+   * journals would cancel in every report and only add noise.
+   */
+  yearOf?: (date: IsoDate) => number;
+  /**
+   * The year lock. A transfer that left on or before it keeps the one
+   * journal it was locked with: adding the account later must not move a
+   * locked year's balances (Principle P4).
+   */
+  transitAfter?: IsoDate;
   manualJournals: readonly ManualJournal[];
   /** Depreciation and disposals, already posted. */
   assetJournals?: readonly PostedJournal[];
@@ -212,7 +233,19 @@ export function postLedger(options: PostLedgerOptions): PostedJournal[] {
     if (leg === undefined || partner === undefined) continue;
     // Both halves are recorded, so take the outgoing one and ignore its mirror.
     if (leg.amount >= 0) continue;
-    transferJournals.push(...postTransferLegs({ from: leg, to: partner }, posting));
+    const transit = options.transitAccount;
+    const left = leg.date < partner.date ? leg.date : partner.date;
+    const yearOf = options.yearOf;
+    const inTransit =
+      transit !== undefined &&
+      yearOf !== undefined &&
+      yearOf(leg.date as IsoDate) !== yearOf(partner.date as IsoDate) &&
+      (options.transitAfter === undefined || left > options.transitAfter);
+    transferJournals.push(
+      ...(inTransit
+        ? postTransferLegs({ from: leg, to: partner }, { ...posting, clearingAccount: transit })
+        : [postTransfer({ from: leg, to: partner }, posting)]),
+    );
     postedAsTransfer.add(leg.id);
     postedAsTransfer.add(partner.id);
   }

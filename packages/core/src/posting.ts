@@ -802,17 +802,19 @@ export function postTransfer(
  * Post a bank transfer across a date boundary (e.g. 31 March -> 1 April) via
  * an explicit Transfers in Transit clearing account (Principle P10), so both
  * bank accounts match their closing statements on balance date. Same-day
- * transfers emit the standard single balanced journal.
+ * transfers emit the standard single balanced journal, and so does a
+ * transfer with no clearing account given: the account is the chart's own,
+ * which the person adds, never one invented here.
  */
 export function postTransferLegs(
   transfer: TransferPosting,
   options: PostingOptions & { clearingAccount?: { code: string; name: string } } = {},
 ): PostedJournal[] {
   const { from, to } = transfer;
-  if (from.date === to.date) return [postTransfer(transfer, options)];
+  const clearing = options.clearingAccount;
+  if (from.date === to.date || clearing === undefined) return [postTransfer(transfer, options)];
 
   const name = (account: string): string => options.nameBankAccount?.(account) ?? account;
-  const clearing = options.clearingAccount ?? { code: "899", name: "Transfers in Transit" };
   const [first, second] = [from.id, to.id].sort();
   const baseId = `transfer:${first}:${second}`;
 
