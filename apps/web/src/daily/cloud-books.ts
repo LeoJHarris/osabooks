@@ -2,6 +2,7 @@ import { countryChoices, defaultCountry, rememberNewBooksCountry } from "../new-
 import { ownProjectPanel } from "./own-project.js";
 import { cloudConfigured } from "../cloud-config.js";
 import {
+  couldNotStart,
   createBook,
   currentSession,
   googleOffered,
@@ -509,7 +510,7 @@ async function booksList(body: HTMLElement, email: string): Promise<void> {
     void createBook(wanted).then((made) => {
       if (made === null) {
         make.disabled = false;
-        say(said, "Could not start that set of books.", true);
+        say(said, couldNotStart(), true);
         return;
       }
       openCloudBook({ id: made.id, name: made.name });
@@ -580,7 +581,7 @@ function saveToServer(body: HTMLElement): void {
   const fill = async (made: { id: string; name: string } | null): Promise<void> => {
     if (made === null) {
       go.disabled = false;
-      say(said, "Could not start a set on the server.", true);
+      say(said, couldNotStart(), true);
       return;
     }
     say(said, "Saving to the server…");

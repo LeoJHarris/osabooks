@@ -6,7 +6,7 @@ import { countryBox } from "./setup-wizard.js";
 import { booksCountry, noSalesTax } from "../country.js";
 import { countryLocked, isStarterChart } from "../new-books-country.js";
 import { gstUsually, saveEntities } from "../books.js";
-import { createBook } from "../cloud.js";
+import { couldNotStart, createBook } from "../cloud.js";
 import { $, state } from "../state.js";
 import { backendKind, ledgerName, openCloudBook, openCloudBookName, save, switchLedger, writesToFolder } from "../store.js";
 import { askOnPage, note, tellOnPage } from "../ui.js";
@@ -2297,7 +2297,7 @@ async function startBooksFor(
   if (backendKind() === "cloud") {
     const made = await createBook(first.name);
     if (made === null) {
-      await tellOnPage("Could not start that set of books.");
+      await tellOnPage(couldNotStart());
       return;
     }
     openCloudBook({ id: made.id, name: made.name });

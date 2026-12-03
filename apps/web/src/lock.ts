@@ -158,6 +158,53 @@ function lockedLineUnconfirmed(
   return null;
 }
 
+/**
+ * A document or manual journal dated inside a lock, changed: what the server
+ * refuses (lock_watch_changes compares the same fields). Asked here first, so
+ * the change is refused with the lock's own words before it is sent. Under a
+ * GST lock alone the figures check let a No-GST journal or invoice through,
+ * the server refused it, and the page said only that nobody had permission.
+ */
+function lockedDocumentChanged(was: StoredLedger, now: StoredLedger, locks: LockDates | undefined): string | null {
+  const upto =
+    locks?.year && locks?.gst ? (locks.year > locks.gst ? locks.year : locks.gst) : (locks?.year || locks?.gst || "");
+  if (upto === "") return null;
+  const said = (date: string, what: string): string =>
+    locks?.year && date <= locks.year
+      ? `That would change ${what} dated ${date}, which is inside the year lock (${locks.year}).`
+      : `That would change ${what} dated ${date}, which is inside the GST lock (${locks?.gst}): documents and journals in a filed period stay as they were filed.`;
+
+  const docAsLocked = (i: NonNullable<StoredLedger["invoices"]>[number]): string => {
+    const status = (i.status ?? "").toLowerCase();
+    return JSON.stringify([i.kind, i.issued, i.total, (i as { tax?: unknown }).tax ?? null, i.lines, ["draft", "voided", "deleted", "estimate"].includes(status) ? i.status : null]);
+  };
+  const docs = (l: StoredLedger): Map<string, NonNullable<StoredLedger["invoices"]>[number]> =>
+    new Map((l.invoices ?? []).filter((i) => i.issued <= upto).map((i) => [`${i.kind}:${i.number}`, i]));
+  const before = docs(was);
+  const after = docs(now);
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(key);
+    const b = after.get(key);
+    if (a !== undefined && b !== undefined && docAsLocked(a) === docAsLocked(b)) continue;
+    const doc = (b ?? a)!;
+    return said(doc.issued, doc.number);
+  }
+
+  const journalAsLocked = (j: NonNullable<StoredLedger["manualJournals"]>[number]): string =>
+    JSON.stringify([j.date, j.lines, (j as { deleted?: unknown }).deleted ?? null]);
+  const journals = (l: StoredLedger): Map<string, NonNullable<StoredLedger["manualJournals"]>[number]> =>
+    new Map((l.manualJournals ?? []).filter((j) => j.date <= upto).map((j) => [j.id, j]));
+  const jBefore = journals(was);
+  const jAfter = journals(now);
+  for (const id of new Set([...jBefore.keys(), ...jAfter.keys()])) {
+    const a = jBefore.get(id);
+    const b = jAfter.get(id);
+    if (a !== undefined && b !== undefined && journalAsLocked(a) === journalAsLocked(b)) continue;
+    return said((b ?? a)!.date, "a manual journal");
+  }
+  return null;
+}
+
 function guard(ledger: StoredLedger): void {
   // Read only refuses everything, and the same way a lock does: the books go
   // back as they were opened, so nothing on screen pretends to be saved.
@@ -179,7 +226,10 @@ function guard(ledger: StoredLedger): void {
       ? baseline.figures
       : figuresOf(baseline.ledger, baseline.chart, baseline.rules, locks);
   const after = ledger === state.ledger ? figuresNow(locks) : figuresOf(ledger, state.chart, state.rules, locks);
-  const broken = lockBroken(locks, before, after) ?? lockedLineUnconfirmed(baseline.ledger, ledger, locks);
+  const broken =
+    lockBroken(locks, before, after) ??
+    lockedLineUnconfirmed(baseline.ledger, ledger, locks) ??
+    lockedDocumentChanged(baseline.ledger, ledger, locks);
   if (broken !== null) {
     // Back as they were, so what is on the screen is what is on file.
     state.ledger = baseline.ledger;

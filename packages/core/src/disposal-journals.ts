@@ -161,9 +161,15 @@ export function disposalOutcomeAccounts(
   const otherIncome = chart.filter((a) => /other income/i.test(a.type) && codeEnding(a.code) === ending);
   const spare = otherIncome.length === 1 ? otherIncome[0] : undefined;
   const gainOnSale = own("gain");
+  const recoveredOwn = own("recovered");
+  // Depreciation recovered is taxable income and a capital gain is not, so
+  // neither ever stands in for the other: a recovery sent to the capital gain
+  // account left a taxable $1,125 looking tax-free, and the other way round
+  // taxed a gain that is not income. Where one has no account of its own it
+  // waits as a stand-in, to be added.
   const found: Record<DisposalOutcome, Account | undefined> = {
-    recovered: own("recovered") ?? gainOnSale ?? spare,
-    gain: gainOnSale ?? spare,
+    recovered: recoveredOwn ?? (spare !== undefined && spare !== gainOnSale ? spare : undefined),
+    gain: gainOnSale ?? (spare !== undefined && spare !== recoveredOwn ? spare : undefined),
     loss: own("loss") ?? gainOnSale ?? spare,
   };
   const taken = new Set(chart.map((a) => a.code.trim()));

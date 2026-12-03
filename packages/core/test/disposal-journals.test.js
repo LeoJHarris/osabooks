@@ -226,3 +226,22 @@ test("on a MYOB-numbered chart, the chart's own loss account takes the loss", ()
   assert.equal(lost.accountCode, "6-1500");
   assert.deepEqual(disposalAccountsNeeded(options), []);
 });
+
+test("depreciation recovered never goes to the capital gain account, nor a capital gain to the recovered one", async () => {
+  const { disposalOutcomeAccounts } = await import("../dist/index.js");
+  const acct = (code, name, type) => ({ code, name, type, taxCode: "", description: "" });
+  // Xero's demo chart: 300 is Purchases. Capital gain added, recovered not yet.
+  const chart = [
+    acct("300", "Purchases", "Direct Costs"),
+    acct("301", "Capital Gain (Loss) on Disposal of Assets", "Other Income"),
+    acct("710", "Office Equipment", "Fixed Asset"),
+  ];
+  const out = disposalOutcomeAccounts(chart, "710");
+  assert.equal(out.gain.code, "301");
+  assert.notEqual(out.recovered.code, "301");
+  assert.ok(out.standIns.includes("recovered"));
+  // Once the recovered account is added, each has its own.
+  const both = disposalOutcomeAccounts([...chart, acct("302", "Depreciation Recovered", "Other Income")], "710");
+  assert.equal(both.recovered.code, "302");
+  assert.equal(both.gain.code, "301");
+});

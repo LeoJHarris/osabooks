@@ -2656,10 +2656,8 @@ export function creditNoteSection(
     `<th>Reference</th><th>${bills ? "Bill it credits" : "Credits"}</th></tr>`;
   const tbody = document.createElement("tbody");
 
-  // Only invoices that could still take a credit: one already settled by money
-  // would be pushed into a negative balance, which is a different mistake.
-  // Those still owing first, as they are the ones a credit usually belongs to;
-  // newest first within each.
+  // Newest first; each credit note's own list then keeps only those that can
+  // still take a credit.
   const open = [...balances.values()]
     .filter((b) => b.status !== "credit note" && b.invoice.total > 0 && isPosted(b.invoice))
     .sort(
@@ -2690,21 +2688,33 @@ export function creditNoteSection(
     // invoice -- and the same contact's first, which is nearly always where
     // it belongs.
     const contact = cn.contact.trim().toLowerCase();
-    const theirs = open.filter((b) => b.invoice.kind === cn.kind);
-    const ordered = [
-      ...theirs.filter((b) => b.invoice.contact.trim().toLowerCase() === contact),
-      ...theirs.filter((b) => b.invoice.contact.trim().toLowerCase() !== contact),
-    ];
-    for (const other of ordered) {
+    const linked = storedFor(links, cn) ?? "";
+    const linkedKey = index.resolveKey(linked, (d) => d.kind === cn.kind) ?? "";
+    // Only what still owes something -- a credit on a paid document pushes it
+    // below nothing -- unless it is the one already chosen, kept so the choice
+    // shows.
+    const theirs = open.filter(
+      (b) => b.invoice.kind === cn.kind && (b.remaining > 0 || documentKey(b.invoice) === linkedKey),
+    );
+    const optionFor = (other: (typeof open)[number]): HTMLOptionElement => {
       const option = document.createElement("option");
       option.value = documentKey(other.invoice);
       option.textContent =
         `${other.invoice.number} · ${other.invoice.issued} · ${other.invoice.contact} · ` +
         `${money(other.invoice.total)} (${money(other.remaining)} owing)`;
-      pick.append(option);
+      return option;
+    };
+    for (const other of theirs.filter((b) => b.invoice.contact.trim().toLowerCase() === contact)) pick.append(optionFor(other));
+    // Another contact's, apart and said so: a name spelled two ways is still
+    // the same customer, but nothing should look like this contact's that is not.
+    const others = theirs.filter((b) => b.invoice.contact.trim().toLowerCase() !== contact);
+    if (others.length > 0) {
+      const group = document.createElement("optgroup");
+      group.label = "Other contacts";
+      for (const other of others) group.append(optionFor(other));
+      pick.append(group);
     }
-    const linked = storedFor(links, cn) ?? "";
-    pick.value = index.resolveKey(linked, (d) => d.kind === cn.kind) ?? "";
+    pick.value = linkedKey;
     pick.addEventListener("change", () => {
       void saveCreditNote(cn, pick.value);
     });

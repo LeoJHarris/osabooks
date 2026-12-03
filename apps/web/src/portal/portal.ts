@@ -648,7 +648,7 @@ function renderDetailsTab(container: HTMLElement, data: PortalPayload): void {
 function renderSecurityTab(container: HTMLElement): void {
   const card = document.createElement("section");
   card.className = "portal-card";
-  const settings = twoFactorSettings();
+  const settings = twoFactorSettings({ ownersControls: false });
   if (settings) {
     card.append(settings);
   } else {

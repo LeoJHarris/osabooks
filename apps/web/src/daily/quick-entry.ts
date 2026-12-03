@@ -306,6 +306,10 @@ export function openQuickEntry(kind: InvoiceKind): void {
         if (r.contact.value.trim() === "") said.push(bills ? "a supplier" : "a customer");
         if (label === null) said.push("an account from the chart");
         if (gross === 0) said.push("an amount");
+        // A negative row is a credit, which has a document of its own -- a
+        // credit note, applied to what it credits. Saved here it was a
+        // negative invoice coded to whatever was typed, a liability included.
+        if (gross < 0) said.push(`an amount above nothing (a credit is a credit note, on the ${bills ? "Bills" : "Invoices"} page)`);
         if (said.length > 0) {
           r.tr.classList.add("match-off");
           problems.push(`Row ${index + 1} needs ${said.join(", ")}.`);

@@ -67,7 +67,10 @@ export const IR4_INCOME_CLASSES: readonly (readonly [Ir4IncomeClass, string])[] 
 
 export function defaultIr4IncomeClass(account: Pick<Account, "name">): Ir4IncomeClass {
   const name = account.name.toLowerCase();
-  if (/share capital|capital contributed|loan|shareholder|gst|drawing/.test(name)) return "notIncome";
+  // A capital gain is not income in New Zealand (the IR10 reports it apart
+  // for the same reason): taxed as business income it cost 28% of a gain
+  // nobody owes tax on. Depreciation recovered stays business income.
+  if (/share capital|capital contributed|capital gain|loan|shareholder|gst|drawing/.test(name)) return "notIncome";
   if (/schedular/.test(name)) return "schedular";
   if (/interest/.test(name)) return "interest";
   if (/dividend/.test(name)) return "dividends";

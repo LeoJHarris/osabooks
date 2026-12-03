@@ -152,7 +152,7 @@ export async function booksWaitingForCode(): Promise<HTMLElement | null> {
  * The account's authenticators: set one up, add a spare, or remove one. A
  * section of its own, "Two-factor sign-in", open to start with.
  */
-export function twoFactorSettings(): HTMLElement | null {
+export function twoFactorSettings(options: { ownersControls?: boolean } = {}): HTMLElement | null {
   if (!twoFactorOffered()) return null;
   const fold = document.createElement("details");
   fold.className = "fold-section two-factor";
@@ -226,7 +226,9 @@ export function twoFactorSettings(): HTMLElement | null {
         );
       }
     }
-    if (mine.length > 0) {
+    // The owner's switch for every set of books they own belongs with books,
+    // not in the employee portal, where it showed an owner's figures.
+    if (mine.length > 0 && options.ownersControls !== false) {
       const everywhere = await allMyBooks();
       if (everywhere !== null) inside.append(everywhere);
     }

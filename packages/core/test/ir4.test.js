@@ -17,6 +17,9 @@ test("accounts are classed from their names, and every class can be changed", ()
   assert.equal(defaultIr4IncomeClass({ name: "Share capital" }), "notIncome");
   assert.equal(defaultIr4IncomeClass({ name: "Interest received" }), "interest");
   assert.equal(defaultIr4IncomeClass({ name: "Sales" }), "business");
+  // A capital gain is not income; depreciation recovered is.
+  assert.equal(defaultIr4IncomeClass({ name: "Capital Gain (Loss) on Disposal of Assets" }), "notIncome");
+  assert.equal(defaultIr4IncomeClass({ name: "Depreciation Recovered" }), "business");
   assert.equal(defaultIr4ExpensePlacement({ name: "Penalties" }), "none");
   assert.equal(defaultIr4ExpensePlacement({ name: "Residential rates" }), "residential");
 });
