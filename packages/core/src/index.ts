@@ -48,6 +48,7 @@ export {
   postDepreciation,
   postTransfer,
   postTransferLegs,
+  foreignDetail,
   taxTypeFromRate,
   postTransaction,
   postDisposal,

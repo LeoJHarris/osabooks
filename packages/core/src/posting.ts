@@ -86,9 +86,21 @@ export interface ForeignDetail {
 export function foreignDetail(transaction: Transaction): ForeignDetail | undefined {
   const extras = transaction.extras ?? {};
   const currency = extras["fxCurrency"];
-  const amount = Number(extras["fxAmount"]);
-  const rate = Number(extras["fxRate"]);
-  if (currency === undefined || currency === "" || !Number.isFinite(amount) || !Number.isFinite(rate)) return undefined;
+  const rawAmount = extras["fxAmount"];
+  const rawRate = extras["fxRate"];
+  if (
+    currency === undefined ||
+    currency.trim() === "" ||
+    rawAmount === undefined ||
+    rawAmount.trim() === "" ||
+    rawRate === undefined ||
+    rawRate.trim() === ""
+  ) {
+    return undefined;
+  }
+  const amount = Number(rawAmount);
+  const rate = Number(rawRate);
+  if (!Number.isFinite(amount) || !Number.isFinite(rate) || rate <= 0) return undefined;
   return { currency, amount, rate };
 }
 

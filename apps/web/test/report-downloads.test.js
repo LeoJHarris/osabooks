@@ -28,7 +28,8 @@ const { REPORT_DOWNLOADS, hasDownload } = await import(pathToFileURL(bundle).hre
 /** Every report a person can choose: the page's list, other countries' forms, and Agents. */
 function reportKinds() {
   const html = readFileSync(join(root, "public", "index.html"), "utf8");
-  const select = html.slice(html.indexOf('<select id="report-kind">'), html.indexOf("</select>", html.indexOf('<select id="report-kind">')));
+  const selectStart = html.indexOf('<select id="report-kind"');
+  const select = html.slice(selectStart, html.indexOf("</select>", selectStart));
   const kinds = [...select.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
   const country = readFileSync(join(root, "src", "daily", "country-reports.ts"), "utf8");
   const table = country.slice(country.indexOf("COUNTRY_REPORTS"), country.indexOf("export function addCountryReports"));

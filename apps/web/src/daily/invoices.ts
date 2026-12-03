@@ -1532,8 +1532,6 @@ async function creditLimitAllows(built: Invoice, existing: Invoice | undefined):
 }
 
 async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promise<void> {
-  // Held until the save goes through, so a refusal's redraw shows it again.
-  if (editingInvoice !== null) refusedDraft = { key: editingInvoice, built };
   const noun = built.kind === "purchase" ? "bill" : "invoice";
   if (built.number === "") {
     await tellOnPage(`Give the ${noun} a number.`);
@@ -1601,6 +1599,9 @@ async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promi
   if (at >= 0) invoices[at] = built;
   else invoices.push(built);
 
+  // Held only once validation passes, so a refused save's redraw keeps the form
+  // without leaking cancelled drafts into the next new document.
+  if (editingInvoice !== null) refusedDraft = { key: editingInvoice, built };
   state.ledger = { ...state.ledger, invoices };
   // A document renumbered keeps its files.
   const was = existing === undefined ? null : documentOwner(existing.kind, existing.number);
@@ -2833,15 +2834,25 @@ export async function keepAsCustomerCredit(t: Transaction, contact: string, sett
   const index = parts === undefined ? -1 : parts.length - 1;
   const part = parts?.[index];
   if (parts === undefined || part === undefined || (part.code ?? "") !== "" || part.amount <= 0) return;
+  const ours = booksCurrency().toUpperCase();
+  if ((t.currency ?? "") !== "" && t.currency!.toUpperCase() !== ours) return;
   const locked = lockedThrough(state.ledger.lockDates);
   if (locked !== undefined && t.date <= locked) {
     await tellOnPage(`That payment is dated ${t.date}, in a period locked to ${locked}: the rest is left to code.`);
     return;
   }
-  let code = depositAccountChoices().find((a) => DEPOSIT_ACCOUNT.test(a.name))?.code.trim();
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const bankEnt = bankEntityOf(t.account);
+  let code = depositAccountChoices()
+    .find((a) => {
+      if (!DEPOSIT_ACCOUNT.test(a.name)) return false;
+      if (bankEnt === undefined) return true;
+      const acctEnt = model.accounts[accountEntityKey(a)];
+      return acctEnt === bankEnt;
+    })
+    ?.code.trim();
   if (code === undefined) {
-    const model = state.ledger.entities ?? emptyEntityModel();
-    const owner = model.entities.find((e) => e.id === bankEntityOf(t.account));
+    const owner = model.entities.find((e) => e.id === bankEnt);
     const ending = owner?.codeSuffix ?? "";
     const used = new Set(state.chart.map((a) => a.code.trim().toUpperCase()));
     const free = ["835", "836", "837", "838", "839", "2350", "2351"].map((c) => `${c}${ending}`).find((c) => !used.has(c.toUpperCase()));

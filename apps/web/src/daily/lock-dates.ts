@@ -1,5 +1,5 @@
 import { redraw } from "../app.js";
-import { bankLabel, confirmedDerivedJournalsNow, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready } from "../books.js";
+import { bankLabel, confirmedDerivedJournalsNow, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready } from "../books.js";
 import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
 import { taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
@@ -7,11 +7,11 @@ import { state } from "../state.js";
 import { backendKind, openCloudBookId, save } from "../store.js";
 import { addTransactions } from "./bank-import.js";
 import { askOnPage, nameCell, note, tellOnPage } from "../ui.js";
-import { booksLocale, moneyPlaces, noSalesTax, sayTax } from "../country.js";
+import { booksLocale, booksMoney, moneyPlaces, noSalesTax, sayTax } from "../country.js";
 import { firstOpenDay, formatJournalNumber, furthestLocks, localToday } from "@nzosa/core";
 import { numberPadSettings } from "../number-pad.js";
 import { stripeSettings } from "./stripe-ui.js";
-import type { IsoDate, LockDates, LockedChange, Transaction } from "@nzosa/core";
+import type { IsoDate, LockDates, LockedChange, PostedJournal, Transaction } from "@nzosa/core";
 
 /**
  * Setting the lock dates, and the bank lines that arrive for a locked period.
@@ -383,9 +383,77 @@ function persistedGlPanel(): HTMLElement {
     })();
   });
 
-  actions.append(depBtn, fxBtn, yeBtn);
-  box.append(actions);
+  // The posted ledger set beside what these books would post today, account
+  // by account: a difference is a change made after posting (which the posted
+  // figure rightly keeps), or something not posted yet.
+  const checkBtn = document.createElement("button");
+  checkBtn.type = "button";
+  checkBtn.textContent = "Check against the books";
+  const checked = document.createElement("div");
+  checkBtn.addEventListener("click", () => {
+    checked.textContent = "";
+    const differ = postedAgainstBooks();
+    if (differ.length === 0) {
+      checked.append(note("The posted ledger agrees with the books to the cent, account by account."));
+      return;
+    }
+    checked.append(
+      note(
+        `${differ.length} account${differ.length === 1 ? " differs" : "s differ"} between the posted ledger and what the books would post today. ` +
+          "Usually that is a run not made yet (depreciation, revaluation, year end) or a rule, account or setting changed after posting: " +
+          "the posted figure stands, as filed returns and locked years need it to. Saving a record again posts it as it is now.",
+      ),
+    );
+    const table = document.createElement("table");
+    table.className = "report-table";
+    table.innerHTML = "<thead><tr><th>Account</th><th>Posted</th><th>The books now</th><th>Difference</th></tr></thead>";
+    const tbody = document.createElement("tbody");
+    for (const row of differ.slice(0, 30)) {
+      const tr = document.createElement("tr");
+      tr.append(nameCell(row.account));
+      for (const cents of [row.posted, row.books, row.books - row.posted]) {
+        const td = document.createElement("td");
+        td.className = "report-amount";
+        td.textContent = booksMoney(cents);
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    checked.append(table);
+    if (differ.length > 30) checked.append(note(`And ${differ.length - 30} more.`));
+  });
+
+  actions.append(depBtn, fxBtn, yeBtn, checkBtn);
+  box.append(actions, checked);
   return box;
+}
+
+/**
+ * Each account's total in the posted ledger and in what the books would post
+ * now (confirmed lines only, as posting takes them), where the two differ.
+ * Largest difference first.
+ */
+function postedAgainstBooks(): { account: string; posted: number; books: number }[] {
+  const totals = (journals: readonly PostedJournal[]): Map<string, number> => {
+    const out = new Map<string, number>();
+    for (const journal of journals) {
+      for (const line of journal.lines) {
+        const key = `${line.accountCode} ${line.accountName}`.trim();
+        out.set(key, (out.get(key) ?? 0) + line.amount);
+      }
+    }
+    return out;
+  };
+  const posted = totals(postedJournals({ includeProvisional: false }));
+  const books = totals(confirmedDerivedJournalsNow());
+  const out: { account: string; posted: number; books: number }[] = [];
+  for (const account of new Set([...posted.keys(), ...books.keys()])) {
+    const p = posted.get(account) ?? 0;
+    const b = books.get(account) ?? 0;
+    if (p !== b) out.push({ account, posted: p, books: b });
+  }
+  return out.sort((a, b) => Math.abs(b.books - b.posted) - Math.abs(a.books - a.posted));
 }
 
 /**

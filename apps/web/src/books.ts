@@ -2986,12 +2986,14 @@ function acceptedSettlements(): Set<string> {
 function postedLine(id: string, accepted: ReadonlySet<string>): boolean {
   const overrides = state.ledger.overrides ?? {};
   const transfers = state.ledger.transfers ?? {};
+  const prepays = state.ledger.customerPrepayments ?? [];
   const line = bankLineOf(id);
   return (
     overrides[id]?.confirmed === true ||
     overrides[line]?.confirmed === true ||
     accepted.has(id) ||
     accepted.has(line) ||
+    prepays.some((p) => p.transactionId === id || p.transactionId === line) ||
     id in transfers ||
     line in transfers
   );
@@ -3873,13 +3875,16 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
     // then it is read live, as provisional.
     const overrides = ledger.overrides ?? {};
     const matches = ledger.invoiceMatches ?? {};
+    const prepayTxIds = new Set((ledger.customerPrepayments ?? []).map((p) => p.transactionId));
     const settledOrConfirmed = (id: string): boolean => {
       const line = bankLineOf(id);
       return (
         overrides[line]?.confirmed === true ||
         overrides[id]?.confirmed === true ||
         (matches[id] ?? "") !== "" ||
-        (matches[line] ?? "") !== ""
+        (matches[line] ?? "") !== "" ||
+        prepayTxIds.has(id) ||
+        prepayTxIds.has(line)
       );
     };
     const journalsFor = new Map<string, PostedJournal[]>();

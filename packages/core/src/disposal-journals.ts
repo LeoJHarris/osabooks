@@ -159,18 +159,18 @@ export function disposalOutcomeAccounts(
     return accountLike(chart, pattern, not, assetCode, true);
   };
   const otherIncome = chart.filter((a) => /other income/i.test(a.type) && codeEnding(a.code) === ending);
-  const spare = otherIncome.length === 1 ? otherIncome[0] : undefined;
+  const spare = otherIncome.length === 1 && !/capital gain/i.test(otherIncome[0]!.name) ? otherIncome[0] : undefined;
   const gainOnSale = own("gain");
   const recoveredOwn = own("recovered");
-  // Depreciation recovered is taxable income and a capital gain is not, so
-  // neither ever stands in for the other: a recovery sent to the capital gain
-  // account left a taxable $1,125 looking tax-free, and the other way round
-  // taxed a gain that is not income. Where one has no account of its own it
-  // waits as a stand-in, to be added.
+  const lossOwn = own("loss");
+  // Depreciation recovered and loss on disposal are taxable/deductible, while
+  // a capital gain is tax-free in NZ (classified as notIncome on IR4). Neither
+  // recovered nor loss may fall back to Capital Gain, and capital gain never
+  // falls back to a generic Other Income account.
   const found: Record<DisposalOutcome, Account | undefined> = {
     recovered: recoveredOwn ?? (spare !== undefined && spare !== gainOnSale ? spare : undefined),
-    gain: gainOnSale ?? (spare !== undefined && spare !== recoveredOwn ? spare : undefined),
-    loss: own("loss") ?? gainOnSale ?? spare,
+    gain: gainOnSale,
+    loss: lossOwn ?? (spare !== undefined && spare !== gainOnSale ? spare : undefined),
   };
   const taken = new Set(chart.map((a) => a.code.trim()));
   const standIns: DisposalOutcome[] = [];

@@ -1575,7 +1575,10 @@ async function linkTransfer(
   // makes one up.
   const books = booksCurrency();
   const currencyOf = (t: Transaction): string => (t.currency || books).toUpperCase();
-  if (currencyOf(out) !== currencyOf(into) && exchangeAccounts() === null) {
+  const fxDiffPossible =
+    currencyOf(out) !== currencyOf(into) ||
+    (currencyOf(out) !== books.toUpperCase() && out.date !== into.date);
+  if (fxDiffPossible && exchangeAccounts() === null) {
     await tellOnPage(
       `This transfer turns ${currencyOf(out)} in ${bankLabel(out.account)} into ${currencyOf(into)} in ${bankLabel(into.account)}.\n\n` +
         "The two sides are worth different amounts in the books' currency, and the difference is an exchange gain or loss, " +
@@ -2245,7 +2248,10 @@ async function matchToInvoices(
   // as before, where it is something else (a tip, a mistake to refund).
   const customers = new Set(assigned.map((i) => i.contact.trim().toLowerCase()));
   const customer = assigned[0]?.contact.trim() ?? "";
-  if (transaction.amount > 0 && left > 0 && customers.size === 1 && customer !== "" && assigned.every((i) => i.kind === "sales")) {
+  const homeCurrency =
+    (transaction.currency ?? "") === "" ||
+    transaction.currency!.toUpperCase() === booksCurrency().toUpperCase();
+  if (homeCurrency && transaction.amount > 0 && left > 0 && customers.size === 1 && customer !== "" && assigned.every((i) => i.kind === "sales")) {
     const numbers = assigned.map((i) => i.number).join(", ");
     if (
       await askOnPage(
