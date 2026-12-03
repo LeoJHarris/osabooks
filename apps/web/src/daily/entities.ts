@@ -1513,6 +1513,10 @@ export function renderEntities(): void {
     const typeCell = document.createElement("td");
     typeCell.className = "entity-left";
     const typeSelect = document.createElement("select");
+    // Each named for its account: three unnamed pickers a row, read aloud as
+    // "combo box" two hundred times on a chart of seventy accounts.
+    const accountSaid = `${account.code} ${account.name}`.trim();
+    typeSelect.setAttribute("aria-label", `Type of ${accountSaid}`);
     for (const [value, caption] of ACCOUNT_TYPES) {
       const option = document.createElement("option");
       option.value = value;
@@ -1561,6 +1565,7 @@ export function renderEntities(): void {
       tr.append(gstCell);
     } else {
     const gst = document.createElement("select");
+    gst.setAttribute("aria-label", `${sayTax("GST")} on ${accountSaid}`);
     const current = treatmentOf(label);
     const fromChart =
       current !== null &&
@@ -1661,6 +1666,7 @@ export function renderEntities(): void {
       continue;
     }
     const select = document.createElement("select");
+    select.setAttribute("aria-label", `Entity of ${accountSaid}`);
     const blank = document.createElement("option");
     blank.value = "";
     blank.textContent = "— unassigned —";

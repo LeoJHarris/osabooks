@@ -538,6 +538,8 @@ function renderLine(one: Suggestion, codes: readonly string[]): HTMLElement {
 
   const gstSelect = document.createElement("select");
   gstSelect.className = "gst-select";
+  // Named for its line: a screen reader otherwise heard "combo box" on every row.
+  gstSelect.setAttribute("aria-label", `${sayTax("GST")} on ${one.transaction.date} ${one.transaction.otherParty || one.transaction.particulars}`.trim());
   // A model's account says nothing to the GST resolver, which knows only the
   // rules' codes -- so a suggestion of a rental's no-GST Rent received sat at
   // 15%. The suggested account's own rate, as picking it by hand would give.
