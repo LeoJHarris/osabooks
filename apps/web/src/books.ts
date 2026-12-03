@@ -323,6 +323,56 @@ export function accountDecided(): (id: string) => boolean {
  * customer payments left real books. Nothing should make one any more; this
  * finds any made before that was so.
  */
+/**
+ * The chart's account for money between two of your accounts over a year end:
+ * a transfer that leaves on 31 March and arrives on 1 April sits here on the
+ * 31st, so each bank account agrees with its own statement at year end.
+ *
+ * Found by name, as Xero leaves it to the person to set one up: nothing here
+ * adds it. An asset, since the money is still yours while it travels.
+ */
+export function transitAccount(chart: readonly Account[] = state.chart): { code: string; name: string } | null {
+  const hit = chart.find(
+    (a) =>
+      a.code.trim() !== "" &&
+      /\b(transfers?|funds|money|cash) in transit\b/i.test(a.name) &&
+      /asset|^current$/i.test(a.type.trim()),
+  );
+  return hit === undefined ? null : { code: hit.code.trim(), name: hit.name };
+}
+
+/**
+ * Whether a transfer that left on one day and arrived on another crosses a
+ * financial year end, after the year lock: the only case that goes through
+ * the transit account. Inside a year the two journals cancel in every report;
+ * in a locked year the single journal it was locked with stays.
+ */
+export function transferNeedsTransit(left: string, arrived: string): boolean {
+  if (taxYearOf(left) === taxYearOf(arrived)) return false;
+  const yearLock = state.ledger.lockDates?.year;
+  const first = left < arrived ? left : arrived;
+  return yearLock === undefined || first > yearLock;
+}
+
+/**
+ * Paired transfers that cross a year end, after the year lock, while the chart
+ * has no account to hold them. Each posts as one journal on the day it arrived
+ * until the account is added.
+ */
+export function transfersWaitingForTransit(): Transaction[] {
+  if (transitAccount() !== null) return [];
+  const transfers = state.ledger.transfers ?? {};
+  const byId = new Map(state.ledger.transactions.map((t) => [t.id, t]));
+  const out: Transaction[] = [];
+  for (const [id, partnerId] of Object.entries(transfers)) {
+    const leg = byId.get(id);
+    const partner = byId.get(partnerId);
+    if (leg === undefined || partner === undefined || leg.amount >= 0) continue;
+    if (transferNeedsTransit(leg.date, partner.date)) out.push(leg);
+  }
+  return out;
+}
+
 export function transfersAlsoCoded(): Transaction[] {
   const transfers = state.ledger.transfers ?? {};
   const decided = accountDecided();
@@ -2975,6 +3025,8 @@ export function derivedJournalsNow(): PostedJournal[] {
     ...(booksStartKnown() !== undefined ? { startDate: booksStartKnown()! } : {}),
     ...(owingAtStartOptions() !== null ? { owingAtStart: owingAtStartOptions()! } : {}),
     transfers: state.ledger.transfers ?? {},
+    ...(transitAccount() !== null ? { transitAccount: transitAccount()!, yearOf: taxYearOf } : {}),
+    ...(state.ledger.lockDates?.year !== undefined ? { transitAfter: state.ledger.lockDates.year as IsoDate } : {}),
     // A property manager's statement posts as a journal of its own, derived
     // each time so an edited statement cannot leave its old journal behind.
     manualJournals: [...(state.ledger.manualJournals ?? []), ...agentStatementJournals(), ...usPayRunJournals()],

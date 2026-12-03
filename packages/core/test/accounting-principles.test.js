@@ -327,7 +327,9 @@ test("P10: Bank transfer straddling balance date (31 Mar -> 1 Apr) posts via Tra
   };
   const from = { ...base, id: "t-out", date: "2026-03-31", amount: -50000, account: "bnz-1" };
   const to = { ...base, id: "t-in", date: "2026-04-01", amount: 50000, account: "bnz-2" };
-  const legs = postTransferLegs({ from, to });
+  // With no account given there is nothing to hold it overnight: one journal, as before.
+  assert.equal(postTransferLegs({ from, to }).length, 1);
+  const legs = postTransferLegs({ from, to }, { clearingAccount: { code: "899", name: "Transfers in Transit" } });
   assert.equal(legs.length, 2);
   assert.equal(legs[0].date, "2026-03-31");
   assert.equal(legs[1].date, "2026-04-01");
@@ -338,6 +340,44 @@ test("P10: Bank transfer straddling balance date (31 Mar -> 1 Apr) posts via Tra
     .filter((l) => l.accountCode === "899")
     .reduce((s, l) => s + l.amount, 0);
   assert.equal(clearingNet, 0);
+});
+
+test("P4/P10: postLedger holds a transfer over a year end only in the chart's own account, and never in a locked year", async () => {
+  const { postLedger } = await import("../dist/index.js");
+  const line = (id, account, date, amount) => ({
+    id, account, date, amount, currency: "NZD", serial: "", trn: "", particulars: "", code: "", reference: "",
+    otherParty: "Transfer", origin: "", type: "", batch: "", otherPartyAccount: "", source: { importer: "bnz", file: "a.csv" },
+  });
+  const txs = [line("out", "Cheque", "2026-03-31", -10000), line("in", "Savings", "2026-04-01", 10000)];
+  const post = (extra) =>
+    postLedger({
+      transactions: txs, codeOf: () => null, classify: () => ({ taxType: "NONE" }), chart: [],
+      bankLabels: new Map([["Cheque", "090 Cheque"], ["Savings", "091 Savings"]]),
+      byId: new Map(txs.map((t) => [t.id, t])), invoices: [], settled: new Map(),
+      transfers: { out: "in", in: "out" }, manualJournals: [], ...extra,
+    }).filter((j) => j.source === "transfer");
+  const transit = { code: "615", name: "Transfers in Transit" };
+  // New Zealand's year: 1 April to 31 March, named for the year it ends in.
+  const yearOf = (d) => Number(d.slice(0, 4)) + (Number(d.slice(5, 7)) >= 4 ? 1 : 0);
+
+  // No account in the chart: one journal on the day it arrived, nothing invented.
+  const none = post({});
+  assert.equal(none.length, 1);
+  assert.ok(none[0].lines.every((l) => l.accountCode !== "899" && l.accountCode !== "615"));
+
+  // The chart's account: two journals, the account empty again once it arrives.
+  const held = post({ transitAccount: transit, yearOf });
+  assert.deepEqual(held.map((j) => j.date), ["2026-03-31", "2026-04-01"]);
+  assert.equal(held.flatMap((j) => j.lines).filter((l) => l.accountCode === "615").reduce((s, l) => s + l.amount, 0), 0);
+
+  // Left inside a locked year: it keeps the one journal it was locked with.
+  assert.equal(post({ transitAccount: transit, yearOf, transitAfter: "2026-03-31" }).length, 1);
+  assert.equal(post({ transitAccount: transit, yearOf, transitAfter: "2026-03-30" }).length, 2);
+
+  // Overnight inside one year: the two journals would cancel in every report, so one journal.
+  txs[0] = line("out", "Cheque", "2026-05-29", -10000);
+  txs[1] = line("in", "Savings", "2026-06-01", 10000);
+  assert.equal(post({ transitAccount: transit, yearOf }).length, 1);
 });
 
 test("P1: postTransfer & postTransferLegs balance even without exchangeAccount; checkManualJournal rejects fractional cents", async () => {
@@ -351,7 +391,7 @@ test("P1: postTransfer & postTransferLegs balance even without exchangeAccount; 
   const to = { ...base, id: "fx-in", date: "2026-04-01", amount: 98500, account: "usd-bank", extras: { fxCurrency: "USD" } };
   const single = postTransfer({ from, to });
   assert.equal(single.lines.reduce((s, l) => s + l.amount, 0), 0);
-  const legs = postTransferLegs({ from, to });
+  const legs = postTransferLegs({ from, to }, { clearingAccount: { code: "899", name: "Transfers in Transit" } });
   assert.equal(legs[0].lines.reduce((s, l) => s + l.amount, 0), 0);
   assert.equal(legs[1].lines.reduce((s, l) => s + l.amount, 0), 0);
   assert.equal(
@@ -392,7 +432,7 @@ test("P9: assertFxRatesPresent rejects zero rates", async () => {
   assert.throws(() => assertFxRatesPresent(["USD"], "NZD", { USD: [{ date: "2026-01-01", rate: 0 }] }), /Missing exchange rates for USD/);
 });
 
-test("P10: postLedger routes cross-date transfers via 899 and cashFlowStatement keeps in-transit in operating", async () => {
+test("P10: postLedger routes cross-date transfers via the chart's in-transit account and cashFlowStatement keeps in-transit in operating", async () => {
   const { postLedger, cashFlowStatement } = await import("../dist/index.js");
   const base = {
     currency: "NZD", serial: "", trn: "", particulars: "", code: "", reference: "",
@@ -411,6 +451,9 @@ test("P10: postLedger routes cross-date transfers via 899 and cashFlowStatement 
     codeOf: () => "",
     manualJournals: [],
     transfers: { "tx-a": "tx-b", "tx-b": "tx-a" },
+    // The chart's own account: postLedger never invents one.
+    transitAccount: { code: "899", name: "Transfers in Transit" },
+    yearOf: (d) => Number(d.slice(0, 4)) + (Number(d.slice(5, 7)) >= 4 ? 1 : 0),
     classify: () => ({ treatment: "out-of-scope", side: "none" }),
   });
   assert.equal(journals.length, 2);

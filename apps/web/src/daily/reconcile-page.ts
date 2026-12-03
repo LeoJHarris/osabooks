@@ -22,6 +22,9 @@ import {
   accountDecided,
   codingRefusedForTransfer,
   transfersAlsoCoded,
+  transfersWaitingForTransit,
+  transitAccount,
+  transferNeedsTransit,
   clearingWithoutInvoice,
   ruleCaution,
   accountRate,
@@ -245,6 +248,21 @@ export function renderReconcile(): void {
         `${clashes.length} line${clashes.length === 1 ? " is" : "s are"} both a transfer and coded to an account`,
         'Only the transfer posts. Choose "not a transfer" on any that is not one.',
         clashes,
+        () => [],
+      ),
+    );
+  }
+
+  // Paired across a year end before the chart had an account to hold the
+  // money, or by an import: each posts on the day it arrived until one is added.
+  const waiting = transfersWaitingForTransit();
+  if (waiting.length > 0) {
+    body.append(
+      looseEnds(
+        `${waiting.length} transfer${waiting.length === 1 ? "" : "s"} left before a year end and arrived after it`,
+        'Until the books have a Current Asset account named "Transfers in Transit", each posts on the day it arrived, ' +
+          "so at year end the account it left does not agree with its statement. Add one on Entities & accounts.",
+        waiting,
         () => [],
       ),
     );
@@ -1517,6 +1535,22 @@ async function linkTransfer(
   const partner = state.ledger.transactions.find((t) => t.id === partnerId);
   if (partner === undefined) return;
 
+  // Left in one financial year and arrived in the next: at year end the money
+  // is in neither account, and the chart needs an account to hold it. As in
+  // Xero, the person adds it; nothing here makes one up. Checked before any
+  // coding is removed, so a refusal changes nothing.
+  const out = transaction.amount < 0 ? transaction : partner;
+  const into = transaction.amount < 0 ? partner : transaction;
+  if (transitAccount() === null && transferNeedsTransit(out.date, into.date)) {
+    await tellOnPage(
+      `This transfer left ${bankLabel(out.account)} on ${out.date} and arrived in ${bankLabel(into.account)} on ${into.date}, after the year end.\n\n` +
+        "At year end the money is in neither account, so the books need an account to hold it: " +
+        "without one, the year-end balance sheet would not agree with the bank statements.\n\n" +
+        'Add a Current Asset account named "Transfers in Transit" (no GST) on Entities & accounts, then pair these lines again.',
+    );
+    return;
+  }
+
   // A line is a transfer or it has an account, never both: posted, the
   // transfer wins and the account silently gets nothing. A split or an invoice
   // match is too much to undo from here; a plain code is removed, once
@@ -1556,9 +1590,6 @@ async function linkTransfer(
     for (const { t } of removed) delete overrides[t.id];
     state.ledger = { ...state.ledger, overrides };
   }
-
-  const out = transaction.amount < 0 ? transaction : partner;
-  const into = transaction.amount < 0 ? partner : transaction;
 
   // Captured before the change: the only moment the old value exists.
   const existing = state.ledger.transfers ?? {};
