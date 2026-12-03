@@ -187,6 +187,7 @@ export function renderHistory(): void {
   if (signedInEmail !== "") whoInput.placeholder = signedInEmail;
 
   const kindSelect = $<HTMLSelectElement>("history-kind");
+  kindSelect.setAttribute("aria-label", "Kind of change");
   const chosen = kindSelect.value;
   const kinds = [...new Set(state.events.map(kindOf))];
   kindSelect.textContent = "";

@@ -4772,6 +4772,7 @@ export function renderTaxExtras(body: HTMLElement, owner: string, year: number):
   form.className = "extra-add";
 
   const category = document.createElement("select");
+  category.setAttribute("aria-label", "Kind of income");
   for (const option of TAX_EXTRA_CATEGORIES) {
     const element = document.createElement("option");
     element.value = option.value;

@@ -64,6 +64,7 @@ function tick(
 
 function repeatSelect(value: CareRepeat | undefined): HTMLSelectElement {
   const select = document.createElement("select");
+  select.setAttribute("aria-label", "How often");
   for (const [code, caption] of REPEATS) {
     const option = document.createElement("option");
     option.value = code;

@@ -73,6 +73,7 @@ export function renderBudgets(): void {
   const controls = document.createElement("div");
   controls.className = "contacts-controls";
   const pick = document.createElement("select");
+  pick.setAttribute("aria-label", "Year");
   const now = taxYearOf(localToday());
   const reached = bookYears().filter((y) => y <= now);
   if (year === null) year = reached.includes(now) || reached.length === 0 ? now : Math.max(...reached);

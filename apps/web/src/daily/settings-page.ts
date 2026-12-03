@@ -538,6 +538,7 @@ function hereControls(name: string): HTMLElement | null {
     const box = document.createElement("div");
     box.className = "settings-controls";
     const pick = document.createElement("select");
+    pick.setAttribute("aria-label", "Reports' basis");
     for (const [value, label] of [["posted", "Accrual (our postings)"], ["cash", "Cash (bank data)"]] as const) {
       const option = document.createElement("option");
       option.value = value;

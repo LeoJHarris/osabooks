@@ -289,6 +289,7 @@ function filingPanel(): HTMLElement {
 
   const filing = state.ledger.filing;
   const choice = document.createElement("select");
+  choice.setAttribute("aria-label", "Who files the returns");
   for (const [value, label] of [
     ["", "Not said"],
     ["agent", "A tax agent or accountant files them"],
@@ -431,6 +432,7 @@ function pendingPanel(held: { record: IrdRecord; file: string }): HTMLElement {
   box.append(heading);
 
   const choose = document.createElement("select");
+  choose.setAttribute("aria-label", "Return");
   const ir3 = held.record.kind === "ir3";
   const options = ir3
     ? ownersOf(state.ledger.entities ?? emptyEntityModel()).map((o) => ({ value: o, label: o }))
