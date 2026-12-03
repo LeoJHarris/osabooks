@@ -2912,6 +2912,21 @@ const NO_BANK_LINES: CodingEngine = {
   classify: () => ({ treatment: "standard", side: "none" }) as never,
 };
 
+/**
+ * Bank lines whose invoice match somebody ticked or chose, as against one the
+ * matcher found by itself. Like Xero's suggested match, a found one waits for
+ * a person's OK: it shows on every report as it stands, but it is posted to
+ * the General Ledger -- and counted on a GST return -- only once ticked
+ * (Principle P5).
+ */
+function acceptedSettlements(): Set<string> {
+  return new Set(
+    Object.entries(state.ledger.invoiceMatches ?? {})
+      .filter(([, key]) => key !== "")
+      .map(([id]) => id),
+  );
+}
+
 export function postedJournals(options?: { includeReversals?: boolean; includeProvisional?: boolean }): PostedJournal[] {
   // Persisted-GL mode (Option 2): read immutable posted entries directly from
   // `state.ledger.posted` (O(N)), optionally overlaying live-derived journals
@@ -2925,12 +2940,41 @@ export function postedJournals(options?: { includeReversals?: boolean; includePr
     if (engine === null) return frozen;
     const overrides = state.ledger.overrides ?? {};
     const settled = invoiceAssignments();
+    const accepted = acceptedSettlements();
     const transfers = state.ledger.transfers ?? {};
-    const unconfirmed = engine.transactions.filter(
-      (t) => overrides[t.id]?.confirmed !== true && !settled.has(t.id) && !(t.id in transfers),
+    const waiting = engine.transactions.filter(
+      (t) => overrides[t.id]?.confirmed !== true && !accepted.has(t.id) && !(t.id in transfers),
     );
-    if (unconfirmed.length === 0) return frozen;
-    const provisional = postLedger({
+    if (waiting.length === 0) return frozen;
+    const unconfirmed = waiting.filter((t) => !settled.has(t.id));
+    // A payment the matcher settled by itself and nobody has ticked: shown
+    // settling its invoice, as it would post, but not posted yet. Only its own
+    // bank journal is kept -- the invoice it settles is posted already.
+    const found = waiting.filter((t) => settled.has(t.id));
+    const foundIds = new Set(found.map((t) => t.id));
+    const foundJournals =
+      found.length === 0
+        ? []
+        : postLedger({
+            transactions: found,
+            codeOf: engine.codeOf,
+            classify: engine.classify,
+            chart: state.chart,
+            bankLabels: new Map(
+              state.ledger.transactions.map((t) => [t.account, String(t.extras?.["accountLabel"] ?? t.account)]),
+            ),
+            byId: new Map(accountingLines().map((t) => [t.id, t])),
+            invoices: invoicesInPlay().map(accountingDocument),
+            settled: new Map([...settled].filter(([id]) => foundIds.has(id))),
+            controlFor: documentControl,
+            gstAccount: gstAccount(),
+            gstAccountFor: gstAccountForEntities(),
+            ...(booksStartKnown() !== undefined ? { startDate: booksStartKnown()! } : {}),
+            transfers: {},
+            manualJournals: [],
+            assetJournals: [],
+          }).filter((j) => j.source === "bank" && foundIds.has(j.transactionId));
+    const provisional = unconfirmed.length === 0 ? [] : postLedger({
       transactions: unconfirmed,
       codeOf: engine.codeOf,
       classify: engine.classify,
@@ -2952,7 +2996,8 @@ export function postedJournals(options?: { includeReversals?: boolean; includePr
       manualJournals: [],
       assetJournals: [],
     });
-    return [...frozen, ...provisional, ...betweenJournalsFor(provisional)];
+    const overlay = [...foundJournals, ...provisional];
+    return [...frozen, ...overlay, ...betweenJournalsFor(overlay)];
   }
   return derivedJournalsNow();
 }
@@ -2964,13 +3009,15 @@ export function postedJournals(options?: { includeReversals?: boolean; includePr
  */
 export function confirmedDerivedJournalsNow(): PostedJournal[] {
   const overrides = state.ledger.overrides ?? {};
-  const settled = invoiceAssignments();
+  // A match the matcher found by itself is not a person's say-so: it waits
+  // to be ticked, as Xero's suggested match waits for OK.
+  const accepted = acceptedSettlements();
   const transfers = state.ledger.transfers ?? {};
   const unconfirmedIds = new Set<string>();
   const engine = reportEngine();
   if (engine !== null) {
     for (const t of engine.transactions) {
-      if (overrides[t.id]?.confirmed !== true && !settled.has(t.id) && !(t.id in transfers)) {
+      if (overrides[t.id]?.confirmed !== true && !accepted.has(t.id) && !(t.id in transfers)) {
         unconfirmedIds.add(t.id);
       }
     }
