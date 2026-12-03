@@ -6720,6 +6720,8 @@ function renderGeneralLedger(body: HTMLElement, year: number): void {
   bar.className = "toolbar";
   const pick = document.createElement("select");
   pick.setAttribute("aria-label", "Account");
+  // As wide as its longest account name otherwise: past the edge on a phone.
+  pick.style.maxWidth = "100%";
   const everyAccount = document.createElement("option");
   everyAccount.value = "";
   everyAccount.textContent = "Every account";
@@ -6735,6 +6737,7 @@ function renderGeneralLedger(body: HTMLElement, year: number): void {
   search.type = "search";
   search.placeholder = "Search descriptions and accounts…";
   search.setAttribute("aria-label", "Search the general ledger");
+  search.style.maxWidth = "100%";
   search.value = glSearch;
   bar.append(pick, search);
   body.append(bar);
