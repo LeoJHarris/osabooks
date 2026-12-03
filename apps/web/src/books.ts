@@ -2976,6 +2976,27 @@ function acceptedSettlements(): Set<string> {
   );
 }
 
+/**
+ * Whether a bank line, or one part of a split line, is posted rather than
+ * read live: confirmed, settling a document somebody accepted, or one leg of
+ * a transfer. A split part goes with its line -- the same rule the sync posts
+ * by. Asking of the part's own id alone read every part of a confirmed split
+ * as unconfirmed, so the split was posted and shown again on top of itself.
+ */
+function postedLine(id: string, accepted: ReadonlySet<string>): boolean {
+  const overrides = state.ledger.overrides ?? {};
+  const transfers = state.ledger.transfers ?? {};
+  const line = bankLineOf(id);
+  return (
+    overrides[id]?.confirmed === true ||
+    overrides[line]?.confirmed === true ||
+    accepted.has(id) ||
+    accepted.has(line) ||
+    id in transfers ||
+    line in transfers
+  );
+}
+
 export function postedJournals(options?: { includeReversals?: boolean; includeProvisional?: boolean }): PostedJournal[] {
   // Persisted-GL mode (Option 2): read immutable posted entries directly from
   // `state.ledger.posted` (O(N)), optionally overlaying live-derived journals
@@ -2987,13 +3008,9 @@ export function postedJournals(options?: { includeReversals?: boolean; includePr
     if (options?.includeProvisional === false) return frozen;
     const engine = reportEngine();
     if (engine === null) return frozen;
-    const overrides = state.ledger.overrides ?? {};
     const settled = invoiceAssignments();
     const accepted = acceptedSettlements();
-    const transfers = state.ledger.transfers ?? {};
-    const waiting = engine.transactions.filter(
-      (t) => overrides[t.id]?.confirmed !== true && !accepted.has(t.id) && !(t.id in transfers),
-    );
+    const waiting = engine.transactions.filter((t) => !postedLine(t.id, accepted));
     if (waiting.length === 0) return frozen;
     const unconfirmed = waiting.filter((t) => !settled.has(t.id));
     // A payment the matcher settled by itself and nobody has ticked: shown
@@ -3057,16 +3074,14 @@ export function postedJournals(options?: { includeReversals?: boolean; includePr
  * double-counts provisional lines overlaid by `postedJournals()`.
  */
 export function confirmedDerivedJournalsNow(): PostedJournal[] {
-  const overrides = state.ledger.overrides ?? {};
   // A match the matcher found by itself is not a person's say-so: it waits
   // to be ticked, as Xero's suggested match waits for OK.
   const accepted = acceptedSettlements();
-  const transfers = state.ledger.transfers ?? {};
   const unconfirmedIds = new Set<string>();
   const engine = reportEngine();
   if (engine !== null) {
     for (const t of engine.transactions) {
-      if (overrides[t.id]?.confirmed !== true && !accepted.has(t.id) && !(t.id in transfers)) {
+      if (!postedLine(t.id, accepted)) {
         unconfirmedIds.add(t.id);
       }
     }
