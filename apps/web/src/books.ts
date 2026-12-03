@@ -2785,6 +2785,55 @@ export function stockTracked(): ReturnType<typeof trackStock> | null {
  * inventory to cost of goods sold, on each document's date. Derived each time,
  * as depreciation is.
  */
+/**
+ * Records kept in their own registers that post nothing, and so are missing
+ * from every report: pay runs before their accounts are chosen, stock sold
+ * with no Inventory or Cost of Goods Sold account, and assets disposed of
+ * with no sale price entered. Each is said, with where it is put right,
+ * rather than left out quietly (Principle P7).
+ */
+export function postingNowhere(): { what: string; count: number; fix: string; page: string }[] {
+  const out: { what: string; count: number; fix: string; page: string }[] = [];
+  const nzRuns = state.ledger.payroll?.payRuns?.length ?? 0;
+  if (nzRuns > 0 && payrollAccounts() === null) {
+    out.push({ what: "pay runs", count: nzRuns, fix: "choose the accounts pay runs post to on Payroll", page: "payroll" });
+  }
+  const usRuns = state.ledger.usPayroll?.payRuns?.length ?? 0;
+  const usPosted = usRuns === 0 ? 0 : usPayRunJournals().length;
+  if (usRuns > usPosted) {
+    out.push({ what: "US pay runs", count: usRuns - usPosted, fix: "choose the accounts pay runs post to on Payroll", page: "uspayroll" });
+  }
+  const tracked = stockTracked();
+  if (tracked !== null) {
+    const { inventory, cost } = stockAccounts();
+    const openingOffset = openingStockAccount();
+    const unposted = tracked.costs.filter((c) => {
+      const invCode = c.inventoryAccountCode ?? inventory?.code;
+      const cogsCode = c.cogsAccountCode ?? (c.opening === true ? openingOffset?.code : cost?.code);
+      return c.cost !== 0 && (!invCode || !cogsCode);
+    }).length;
+    if (unposted > 0) {
+      out.push({
+        what: "stock movements",
+        count: unposted,
+        fix: "add an Inventory and a Cost of Goods Sold account to the chart, or choose them on the product",
+        page: "items",
+      });
+    }
+  }
+  const proceeds = assetProceedsInUse();
+  const unsold = (state.ledger.assets ?? []).filter((a) => a.disposed !== null && proceeds[a.number] === undefined).length;
+  if (unsold > 0) {
+    out.push({
+      what: "disposed assets",
+      count: unsold,
+      fix: "enter what each sold for on Fixed assets (0 if scrapped): until then each stays on the balance sheet",
+      page: "assets",
+    });
+  }
+  return out;
+}
+
 function stockCostJournals(): PostedJournal[] {
   const tracked = stockTracked();
   const { inventory, cost } = stockAccounts();

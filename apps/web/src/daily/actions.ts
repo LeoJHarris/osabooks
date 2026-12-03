@@ -14,6 +14,7 @@ import {
   gstFrequency,
   betweenEntities,
   bankLabel,
+  postingNowhere,
 } from "../books.js";
 import { DIRECTORY_VIA, aiSuggestionFor, suggestFromDirectory } from "../ai.js";
 import { feedTieNow } from "./opening-balances.js";
@@ -152,6 +153,19 @@ export function actionItems(): ActionItem[] {
         showPage("settings");
         document.getElementById("immutable-ledger")?.scrollIntoView({ behavior: "smooth", block: "start" });
       },
+    });
+  }
+
+  // Kept in a register of their own but posting nothing: missing from every
+  // report until an account or a sale price is given.
+  for (const nowhere of postingNowhere()) {
+    items.push({
+      key: `posting-nowhere-${nowhere.page}-${nowhere.what}`,
+      what: `${nowhere.what.charAt(0).toUpperCase()}${nowhere.what.slice(1)} not in the books`,
+      count: nowhere.count,
+      urgency: "amber",
+      detail: `${plural(nowhere.count, nowhere.what.replace(/s$/, ""), nowhere.what)} ${nowhere.count === 1 ? "posts" : "post"} nothing yet, so no report includes ${nowhere.count === 1 ? "it" : "them"}: ${nowhere.fix}.`,
+      go: () => showPage(nowhere.page),
     });
   }
 
