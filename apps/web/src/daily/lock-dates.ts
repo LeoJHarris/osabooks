@@ -126,6 +126,78 @@ export async function offerGstLock(periodEnd: string): Promise<void> {
   await setLocks({ ...locks, gst: periodEnd as IsoDate });
 }
 
+/**
+ * Move books onto the Immutable General Ledger: every confirmed posting
+ * committed as a numbered journal, checked first to the cent against the
+ * books as they are worked out now. Nothing changes when the check finds a
+ * difference.
+ */
+export async function upgradeToPostedLedger(): Promise<{ ok: true; count: number } | { ok: false; diffs: string[] }> {
+  const res = migrateBookToPosted(state.ledger, confirmedDerivedJournalsNow());
+  if (!res.parityOk) return { ok: false, diffs: res.diffs };
+  state.ledger = res.ledger;
+  state.persistent = await save(state.ledger);
+  const count = Object.keys(res.ledger.posted?.entries ?? {}).length;
+  await record("settings", `Upgraded to immutable General Ledger (${count} entries, 0c parity)`, null, { count });
+  return { ok: true, count };
+}
+
+const UPGRADE_AFTER_RESTORE = "nzosa:upgrade-after-restore";
+
+/** Ask for restored books to be upgraded when they next open, with their own rules loaded. */
+export function upgradeAfterRestore(): void {
+  try {
+    localStorage.setItem(UPGRADE_AFTER_RESTORE, "1");
+  } catch {
+    // Not remembered: the upgrade stays offered on Actions required.
+  }
+}
+
+/**
+ * Restored or freshly seeded books that came back on the derived ledger,
+ * upgraded now that the page has opened with them and their own rules. Said
+ * once if the check finds a difference; the upgrade stays offered on Actions
+ * required either way.
+ */
+export async function upgradeRestoredBooks(): Promise<void> {
+  let asked = false;
+  try {
+    asked = localStorage.getItem(UPGRADE_AFTER_RESTORE) === "1";
+    localStorage.removeItem(UPGRADE_AFTER_RESTORE);
+  } catch {
+    asked = false;
+  }
+  if (!asked || isPersistedGl(state.ledger)) return;
+  const res = await upgradeToPostedLedger();
+  if (!res.ok) {
+    await tellOnPage(
+      "These books stay on the derived ledger for now: moving them to the Immutable General Ledger " +
+        `found ${res.diffs.length} difference${res.diffs.length === 1 ? "" : "s"}.\n\n` +
+        res.diffs.slice(0, 5).join("\n") +
+        "\n\nNothing was changed. The upgrade stays on Actions required.",
+    );
+    return;
+  }
+  redraw(state.page as Parameters<typeof redraw>[0]);
+}
+
+/**
+ * Books filled from shipped files in one go (the demo, or a copy's own seed):
+ * moved to the Immutable General Ledger once loaded, with the parity check.
+ * An empty ledger left from the empty books they replaced is not the books'
+ * own: it holds none of what was just loaded.
+ */
+export function postSeededBooks(): void {
+  const held = state.ledger.posted;
+  if (held !== undefined && Object.keys(held.entries).length === 0) {
+    const { posted: _empty, ...rest } = state.ledger;
+    state.ledger = rest;
+  }
+  // Upgraded once everything the books use -- rules, chart, entities -- is
+  // loaded: as the page opens, or by the caller once it has drawn them.
+  if (!isPersistedGl(state.ledger)) upgradeAfterRestore();
+}
+
 export function renderLockDates(): void {
   // On Settings, under its own row's name: lock dates are kept up as the
   // books go, not set once.
@@ -223,6 +295,7 @@ export function renderLockDates(): void {
 function persistedGlPanel(): HTMLElement {
   const box = document.createElement("div");
   box.className = "locked-changes";
+  box.id = "immutable-ledger";
   const heading = document.createElement("h4");
   heading.textContent = "Immutable General Ledger";
   box.append(heading);
@@ -249,19 +322,14 @@ function persistedGlPanel(): HTMLElement {
           "Upgrade",
         );
         if (!ok) return;
-        const derived = confirmedDerivedJournalsNow();
-        const res = migrateBookToPosted(state.ledger, derived);
-        if (!res.parityOk) {
+        const res = await upgradeToPostedLedger();
+        if (!res.ok) {
           await tellOnPage(
             `Migration aborted: parity check found ${res.diffs.length} difference(s):\n${res.diffs.slice(0, 10).join("\n")}`,
           );
           return;
         }
-        state.ledger = res.ledger;
-        state.persistent = await save(state.ledger);
-        const count = Object.keys(res.ledger.posted?.entries ?? {}).length;
-        await record("settings", `Upgraded to immutable General Ledger (${count} entries, 0c parity)`, null, { count });
-        status.textContent = `Upgraded cleanly: ${count} entries committed with 0c parity.`;
+        status.textContent = `Upgraded cleanly: ${res.count} entries committed with 0c parity.`;
         redraw("settings");
       })();
     });
