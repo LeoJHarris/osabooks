@@ -42,6 +42,9 @@ function newId(): string {
 function control<K extends keyof HTMLElementTagNameMap>(tag: K, label: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
   element.setAttribute("aria-label", label);
+  // Said outright: an input with no type is text, but the styles (dark mode's
+  // among them) are written for input[type="text"], and it came out white.
+  if (element instanceof HTMLInputElement && !element.hasAttribute("type")) element.type = "text";
   return element;
 }
 

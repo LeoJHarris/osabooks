@@ -1776,7 +1776,8 @@ main:has(#page-check:not([hidden])) { max-width: none; }
    says on hover that the answer can be changed. */
 .code-invoice .invoice-matched {
   font-weight: 600;
-  color: #1f6f4a;
+  /* The theme's green, which lightens in dark mode: a fixed dark green read at 2.6:1 there. */
+  color: var(--in, #1f6f4a);
   background: none;
   border: 0;
   padding: 0;
@@ -2867,6 +2868,9 @@ body.page-opening { cursor: progress; }
   background: var(--surface-2);
 }
 
+/* "a" too: dark mode's link colour (:root:not(...) a) outranked the class
+   alone and painted the active link the colour of its own background. */
+a.import-subnav-link.active,
 .import-subnav-link.active {
   background: var(--accent);
   color: var(--accent-text);
