@@ -1,7 +1,7 @@
-import { accountsForEditing, bankLabel, postedJournals, reportEngine } from "../books.js";
+import { accountsForEditing, bankLabel, ledgerAccountFor, postedJournals, reportEngine } from "../books.js";
 import { state } from "../state.js";
 import { note } from "../ui.js";
-import { cashFlowFromJournals, cashFlowStatement, emptyEntityModel, isLoanBank } from "@nzosa/core";
+import { accountEntityKey, canonicalType, cashFlowFromJournals, cashFlowStatement, emptyEntityModel, isLoanBank } from "@nzosa/core";
 import type { CashFlowStatement, DateRange } from "@nzosa/core";
 import { taxYearEndSaid, monthsOfTaxYear } from "../tax-year.js";
 import { booksLocale, reportMoney } from "../country.js";
@@ -79,17 +79,33 @@ function isLoanAccount(account: string): boolean {
   return isLoanBank(state.ledger.entities, account, bankLabel(account));
 }
 
+/**
+ * The chart's own bank accounts that no statement is linked to -- a savings
+ * account kept by opening balance and journals, with no lines imported -- by
+ * the code they are posted under. The balance sheet counts them as cash, so
+ * the cash flow has to: left out, its closing cash fell short of the balance
+ * sheet's by exactly their balance.
+ */
+function chartOnlyBanks(entityId?: string): string[] {
+  const model = state.ledger.entities ?? emptyEntityModel();
+  return state.chart
+    .filter((a) => a.code.trim() !== "" && canonicalType(a.type) === "bank" && ledgerAccountFor(a.name, a) === null)
+    .filter((a) => entityId === undefined || model.accounts[accountEntityKey(a)] === entityId)
+    .map((a) => a.code.trim());
+}
+
 /** The bank accounts the page's entity holds money in, or every one. */
 function banksNow(): { banks: Set<string>; title: string } {
   const model = state.ledger.entities ?? emptyEntityModel();
   const entity = model.entities.find((e) => e.id === state.entityFilter);
-  const all = new Set(state.ledger.transactions.map((t) => t.account));
+  const all = new Set([...state.ledger.transactions.map((t) => t.account), ...chartOnlyBanks()]);
   if (entity === undefined) return { banks: all, title: "All accounts" };
-  const mine = new Set(
-    Object.entries(model.banks)
+  const mine = new Set([
+    ...Object.entries(model.banks)
       .filter(([, ids]) => ids.includes(entity.id))
       .map(([bank]) => bank),
-  );
+    ...chartOnlyBanks(entity.id),
+  ]);
   return { banks: mine, title: entity.name };
 }
 

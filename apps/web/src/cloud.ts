@@ -569,13 +569,29 @@ export async function myRoles(): Promise<Map<string, string> | null> {
  * making the books and being their owner.
  */
 export async function createBook(name: string): Promise<CloudBook | null> {
-  const rows = await rpc<{ id: string; name: string; created_at: string }[]>("create_book", {
-    wanted: name,
-  });
+  createRefused = "";
+  const response = await rest("rpc/create_book", { method: "POST", body: JSON.stringify({ wanted: name }) });
+  if (response === null) return null;
+  if (!response.ok) {
+    // The server says why -- twenty sets of books already, say -- and that is
+    // the one thing worth showing: "could not start" alone left it a mystery.
+    const error = (await response.json().catch(() => ({}))) as PostgrestError;
+    createRefused = error.message ?? "";
+    return null;
+  }
+  const rows = (await response.json().catch(() => null)) as { id: string; name: string; created_at: string }[] | null;
   const made = rows?.[0];
   return made === undefined
     ? null
     : { id: made.id, name: made.name, createdAt: made.created_at };
+}
+
+let createRefused = "";
+
+/** Why the last set of books could not be started, in words to show: the server's own, where it gave one. */
+export function couldNotStart(): string {
+  const why = createRefused.trim();
+  return why === "" ? "Could not start that set of books." : `Could not start that set of books: ${why}.`;
 }
 
 /**
@@ -703,10 +719,20 @@ export async function savePart(
   // transient failure -- so the refusal was retried until the gateway gave up,
   // and this line never saw it.
   if (response.status === 409 || error.code === "PT409") return { kind: "conflict" };
-  if (error.code === "42501") {
-    return { kind: "refused", why: "You do not have permission to change these books." };
-  }
+  if (error.code === "42501") return { kind: "refused", why: refusedWhy(error) };
   return { kind: "failed", why: error.message ?? `Save failed (${response.status}).` };
+}
+
+/**
+ * Why the server refused a save. A lock or the immutable ledger refuses with
+ * its own words, under the same code as a want of permission; said as
+ * "permission", a locked period read as somebody's access being wrong.
+ */
+function refusedWhy(error: PostgrestError): string {
+  const said = error.message ?? "";
+  return /locked|lock date|immutable|reversal|journal/i.test(said)
+    ? `${said} Nothing was saved.`
+    : "You do not have permission to change these books.";
 }
 
 /** One part in a save of several: its changes, or the part whole. */
@@ -745,9 +771,7 @@ export async function saveChanges(bookId: string, changes: readonly PartChange[]
 
   const error = (await response.json().catch(() => ({}))) as PostgrestError;
   if (response.status === 409 || error.code === "PT409") return { kind: "conflict" };
-  if (error.code === "42501") {
-    return { kind: "refused", why: "You do not have permission to change these books." };
-  }
+  if (error.code === "42501") return { kind: "refused", why: refusedWhy(error) };
   // PostgREST's "no such function": a project of somebody's own, set up from
   // an older own-project.sql.
   if (error.code === "PGRST202" || (response.status === 404 && error.code === undefined)) return { kind: "missing" };

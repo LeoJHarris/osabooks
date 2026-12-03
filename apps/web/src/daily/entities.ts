@@ -240,7 +240,9 @@ export function addEntityForm(): HTMLElement {
           name: wanted,
           kind: kind.value as EntityKind,
           gstRegistered: gst.checked,
-          ...(kind.value === "nonprofit" ? { nonprofit: nonProfitDefaults(nonProfitForm) } : {}),
+          // As the picker shows it now: a choice made without a change event
+          // reaching it (a form filled in by a tool) came out a society.
+          ...(kind.value === "nonprofit" ? { nonprofit: nonProfitDefaults((form.value as NonProfitForm) || nonProfitForm) } : {}),
           ...(kind.value === "trust" ? { trust: emptyTrust() } : {}),
         },
       ],

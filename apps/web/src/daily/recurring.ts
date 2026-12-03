@@ -8,6 +8,7 @@ import {
   MAX_SCHEDULES,
   RECURRING_FREQUENCIES,
   formatAmount,
+  isCreditNote,
   generateDue,
   nextDate,
   scheduleFromInvoice,
@@ -166,7 +167,9 @@ function addForm(): HTMLElement {
   form.className = "invoice-actions";
 
   const sales = (state.ledger.invoices ?? [])
-    .filter((i) => i.kind === "sales" && i.lines.length > 0)
+    // An invoice to repeat: not a credit note, which would credit the
+    // customer every month, nor one voided.
+    .filter((i) => i.kind === "sales" && i.lines.length > 0 && !isCreditNote(i) && i.status !== "Voided")
     .sort((a, b) => b.issued.localeCompare(a.issued))
     .slice(0, 200);
 
