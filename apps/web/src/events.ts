@@ -264,6 +264,11 @@ function isBudgetsHeld(value: unknown): value is BudgetsHeld {
 export interface DepositHeld {
   prepayment: CustomerPrepayment | null;
   override: TransactionOverride | null;
+  /**
+   * A credit kept from part of a split line -- what a payment left over after
+   * the invoices it settled: the line's parts as they were, put back on undo.
+   */
+  split?: { line: string; parts: SplitPart[] | null };
 }
 
 export interface LedgerEvent {
@@ -447,9 +452,17 @@ export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger 
       else overrides[line] = before.override;
       const goes = after.prepayment?.id ?? before.prepayment?.id;
       const kept = (ledger.customerPrepayments ?? []).filter((p) => p.id !== goes);
+      let splits = ledger.splits;
+      if (before.split !== undefined) {
+        const next = { ...(ledger.splits ?? {}) };
+        if (before.split.parts === null) delete next[before.split.line];
+        else next[before.split.line] = before.split.parts;
+        splits = next;
+      }
       return {
         ...ledger,
         overrides,
+        ...(splits !== undefined ? { splits } : {}),
         customerPrepayments: before.prepayment === null ? kept : [...kept, before.prepayment],
       };
     }

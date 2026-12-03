@@ -93,6 +93,7 @@ import {
 import type {
   Cents,
   CustomerPrepayment,
+  SplitPart,
   DocumentKey,
   Entity,
   GstSide,
@@ -2778,14 +2779,103 @@ function accountLabelOf(code: string): string {
   return account === undefined ? code : `${account.name} - ${account.code.trim()}`;
 }
 
-/** Whether a deposit's bank line is still coded to its deposits account. */
+/**
+ * A deposit kept on part of a split line -- the credit a payment left over
+ * after the invoices it settled -- as that line and part. Null for a deposit
+ * on a whole bank line.
+ */
+function depositPart(id: string): { line: string; index: number; part: SplitPart } | null {
+  if (state.ledger.transactions.some((t) => t.id === id)) return null;
+  const found = /^(.*):(\d+)$/.exec(id);
+  if (found === null) return null;
+  const line = found[1] as string;
+  const index = Number(found[2]) - 1;
+  const part = (state.ledger.splits ?? {})[line]?.[index];
+  return part === undefined ? null : { line, index, part };
+}
+
+/** Whether a deposit's bank line, or its part of one, is still coded to its deposits account. */
 function depositLineHolds(p: CustomerPrepayment): boolean {
   if (p.transactionId === undefined || p.liabilityAccount === undefined) return false;
-  if (!state.ledger.transactions.some((t) => t.id === p.transactionId)) return false;
-  const coded = state.ledger.overrides?.[p.transactionId]?.code;
-  if (coded === undefined) return false;
   const wanted = p.liabilityAccount.trim();
-  return coded.trim() === wanted || splitAccountLabel(coded).code === wanted;
+  const holds = (coded: string | undefined): boolean =>
+    coded !== undefined && (coded.trim() === wanted || splitAccountLabel(coded).code === wanted);
+  const part = depositPart(p.transactionId);
+  if (part !== null) return holds(part.part.code);
+  if (!state.ledger.transactions.some((t) => t.id === p.transactionId)) return false;
+  return holds(state.ledger.overrides?.[p.transactionId]?.code);
+}
+
+/**
+ * Keep what a payment left over, after the invoices it settled, as a credit
+ * for the customer: the left-over part of its split coded to the customer
+ * deposits account, and recorded as a deposit from them, used on their next
+ * invoice as any deposit is. No GST on it here: the GST is the invoice's, when
+ * the credit is used on one.
+ */
+export async function keepAsCustomerCredit(t: Transaction, contact: string, settled: string): Promise<void> {
+  const parts = (state.ledger.splits ?? {})[t.id];
+  const index = parts === undefined ? -1 : parts.length - 1;
+  const part = parts?.[index];
+  if (parts === undefined || part === undefined || (part.code ?? "") !== "" || part.amount <= 0) return;
+  const locked = lockedThrough(state.ledger.lockDates);
+  if (locked !== undefined && t.date <= locked) {
+    await tellOnPage(`That payment is dated ${t.date}, in a period locked to ${locked}: the rest is left to code.`);
+    return;
+  }
+  let code = depositAccountChoices().find((a) => DEPOSIT_ACCOUNT.test(a.name))?.code.trim();
+  if (code === undefined) {
+    const model = state.ledger.entities ?? emptyEntityModel();
+    const owner = model.entities.find((e) => e.id === bankEntityOf(t.account));
+    const ending = owner?.codeSuffix ?? "";
+    const used = new Set(state.chart.map((a) => a.code.trim().toUpperCase()));
+    const free = ["835", "836", "837", "838", "839", "2350", "2351"].map((c) => `${c}${ending}`).find((c) => !used.has(c.toUpperCase()));
+    if (free === undefined) {
+      await tellOnPage("Add a Customer deposits liability account to the chart first: the rest is left to code.");
+      return;
+    }
+    const type = state.chart.find((a) => canonicalType(a.type) === "current liability")?.type ?? "Current Liability";
+    await addPostedAccount(free, "Customer deposits", type, owner?.id);
+    code = free;
+  }
+  const overrides = state.ledger.overrides ?? {};
+  const label = canonicalCodeFor(code, knownCodes(state.rules, overrides)) ?? code;
+  const id = splitPartId(t.id, index);
+  const nextParts: SplitPart[] = parts.map((p, i) =>
+    i === index
+      ? { ...p, code: label, treatment: "out-of-scope" as GstTreatment, side: "none" as GstSide, note: `Credit kept for ${contact}, paid with ${settled}` }
+      : p,
+  );
+  const prepayment: CustomerPrepayment = {
+    id: `dep-${Date.now().toString(36)}`,
+    date: t.date,
+    contact,
+    reference: `Overpaid with ${settled}`,
+    currency: booksCurrency(),
+    gross: part.amount as Cents,
+    tax: 0 as Cents,
+    net: part.amount as Cents,
+    taxType: "NONE",
+    bankAccount: t.account,
+    transactionId: id,
+    liabilityAccount: code,
+  };
+  const was = state.ledger;
+  state.ledger = {
+    ...state.ledger,
+    splits: { ...(state.ledger.splits ?? {}), [t.id]: nextParts },
+    customerPrepayments: [...(state.ledger.customerPrepayments ?? []), prepayment],
+  };
+  try {
+    state.persistent = await savePart(state.ledger);
+  } catch (error) {
+    state.ledger = was;
+    await tellOnPage(error instanceof Error ? error.message : String(error));
+    return;
+  }
+  const beforeHeld: DepositHeld = { prepayment: null, override: null, split: { line: t.id, parts: [...parts] } };
+  const afterHeld: DepositHeld = { prepayment, override: null, split: { line: t.id, parts: nextParts } };
+  await record("deposit", `${t.date} ${booksMoney(part.amount)} kept as a credit for ${contact}`, beforeHeld, afterHeld, id);
 }
 
 /** The entity a bank account belongs to, when it belongs to exactly one. */
@@ -3247,8 +3337,16 @@ async function removeDeposit(p: CustomerPrepayment): Promise<void> {
   };
   const line = p.transactionId;
   const uncode = line !== undefined && depositLineHolds(p);
-  const was = line === undefined ? undefined : ledger.overrides?.[line];
-  if (uncode) {
+  // A credit kept on part of a split: that part goes back to uncoded, to be
+  // said again, rather than left in the deposits account with no deposit.
+  const part = line === undefined ? null : depositPart(line);
+  const partsWere = part === null ? undefined : (ledger.splits ?? {})[part.line];
+  const was = line === undefined || part !== null ? undefined : ledger.overrides?.[line];
+  if (uncode && part !== null && partsWere !== undefined) {
+    const { code: _code, treatment: _treatment, side: _side, ...rest } = part.part;
+    const parts = partsWere.map((x, i) => (i === part.index ? { ...rest, note: "Not accounted for by the invoices chosen" } : x));
+    ledger = { ...ledger, splits: { ...(ledger.splits ?? {}), [part.line]: parts } };
+  } else if (uncode) {
     const overrides = { ...(ledger.overrides ?? {}) };
     delete overrides[line];
     ledger = { ...ledger, overrides };
@@ -3274,8 +3372,12 @@ async function removeDeposit(p: CustomerPrepayment): Promise<void> {
     return;
   }
   if (line !== undefined) {
-    const beforeHeld: DepositHeld = { prepayment: p, override: was ?? null };
-    const afterHeld: DepositHeld = { prepayment: null, override: uncode ? null : (was ?? null) };
+    const beforeHeld: DepositHeld = {
+      prepayment: p,
+      override: was ?? null,
+      ...(part !== null && partsWere !== undefined ? { split: { line: part.line, parts: [...partsWere] } } : {}),
+    };
+    const afterHeld: DepositHeld = { prepayment: null, override: uncode && part === null ? null : (was ?? null) };
     await record("deposit", `Deposit from ${p.contact} removed${uncode ? "; its bank line is uncoded" : ""}`, beforeHeld, afterHeld, line);
   }
   reclassify();

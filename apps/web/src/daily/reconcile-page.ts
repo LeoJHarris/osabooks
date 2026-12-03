@@ -1,4 +1,5 @@
 import { isCostType, canonicalType } from "@nzosa/core";
+import { keepAsCustomerCredit } from "./invoices.js";
 import { exchangeAccounts } from "../fx-books.js";
 import { changesByLine } from "../events.js";
 import { LockedChange, ReadOnlyChange } from "../lock.js";
@@ -1244,8 +1245,11 @@ function splitLineFor(
       // same thing twice in a row that has to stay readable.
       const settles = matchesFor[splitPartId(transaction.id, index)];
       if (settles !== undefined && settles !== "") {
-        return `settles ${settles} ${formatAmount(part.amount)}`;
+        return `settles ${documentNumberOf(settles)} ${formatAmount(part.amount)}`;
       }
+      // Nothing said about it yet: no rate either. Read as "standard" it was
+      // labelled GST on Expenses, money received included.
+      if ((part.code ?? "") === "" && part.treatment === undefined) return `not coded ${formatAmount(part.amount)}`;
       const rate = rateLabel({
         treatment: part.treatment ?? "standard",
         side: part.side ?? "none",
@@ -2209,6 +2213,28 @@ async function matchToInvoices(
   );
   reclassify();
   redraw("reconcile");
+
+  // Money in, more than one customer's invoices asked: the rest is theirs on
+  // account, kept as a credit to use on their next invoice -- or left to code,
+  // as before, where it is something else (a tip, a mistake to refund).
+  const customers = new Set(assigned.map((i) => i.contact.trim().toLowerCase()));
+  const customer = assigned[0]?.contact.trim() ?? "";
+  if (transaction.amount > 0 && left > 0 && customers.size === 1 && customer !== "" && assigned.every((i) => i.kind === "sales")) {
+    const numbers = assigned.map((i) => i.number).join(", ");
+    if (
+      await askOnPage(
+        `${formatAmount(left)} of this payment is more than ${numbers} ${assigned.length === 1 ? "owes" : "owe"}.
+
+` +
+          `Keep it as a credit for ${customer}, to use on their next invoice? Otherwise it is left as a part to code.`,
+        "Keep as a credit",
+      )
+    ) {
+      await keepAsCustomerCredit(transaction, customer, numbers);
+      reclassify();
+      redraw("reconcile");
+    }
+  }
 }
 
 /**
