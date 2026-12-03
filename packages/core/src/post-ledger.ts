@@ -4,7 +4,7 @@ import type { GstClassification } from "./gst.js";
 import type { Invoice } from "./invoices.js";
 import { isPosted } from "./invoices.js";
 import { DocumentIndex, settlesInDirection } from "./document-key.js";
-import { outsidePaymentJournals } from "./bills.js";
+import { invoiceTaxShares, outsidePaymentJournals } from "./bills.js";
 import type { ManualJournal } from "./manual-journals.js";
 import { postManualJournal } from "./manual-journals.js";
 import {
@@ -229,10 +229,8 @@ export function postLedger(options: PostLedgerOptions): PostedJournal[] {
             kind: invoice.kind,
             taxType: taxTypeFromRate(invoice.lines.find((l) => l.tax !== 0)?.taxType ?? invoice.lines[0]?.taxType ?? "", invoice.kind),
             total: invoice.total,
-            // How much of it carries GST, as the return reads it.
-            ...(invoice.total !== 0
-              ? { taxable: Math.min(1, Math.max(0, invoice.lines.filter((l) => l.tax !== 0).reduce((s, l) => s + l.gross, 0) / invoice.total)) }
-              : {}),
+            // How much of it carries GST, and how much is zero-rated, as the return reads it.
+            ...(invoice.total !== 0 ? invoiceTaxShares(invoice) : {}),
           },
         }),
       ];

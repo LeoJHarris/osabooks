@@ -1,6 +1,7 @@
 import type { Cents } from "./money.js";
 import type { Overrides, TransactionOverride } from "./overrides.js";
 import type { Transaction } from "./types.js";
+import { splitByTaxShares } from "./posting.js";
 
 /**
  * What a payment settling an invoice or bill is, for the GST return.
@@ -22,6 +23,8 @@ export interface Settlement {
   side: "sales" | "purchases";
   /** The part of the document's total that carries GST, 0 to 1. */
   taxable: number;
+  /** Of a sale, the part that is zero-rated, 0 to 1: Box 5 and Box 6, with no GST. */
+  zeroRated?: number;
   /** The document's number, for saying why. */
   number: string;
 }
@@ -33,11 +36,11 @@ export function settledGst(
 ): { transactions: Transaction[]; overrides: Overrides } {
   const out: Transaction[] = [];
   const next: Record<string, TransactionOverride> = { ...overrides };
-  const mark = (id: string, taxed: boolean, s: Settlement): void => {
+  const mark = (id: string, taxed: boolean | "zero-rated", s: Settlement): void => {
     next[id] = {
       ...(next[id] ?? {}),
-      treatment: taxed ? "standard" : "exempt",
-      side: taxed ? s.side : "none",
+      treatment: taxed === "zero-rated" ? "zero-rated" : taxed ? "standard" : "exempt",
+      side: taxed === false ? "none" : s.side,
       note: `settles ${s.number}`,
     };
   };
@@ -47,20 +50,31 @@ export function settledGst(
       out.push(t);
       continue;
     }
+    const zero = s.side === "sales" ? (s.zeroRated ?? 0) : 0;
     if (s.taxable >= 0.9999) {
       mark(t.id, true, s);
       out.push(t);
-    } else if (s.taxable <= 0.0001) {
+    } else if (zero >= 0.9999) {
+      mark(t.id, "zero-rated", s);
+      out.push(t);
+    } else if (s.taxable <= 0.0001 && zero <= 0.0001) {
       mark(t.id, false, s);
       out.push(t);
     } else {
-      // Partly taxed: the taxed share and the rest as two lines of their own.
-      const taxedAmount = Math.round(t.amount * s.taxable) as Cents;
-      const taxed = { ...t, id: `${t.id}#taxed`, amount: taxedAmount };
-      const rest = { ...t, id: `${t.id}#untaxed`, amount: (t.amount - taxedAmount) as Cents };
-      mark(taxed.id, true, s);
-      mark(rest.id, false, s);
-      out.push(taxed, rest);
+      // Partly taxed: each share as a line of its own -- the taxed part, the
+      // zero-rated part, and the rest -- adding to the payment.
+      const parts = splitByTaxShares(t.amount, { taxable: s.taxable, zeroRated: zero });
+      const pieces: [string, Cents, boolean | "zero-rated"][] = [
+        ["taxed", parts.taxed, true],
+        ["zero", parts.zeroRated, "zero-rated"],
+        ["untaxed", parts.rest, false],
+      ];
+      for (const [suffix, amount, how] of pieces) {
+        if (amount === 0) continue;
+        const piece = { ...t, id: `${t.id}#${suffix}`, amount };
+        mark(piece.id, how, s);
+        out.push(piece);
+      }
     }
   }
   return { transactions: out, overrides: next };

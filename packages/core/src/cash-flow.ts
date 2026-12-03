@@ -261,6 +261,10 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
 
   const sums = new Map<string, { activity: CashFlowActivity; amount: number }>();
   let netChange = 0;
+  // Bank lines not coded yet post to no account: counted in operating, and
+  // said, as the statement from bank lines says them.
+  let uncoded = 0;
+  let uncodedCount = 0;
 
   for (const journal of options.journals) {
     if (openAt !== undefined && journal.date < openAt) continue;
@@ -278,8 +282,13 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
     netChange += cashDelta;
 
     const counterLines = journal.lines.filter((l) => !banks.has(l.accountCode));
+    if (counterLines.some((l) => l.amount !== 0 && l.accountCode.trim() === "")) uncodedCount += 1;
     for (const line of counterLines) {
       if (line.amount === 0) continue;
+      if (line.accountCode.trim() === "") {
+        uncoded += -line.amount;
+        continue;
+      }
       // Cash impact of a counter-line is its opposite sign (Cr revenue = +cash, Dr expense = -cash).
       const cashImpact = -line.amount;
       let label: string;
@@ -311,15 +320,15 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
       .filter(([, v]) => v.activity === activity && v.amount !== 0)
       .map(([label, v]) => ({ label, amount: v.amount as Cents }))
       .sort((a, b) => (b.amount > 0 ? 1 : 0) - (a.amount > 0 ? 1 : 0) || Math.abs(b.amount) - Math.abs(a.amount));
-    const total = lines.reduce((s, l) => s + l.amount, 0);
+    const total = lines.reduce((s, l) => s + l.amount, 0) + (activity === "operating" ? uncoded : 0);
     return { activity, title: TITLES[activity], lines, total: total as Cents };
   });
 
   return {
     period,
     sections,
-    uncoded: 0 as Cents,
-    uncodedCount: 0,
+    uncoded: uncoded as Cents,
+    uncodedCount,
     netChange: netChange as Cents,
     openingCash: openingCash as Cents,
     closingCash: (openingCash + netChange) as Cents,

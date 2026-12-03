@@ -2824,7 +2824,9 @@ function depositLineChoices(): Transaction[] {
         splits[t.id] === undefined &&
         overrides[t.id]?.confirmed !== true &&
         !taken.has(t.id) &&
-        ((t.currency ?? "") === "" || (t.currency ?? "").toUpperCase() === ours),
+        ((t.currency ?? "") === "" || (t.currency ?? "").toUpperCase() === ours) &&
+        // With an entity chosen at the top, money into its own banks only.
+        (state.entityFilter === "" || bankEntityOf(t.account) === state.entityFilter),
     )
     .sort((a, b) => b.date.localeCompare(a.date));
 }

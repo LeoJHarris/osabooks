@@ -6,7 +6,7 @@ import type { OtherPurchase } from "./gst.js";
 import { isCreditNote, isPosted } from "./invoices.js";
 import type { CreditAllocation } from "./invoices.js";
 import type { Invoice, InvoiceBalance, InvoiceKind } from "./invoices.js";
-import { taxTypeFromRate } from "./posting.js";
+import { settlementLines, taxTypeFromRate } from "./posting.js";
 import type { PostedJournal, PostedLine } from "./posting.js";
 import { DocumentIndex, documentKey } from "./document-key.js";
 import type { DocumentKey } from "./document-key.js";
@@ -244,6 +244,33 @@ function taxableGross(invoice: Invoice): Cents {
   return invoice.lines.filter((l) => l.tax !== 0).reduce((sum, l) => sum + l.gross, 0);
 }
 
+/** A sale's zero-rated lines, GST-inclusive (there is none in them). A bill's is 0. */
+function zeroRatedGross(invoice: Invoice): Cents {
+  if (invoice.kind !== "sales") return 0 as Cents;
+  return invoice.lines
+    .filter((l) => l.tax === 0 && taxTypeFromRate(l.taxType, invoice.kind) === "ZERORATED")
+    .reduce((sum, l) => sum + l.gross, 0) as Cents;
+}
+
+/**
+ * How a payment of a document divides for GST: the share of its total that
+ * carries GST, and the share that is zero-rated, each 0 to 1. The rest is
+ * outside the return (exempt or no GST).
+ *
+ * Zero-rated is a sale with GST at 0%: it goes in Box 5 and Box 6, on the
+ * payments basis when it is paid. Counted with the rest, a payment of an
+ * export or a going concern left both boxes short. Only sales have it: a
+ * zero-rated purchase is in no box at all.
+ */
+export function invoiceTaxShares(invoice: Invoice): { taxable: number; zeroRated: number } {
+  if (invoice.total === 0) return { taxable: 1, zeroRated: 0 };
+  const clamp = (n: number): number => Math.min(1, Math.max(0, n));
+  const taxable = clamp(taxableGross(invoice) / invoice.total);
+  const zeroRated = Math.min(1 - taxable, clamp(zeroRatedGross(invoice) / invoice.total));
+  return { taxable, zeroRated };
+}
+
+
 /**
  * Purchases paid other than through a bank line, in a period, for Box 11.
  *
@@ -293,15 +320,19 @@ export function outsideSales(
   const out: OtherPurchase[] = [];
   for (const sale of invoices) {
     if (sale.kind !== "sales" || !isPosted(sale) || !include(sale)) continue;
-    if (sale.tax === 0 || sale.total === 0) continue;
+    const zero = zeroRatedGross(sale);
+    if ((sale.tax === 0 && zero === 0) || sale.total === 0) continue;
     for (const payment of sale.paidOutside ?? []) {
       if (payment.writeOff === true) continue;
       if (payment.date < period.from || payment.date > period.to) continue;
       const amount = Math.abs(payment.amount);
+      const zeroPart = shareOf(amount, Math.abs(sale.total), zero);
       out.push({
         // Against the size of the sale, so a refund on a credit note comes off.
-        gross: shareOf(amount, Math.abs(sale.total), taxableGross(sale)),
+        // The zero-rated part is in Box 5 with the rest, and in Box 6.
+        gross: (shareOf(amount, Math.abs(sale.total), taxableGross(sale)) + zeroPart) as Cents,
         gst: shareOf(amount, Math.abs(sale.total), sale.tax),
+        ...(zeroPart !== 0 ? { zeroRated: zeroPart } : {}),
         date: payment.date,
         label: `${sale.number} ${sale.contact}`.trim(),
       });
@@ -309,6 +340,7 @@ export function outsideSales(
   }
   return out;
 }
+
 
 /**
  * The journals for a document's payments made outside the bank lines.
@@ -341,10 +373,7 @@ export function outsidePaymentJournals(
   // line returned no GST at all, and one starting with a taxed line returned
   // GST on all of it.
   const taxType = taxTypeFromRate(invoice.lines.find((l) => l.tax !== 0)?.taxType ?? invoice.lines[0]?.taxType ?? "", invoice.kind);
-  const taxable =
-    invoice.total === 0
-      ? 1
-      : Math.min(1, Math.max(0, invoice.lines.filter((l) => l.tax !== 0).reduce((sum, l) => sum + l.gross, 0) / invoice.total));
+  const shares = invoiceTaxShares(invoice);
   return (invoice.paidOutside ?? []).map((payment, index) => {
     if (payment.writeOff === true && !purchase) return writtenOff(invoice, payment, index, resolve, options);
     const amount = Math.abs(payment.amount);
@@ -353,29 +382,8 @@ export function outsidePaymentJournals(
     // way from the document it settles.
     const moved = (purchase ? -amount : amount) * (invoice.total < 0 ? -1 : 1);
     const from = resolve(payment.accountCode);
-    const taxedBase = taxable >= 0.9999 ? moved : taxable <= 0.0001 ? 0 : Math.round(moved * taxable);
     const lines: PostedLine[] = [
-      {
-        accountCode: options.control.code,
-        accountName: options.control.name,
-        amount: -moved,
-        taxType: taxedBase === 0 ? "NONE" : taxType,
-        taxBase: taxedBase === 0 ? moved : taxedBase,
-        description: `Settles ${invoice.number}`,
-      },
-      // The rest, outside the return, on a line of no amount of its own.
-      ...(taxedBase !== 0 && taxedBase !== moved
-        ? [
-            {
-              accountCode: options.control.code,
-              accountName: options.control.name,
-              amount: 0 as Cents,
-              taxType: "NONE" as const,
-              taxBase: (moved - taxedBase) as Cents,
-              description: `Settles ${invoice.number}, the part without GST`,
-            },
-          ]
-        : []),
+      ...settlementLines(moved, shares, taxType, options.control, invoice.number),
       {
         accountCode: from.code,
         accountName: from.name,

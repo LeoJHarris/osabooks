@@ -223,6 +223,47 @@ export interface SettledInvoice {
    * as outside the return. Absent, the whole payment takes `taxType`.
    */
   taxable?: number;
+  /** Of a sale, the part of its total that is zero-rated, 0 to 1 (Box 5 and Box 6). */
+  zeroRated?: number;
+}
+
+/** A payment divided as `invoiceTaxShares` says: taxed, zero-rated and the rest, adding to it. */
+export function splitByTaxShares(amount: number, shares: { taxable: number; zeroRated: number }): { taxed: Cents; zeroRated: Cents; rest: Cents } {
+  const part = (share: number): number => (share >= 0.9999 ? amount : share <= 0.0001 ? 0 : Math.round(amount * share));
+  const taxed = part(shares.taxable);
+  const zero = Math.min(Math.abs(amount - taxed), Math.abs(part(shares.zeroRated))) * Math.sign(amount);
+  return { taxed: taxed as Cents, zeroRated: zero as Cents, rest: (amount - taxed - zero) as Cents };
+}
+
+/**
+ * The control-account lines of a payment settling a document, tagged in the
+ * shares the GST return divides it in (`invoiceTaxShares`): the taxed part
+ * with the document's tax type, the zero-rated part as ZERORATED, and the rest
+ * outside the return. The first line carries the whole amount; the others are
+ * of no amount of their own, there only to carry a part's tag and base.
+ */
+export function settlementLines(
+  moved: number,
+  shares: { taxable: number; zeroRated: number },
+  taxType: PostedLine["taxType"],
+  control: { code: string; name: string },
+  number: string,
+): PostedLine[] {
+  const split = splitByTaxShares(moved, shares);
+  const parts: { taxType: PostedLine["taxType"]; base: Cents; said: string }[] = [
+    { taxType, base: split.taxed, said: "" },
+    { taxType: "ZERORATED", base: split.zeroRated, said: ", the zero-rated part" },
+    { taxType: "NONE", base: split.rest, said: ", the part without GST" },
+  ].filter((p) => p.base !== 0) as { taxType: PostedLine["taxType"]; base: Cents; said: string }[];
+  if (parts.length === 0) parts.push({ taxType: "NONE", base: moved as Cents, said: "" });
+  return parts.map((p, i) => ({
+    accountCode: control.code,
+    accountName: control.name,
+    amount: (i === 0 ? -moved : 0) as Cents,
+    taxType: p.taxType,
+    taxBase: p.base,
+    description: `Settles ${number}${i === 0 ? "" : p.said}`,
+  }));
 }
 
 /** The GST within an amount, given how the line is treated. */
@@ -299,25 +340,23 @@ export function postTransaction(
     };
     // The part of the payment that carries GST, as the return divides it
     // (`settledGst`): all of it, none of it, or a share.
-    const share = settles.taxable ?? 1;
-    const taxedBase = (share >= 0.9999 ? transaction.amount : share <= 0.0001 ? 0 : Math.round(transaction.amount * share)) as Cents;
-    lines.push({
-      ...control,
-      amount: -transaction.amount,
-      // The tag rides on the clearing line so a payments-basis return can find
-      // the tax here, where it actually falls due.
-      //
-      // The base is the signed gross of the transaction, the same convention a
-      // supply line uses -- money out is negative. Flipping it for payables
-      // made a settled bill *subtract* from Box 11 rather than adding to it.
-      taxType: taxedBase === 0 ? "NONE" : settles.taxType,
-      taxBase: taxedBase === 0 ? transaction.amount : taxedBase,
-      description: `Settles ${settles.number}`,
-    });
-    if (taxedBase !== 0 && taxedBase !== transaction.amount) {
-      // The rest, outside the return, on a line of no amount of its own.
-      lines.push({ ...control, amount: 0, taxType: "NONE", taxBase: (transaction.amount - taxedBase) as Cents, description: `Settles ${settles.number}, the part without GST` });
-    }
+    // The tag rides on the clearing line so a payments-basis return can find
+    // the tax here, where it actually falls due: the taxed share with the
+    // document's tax type, a sale's zero-rated share as ZERORATED, and the
+    // rest outside the return (`settlementLines`).
+    //
+    // The base is the signed gross of the transaction, the same convention a
+    // supply line uses -- money out is negative. Flipping it for payables
+    // made a settled bill *subtract* from Box 11 rather than adding to it.
+    lines.push(
+      ...settlementLines(
+        transaction.amount,
+        { taxable: settles.taxable ?? 1, zeroRated: receivable ? (settles.zeroRated ?? 0) : 0 },
+        settles.taxType,
+        { code: control.accountCode, name: control.accountName },
+        settles.number,
+      ),
+    );
     return {
       transactionId: transaction.id,
       date: transaction.date,

@@ -210,6 +210,8 @@ export interface GstReturnOptions {
 export interface OtherPurchase {
   gross: Cents;
   gst: Cents;
+  /** Of a sale, the part of `gross` that is zero-rated: Box 6 as well as Box 5. */
+  zeroRated?: Cents;
   /** When it was paid, and what it paid, for listing under the return. */
   date?: IsoDate;
   label?: string;
@@ -416,8 +418,10 @@ export function gstReturn(
       ...other,
       gross: applyShare(other.gross, sharePercent),
       gst: applyShare(other.gst, sharePercent),
+      ...(other.zeroRated !== undefined ? { zeroRated: applyShare(other.zeroRated, sharePercent) } : {}),
     };
     box5 += shared.gross;
+    box6 += shared.zeroRated ?? 0;
     perLineGst += shared.gst;
     otherSales.push(shared);
   }
