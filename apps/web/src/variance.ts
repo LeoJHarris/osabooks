@@ -212,22 +212,38 @@ export async function readFiledReturns(
  */
 export function computeOurReturns(input: VarianceInput, from: string, to: string): GstReturnResult[] {
   // Principle P8: on Persisted-GL books (outside unconfirmed preview mode),
-  // compute returns directly from frozen `posted` GL entries so live settings
-  // or rule edits never retroactively alter filed GST / BAS / VAT returns.
+  // the boxes come from the frozen `posted` entries, so a rule or setting
+  // changed after posting cannot alter a return. The arithmetic is the live
+  // return's own (Xero's per-line rounding in New Zealand), and what the
+  // ledger cannot know -- lines left out, and lines with no tax point -- is
+  // still read from the coding as it stands.
   if (input.posted?.migratedAt !== undefined) {
+    const posted = input.posted;
+    const live = computeLiveReturns(input, from, to);
+    const liveFor = new Map(live.map((r) => [r.period.to, r]));
+    const bankLines = new Map(input.transactions.map((t) => [t.id, t]));
+    const nz = booksCountry().id === "nz";
     const periods = gstPeriods({ from, to }, { months: input.months ?? 2, anchorMonth: booksCountry().yearEnd.endMonth });
     const basis = input.postedBasis ?? (input.accrualDocuments !== undefined ? "invoice" : "payments");
-    return periods.map((period) =>
-      gstReturnFromPosted(input.posted!, period, {
+    return periods.map((period) => {
+      const result = gstReturnFromPosted(posted, period, {
         basis,
+        rounding: nz ? "per-line" : "form",
+        refundsAsAdjustments: nz,
         ...(input.sharePercent !== undefined ? { sharePercent: input.sharePercent } : {}),
         adjustments: Math.round(((input.debitAdjustments?.(period) ?? 0) * (input.sharePercent ?? 100)) / 100),
-        refundsAsAdjustments: booksCountry().id === "nz",
         ...(input.includePostedLine !== undefined ? { includeLine: input.includePostedLine } : {}),
-      }),
-    );
+        bankLine: (id) => bankLines.get(id),
+      });
+      const same = liveFor.get(period.to);
+      return same === undefined ? result : { ...result, excluded: same.excluded, missingTaxPoint: same.missingTaxPoint };
+    });
   }
+  return computeLiveReturns(input, from, to);
+}
 
+/** The returns worked out from the coding as it stands: the books' own rules, settings and documents. */
+function computeLiveReturns(input: VarianceInput, from: string, to: string): GstReturnResult[] {
   const split = expandSplits(input.transactions, input.splits, input.overrides);
   const documents = input.accrualDocuments;
   const settles = input.settles;

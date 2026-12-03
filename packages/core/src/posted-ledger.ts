@@ -1,9 +1,10 @@
 import type { Cents } from "./money.js";
 import type { IsoDate } from "./dates.js";
 import type { DocumentKey } from "./document-key.js";
-import type { GstPeriod, GstReturnBoxes, GstReturnResult } from "./gst.js";
+import type { GstClassification, GstPeriod, GstReturnResult } from "./gst.js";
+import { gstReturn } from "./gst.js";
+import type { Transaction } from "./types.js";
 import type { LockDates } from "./lock-dates.js";
-import { taxSummary } from "./posting.js";
 import type { JournalSource, PostedJournal, PostedLine, TaxBasis, TaxType } from "./posting.js";
 
 /**
@@ -594,102 +595,133 @@ export interface PostedGstReturnOptions {
   adjustments?: Cents;
   creditAdjustments?: Cents;
   refundsAsAdjustments?: boolean;
+  /**
+   * New Zealand's returns match Xero's: each line's GST rounded and added up,
+   * Box 7 and Box 11 worked back from it. Elsewhere the form's way, from the
+   * totals. The same choice the live return makes, so the two agree.
+   */
+  rounding?: "per-line" | "form";
   /** Optional filter on frozen lines (e.g. GST-registered entities only, using frozen `line.entityId`). */
   includeLine?: (line: FrozenLine, entry: LedgerEntry) => boolean;
+  /**
+   * The bank line a posted entry came from, by its id, so the return lists it
+   * with its date, payee and reference. Without it the entry's own narration
+   * is shown.
+   */
+  bankLine?: (id: string) => Transaction | undefined;
+}
+
+/** How a frozen tax tag is treated on the return, and which way its gross runs. */
+function frozenClassification(taxType: TaxType, gross: Cents): GstClassification | null {
+  switch (taxType) {
+    case "OUTPUT2":
+      return { side: "sales", treatment: "standard" };
+    case "INPUT2":
+      return { side: "purchases", treatment: "standard" };
+    case "ZERORATED":
+      // A zero-rated sale is in Box 5 and Box 6; a zero-rated purchase claims
+      // nothing, and the return excludes it with its reason, as it does live.
+      return { side: gross >= 0 ? "sales" : "purchases", treatment: "zero-rated" };
+    case "GSTONIMPORTS":
+    case "BADDEBT":
+      return { side: "imports", treatment: "standard" };
+    default:
+      return null;
+  }
 }
 
 /**
  * Principle P8: Compute a GST / BAS / VAT return directly from immutable
  * `posted` GL entries rather than re-deriving from live rules or settings.
  * Honours frozen `taxType`, `taxBase`, `taxBasis`, `claimIn`, and `entityId`.
+ *
+ * Each taxed posted line becomes one line of the return, and `gstReturn` does
+ * the arithmetic: the same per-line rounding, refunds, share and adjustments
+ * as the live return, so a return worked from the posted ledger agrees with
+ * Xero's to the cent, and lists the lines behind every box.
  */
 export function gstReturnFromPosted(
   posted: PostedPart,
   period: GstPeriod,
   options: PostedGstReturnOptions,
 ): GstReturnResult {
-  const sharePercent = options.sharePercent ?? 100;
-  const share = (n: number): number =>
-    sharePercent === 100 ? n : Math.round((n * sharePercent) / 100);
-
-  const normalJournals: PostedJournal[] = [];
-  const lateJournals: PostedJournal[] = [];
+  const lines: Transaction[] = [];
+  const classOf = new Map<string, GstClassification>();
+  const late = new Set<string>();
 
   for (const entry of activeEntries(posted)) {
-    const effective = entry.claimIn ?? entry.date;
-    if (effective < period.from || effective > period.to) continue;
-    const filteredEntry =
-      options.includeLine === undefined
-        ? entry
-        : { ...entry, lines: entry.lines.filter((line) => options.includeLine!(line, entry)) };
-    if (filteredEntry.lines.length === 0) continue;
-    const journal = toPostedJournal(filteredEntry);
-    const isLate = entry.claimIn !== undefined && entry.date < period.from;
-    if (isLate) lateJournals.push(journal);
-    else normalJournals.push(journal);
+    // Counting a sale on both bases would double the return.
+    if (entry.taxBasis !== "both" && entry.taxBasis !== options.basis) continue;
+    // A line given a period to be claimed in belongs to that period alone, as
+    // a late claim (Box 9 or Box 13), and to no other: as the live return.
+    const isLate = entry.claimIn !== undefined;
+    if (isLate ? entry.claimIn !== period.to : entry.date < period.from || entry.date > period.to) continue;
+    const bankId = entry.source === "bank" && entry.sourceRef.startsWith("tx:") ? entry.sourceRef.slice(3) : undefined;
+    const bank = bankId === undefined ? undefined : options.bankLine?.(bankId);
+
+    const taxed: { line: FrozenLine; gross: Cents; classification: GstClassification }[] = [];
+    for (const line of entry.lines) {
+      if (options.includeLine !== undefined && !options.includeLine(line, entry)) continue;
+      // The GST line itself carries the tag but no base: its supply is read
+      // from the line beside it. A border-GST line is the tax and its base.
+      // A zero-rated line posts no tax, so its base is the line itself.
+      const gross =
+        line.taxType === "GSTONIMPORTS" || line.taxType === "BADDEBT"
+          ? -line.amount
+          : line.taxBase ?? (line.taxType === "ZERORATED" ? -line.amount : undefined);
+      if (gross === undefined || gross === 0) continue;
+      const classification = frozenClassification(line.taxType, gross);
+      if (classification === null) continue;
+      taxed.push({ line, gross, classification });
+    }
+
+    taxed.forEach(({ line, gross, classification }, n) => {
+      const id = `${bank?.id ?? entry.id}${taxed.length > 1 ? `:${n + 1}` : ""}`;
+      const base: Transaction = bank ?? {
+        id,
+        date: entry.date,
+        amount: gross,
+        currency: "",
+        serial: "",
+        trn: "",
+        particulars: line.description,
+        code: "",
+        reference: entry.document ?? "",
+        otherParty: entry.narration,
+        origin: "",
+        type: "",
+        batch: "",
+        otherPartyAccount: "",
+        account: "",
+        occurrence: 0,
+        extras: {},
+        source: { importer: "posted", file: "" },
+      } as Transaction;
+      const transaction: Transaction = {
+        ...base,
+        id,
+        // Dated inside the period so the return takes it; a late claim is
+        // placed by `claimIn` below instead.
+        date: isLate ? period.to : entry.date,
+        amount: gross,
+        ...(bank !== undefined && line.description !== "" && taxed.length > 1 ? { particulars: line.description } : {}),
+      };
+      lines.push(transaction);
+      classOf.set(id, classification);
+      if (isLate) late.add(id);
+    });
   }
 
-  const normal = taxSummary(normalJournals, { basis: options.basis });
-  const late = taxSummary(lateJournals, { basis: options.basis });
-
-  let box5 = share(normal.box5);
-  let box6 = share(normal.box6);
-  let box8 = share(normal.box8);
-  let box9 = share(late.box8) + (options.adjustments ?? 0);
-  let box11 = share(normal.box11);
-  let box12 = share(normal.box12);
-  let box13 = share(normal.box13 + late.box12 + late.box13) + (options.creditAdjustments ?? 0);
-
-  let toBox13 = 0;
-  let toBox9 = 0;
-  if (options.refundsAsAdjustments === true) {
-    if (box5 < 0) {
-      toBox13 = -box8;
-      box13 += toBox13;
-      box5 = 0;
-      box6 = 0;
-      box8 = 0;
-    }
-    if (box11 < 0) {
-      toBox9 = -box12;
-      box9 += toBox9;
-      box11 = 0;
-      box12 = 0;
-    }
-  }
-
-  const box7 = box5 - box6;
-  const box10 = box8 + box9;
-  const box14 = box12 + box13;
-  const diff = box10 - box14;
-  const boxes: GstReturnBoxes = {
-    box5: box5 as Cents,
-    box6: box6 as Cents,
-    box7: box7 as Cents,
-    box8: box8 as Cents,
-    box9: box9 as Cents,
-    box10: box10 as Cents,
-    box11: box11 as Cents,
-    box12: box12 as Cents,
-    box13: box13 as Cents,
-    box14: box14 as Cents,
-    box15: Math.abs(diff) as Cents,
-    outcome: diff > 0 ? "pay" : diff < 0 ? "refund" : "nil",
-  };
-
-  return {
-    period,
-    basis: options.basis,
-    sharePercent,
-    boxes,
-    lines: [],
-    excluded: [],
-    lateClaims: [],
-    missingTaxPoint: [],
-    otherPurchases: [],
-    otherSales: [],
-    ...(toBox13 !== 0 || toBox9 !== 0
-      ? { refundsMoved: { toBox13: toBox13 as Cents, toBox9: toBox9 as Cents } }
-      : {}),
-  };
+  const result = gstReturn(lines, period, {
+    resolve: (t) => classOf.get(t.id) ?? { side: "none", treatment: "out-of-scope" },
+    claimIn: (t) => (late.has(t.id) ? period.to : null),
+    // Every line is already placed in this period by its posted date.
+    basis: "payments",
+    rounding: options.rounding ?? "per-line",
+    ...(options.refundsAsAdjustments !== undefined ? { refundsAsAdjustments: options.refundsAsAdjustments } : {}),
+    ...(options.sharePercent !== undefined ? { sharePercent: options.sharePercent } : {}),
+    ...(options.adjustments !== undefined ? { adjustments: options.adjustments } : {}),
+    ...(options.creditAdjustments !== undefined ? { creditAdjustments: options.creditAdjustments } : {}),
+  });
+  return { ...result, basis: options.basis };
 }
