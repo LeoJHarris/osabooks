@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, addDisposalAccounts, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { accountsForEditing, addDisposalAccounts, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
 import { booksCountry, booksMoney, booksCurrency } from "../country.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
@@ -668,6 +668,41 @@ export function renderAssetsPage(): void {
     download(formatFixedAssets(assets), "fixed-asset-register.csv", "text/csv"),
   );
   actions.append(add, template, exportButton);
+  // Immutable-ledger books post depreciation when asked (Principle P5): the
+  // button is always here, so it is found before it is needed, and says how
+  // far depreciation is posted when there is nothing to post.
+  const waiting = state.ledger.posted?.migratedAt === undefined ? null : depreciationWaiting(today());
+  if (state.ledger.posted?.migratedAt !== undefined && (assets.length > 0 || waiting !== null)) {
+    const post = document.createElement("button");
+    post.type = "button";
+    post.id = "post-depreciation";
+    if (waiting !== null) {
+      post.className = "primary";
+      post.textContent = `Post depreciation to ${waiting.through}`;
+    } else {
+      const through = depreciationPostedThrough();
+      post.disabled = true;
+      post.textContent = through === undefined ? "No depreciation due yet" : `Depreciation posted to ${through}`;
+      post.title = "Nothing to post: the depreciation worked out so far is in the books.";
+    }
+    post.addEventListener("click", () => {
+      void (async () => {
+        post.disabled = true;
+        let said: string;
+        try {
+          const res = await postDepreciationRun(today());
+          said =
+            `Posted ${res.posted} depreciation journal${res.posted === 1 ? "" : "s"}.` +
+            (res.locked > 0 ? ` ${res.locked} left out: their period is locked. Move the lock date first to post ${res.locked === 1 ? "it" : "them"}.` : "");
+        } catch (error) {
+          said = `Depreciation not posted: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        redraw("assets");
+        await tellOnPage(said);
+      })();
+    });
+    actions.append(post);
+  }
   body.append(actions);
   if (assetDraft !== null) body.append(assetEditor(assetDraft));
 
@@ -682,37 +717,13 @@ export function renderAssetsPage(): void {
   }
 
   // In the immutable ledger, depreciation is in the books once posted
-  // (Principle P5): said here, where people look for it, with the button.
-  const waiting = depreciationWaiting(today() as IsoDate);
+  // (Principle P5): said here, where people look for it.
   if (waiting !== null) {
     const due = document.createElement("div");
     due.className = "payout-banner";
-    const text = document.createElement("span");
-    text.textContent =
+    due.textContent =
       `Not posted yet: ${depreciationWaitingSaid(waiting, booksMoney)}. Until it is, ` +
-      "the reports leave it out.";
-    const post = document.createElement("button");
-    post.type = "button";
-    post.className = "primary";
-    post.textContent = `Post depreciation to ${waiting.through}`;
-    const said = document.createElement("span");
-    said.setAttribute("role", "status");
-    post.addEventListener("click", () => {
-      void (async () => {
-        post.disabled = true;
-        try {
-          const res = await postDepreciationRun(today() as IsoDate);
-          said.textContent =
-            `Posted ${res.posted} depreciation journal${res.posted === 1 ? "" : "s"}.` +
-            (res.locked > 0 ? ` ${res.locked} left out: their period is locked.` : "");
-          redraw("assets");
-        } catch (error) {
-          post.disabled = false;
-          said.textContent = `Not posted: ${error instanceof Error ? error.message : String(error)}`;
-        }
-      })();
-    });
-    due.append(text, post, said);
+      "the reports leave it out. Post it with the button above.";
     body.append(due);
   }
 
