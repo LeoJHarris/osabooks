@@ -4,8 +4,8 @@ import { bookYears, postedJournals, record } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, askOnPage, nameCell, note } from "../ui.js";
-import { accountEntityKey, bondStatus, emptyEntityModel, parseAmount, rentOn, rentPosition, rentSources, localToday } from "@nzosa/core";
-import type { Account, Cents, Entity, IsoDate, RentFrequency, RentSource, Tenancy } from "@nzosa/core";
+import { accountEntityKey, bondStatus, emptyEntityModel, parseAmount, rentOn, rentPosition, rentSources, localToday, suggestTenancy } from "@nzosa/core";
+import type { Account, Cents, Entity, IsoDate, RentFrequency, RentReceipt, RentSource, Tenancy } from "@nzosa/core";
 import { tripsPanel } from "./vehicle-trips-panel.js";
 import { propertyCarePanel } from "./property-care-panel.js";
 import { vehiclesBox } from "./rental-year-end.js";
@@ -425,6 +425,50 @@ function card(t: Tenancy, entities: Entity[], asAt: IsoDate): HTMLElement {
   return box;
 }
 
+/**
+ * A tenancy the property's rent receipts point to, offered with a button that
+ * opens the form filled in from them. Nothing is saved until the form is.
+ */
+function tenancyOffer(entityId: string, asAt: IsoDate): HTMLElement | null {
+  const codes = new Set(incomeAccounts(entityId).filter((a) => /rent/i.test(a.name)).map((a) => a.code.trim()));
+  if (codes.size === 0) return null;
+  const byId = new Map(state.ledger.transactions.map((t) => [t.id, t]));
+  const receipts: RentReceipt[] = [];
+  for (const journal of postedJournals()) {
+    const rent = journal.lines.filter((l) => codes.has(l.accountCode.trim()) && l.amount < 0);
+    if (rent.length === 0) continue;
+    const line = byId.get(journal.transactionId);
+    receipts.push({
+      date: journal.date,
+      amount: line !== undefined && line.amount > 0 ? line.amount : -rent.reduce((sum, l) => sum + l.amount, 0),
+      payer: (line?.otherParty || journal.narration || "").trim(),
+    });
+  }
+  const found = suggestTenancy(receipts, asAt);
+  if (found === null) return null;
+  const box = document.createElement("div");
+  box.className = "provisional-note";
+  const said = document.createElement("p");
+  said.textContent =
+    `${found.payer} paid ${money(found.amount)} about every ${found.everyDays} days (${found.count} payments, ${found.first} to ${found.last}), ` +
+    "and no current tenancy is recorded. Add it as a tenancy?";
+  const add = document.createElement("button");
+  add.type = "button";
+  add.textContent = `Add ${found.payer} as a tenancy`;
+  add.addEventListener("click", () => {
+    editing = {
+      ...newTenancy(entityId, found.first),
+      tenant: found.payer,
+      frequency: found.frequency,
+      rents: [{ from: found.first, amount: found.amount }],
+    };
+    closed.delete(entityId);
+    redraw("tenancies");
+  });
+  box.append(said, add);
+  return box;
+}
+
 /** Which properties somebody closed, so saving does not open them again. */
 const closed = new Set<string>();
 
@@ -511,6 +555,11 @@ export function renderRentalsPage(): void {
     section.append(actions);
     if (editing !== null && editing.entityId === entity.id) section.append(editor(editing, entities));
 
+    // Rent arriving regularly with no tenancy recorded: offered as one, not added.
+    if (current.length === 0 && editing === null) {
+      const offer = tenancyOffer(entity.id, asAt);
+      if (offer !== null) section.append(offer);
+    }
     if (mine.length === 0) section.append(note("No tenancies yet. Add one with its start date, rent and bond."));
     for (const t of current) section.append(card(t, entities, asAt));
     if (past.length > 0) {

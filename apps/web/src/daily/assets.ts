@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, addDisposalAccounts, assetCostGapsSaid, assetCostsNotPosted, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { accountsForEditing, addDisposalAccounts, assetTypeAccounts, assetCostGapsSaid, assetCostsNotPosted, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
 import { booksCountry, booksMoney, booksCurrency } from "../country.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
@@ -478,13 +478,33 @@ function assetEditor(draft: AssetDraft): HTMLElement {
   const au = booksCountry().id === "au";
   field("Asset name", input(draft.name, (v) => { draft.name = v; }, "text", "e.g. Delivery van"));
   field("Asset number", input(draft.number, (v) => { draft.number = v; }));
+  // Where the type posts, and so whose asset it is: said as it is chosen,
+  // since the type is what picks the accounts and the entity.
+  const typeSaid = document.createElement("small");
+  typeSaid.className = "field-hint";
+  const sayType = (): void => {
+    const type = draft.type.trim();
+    if (type === "") {
+      typeSaid.textContent = "";
+      return;
+    }
+    const found = assetTypeAccounts(type);
+    const whose = (state.ledger.entities?.entities ?? []).find((e) => e.id === found.entityId)?.name;
+    const label = (a: { code: string; name: string } | undefined): string => (a === undefined ? "none found" : `${a.code} ${a.name}`.trim());
+    typeSaid.textContent =
+      (whose !== undefined && (state.ledger.entities?.entities.length ?? 0) > 1 ? `${whose}'s asset. ` : "") +
+      `Cost in ${label(found.cost)}; depreciation to ${label(found.expense)} and ${label(found.contra)}.` +
+      (found.cost === undefined ? " No fixed asset account matches this type: add one to the chart, or choose a type from the list." : "");
+  };
   const typePicker = combobox(assetTypes(), draft.type === "" ? null : draft.type, "e.g. Motor Vehicles", () => {
     draft.type = typePicker.value;
+    sayType();
     refresh();
   });
   // A new type can be typed as well as picked; the picker only commits a pick.
   typePicker.element.querySelector("input")?.addEventListener("input", (event) => {
     draft.type = (event.target as HTMLInputElement).value;
+    sayType();
     refresh();
   });
   field(
@@ -492,6 +512,8 @@ function assetEditor(draft: AssetDraft): HTMLElement {
     typePicker.element,
     "Assets are grouped by type on the schedule, and depreciation is posted to the fixed asset account whose name matches it best.",
   );
+  typePicker.element.after(typeSaid);
+  sayType();
   // The depreciation start follows the purchase date until it is set apart
   // from it: back-dating a purchase left the start at today, and the form
   // then said depreciation could not start before the asset was bought.

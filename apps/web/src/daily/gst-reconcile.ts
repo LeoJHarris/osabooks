@@ -52,6 +52,13 @@ export function renderVariance(): void {
   const hint = $("variance-hint");
   body.innerHTML = "";
 
+  // An entity not registered for GST files no return.
+  const chosen = state.ledger.entities?.entities.find((e) => e.id === state.entityFilter);
+  if (chosen?.gstRegistered === false) {
+    body.append(note(`${chosen.name} is not GST registered, so it files no GST return. Choose a registered entity at the top of the page.`));
+    return;
+  }
+
   // A return is the figure it matters most to be right about.
   const unresolved = unresolvedNote();
   if (unresolved) body.append(unresolved);

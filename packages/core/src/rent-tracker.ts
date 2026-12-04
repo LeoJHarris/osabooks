@@ -311,3 +311,77 @@ export function bondStatus(bond: Bond | undefined, residential: boolean, asAt: I
     ? `Paid ${bond.paidOn} and not lodged: a residential bond must be lodged with Tenancy Services within 23 working days.`
     : `Paid ${bond.paidOn}; lodge it with Tenancy Services within 23 working days of that.`;
 }
+
+/** One rent receipt, as a suggestion reads it. */
+export interface RentReceipt {
+  date: IsoDate;
+  amount: Cents;
+  payer: string;
+}
+
+/** A tenancy the receipts suggest: the same payer, the same amount, at a steady interval. */
+export interface SuggestedTenancy {
+  payer: string;
+  amount: Cents;
+  frequency: RentFrequency;
+  /** Days between payments, as they arrived. */
+  everyDays: number;
+  first: IsoDate;
+  last: IsoDate;
+  count: number;
+}
+
+/**
+ * A tenancy the rent receipts point to, for a property with none recorded:
+ * one payer paying the same amount at least three times in the half year to
+ * their latest payment, at a steady weekly, fortnightly, four-weekly or monthly interval. A
+ * suggestion only -- nothing is added until somebody says so.
+ */
+export function suggestTenancy(receipts: readonly RentReceipt[], today: IsoDate): SuggestedTenancy | null {
+  const dayMs = 86_400_000;
+  const byPayer = new Map<string, RentReceipt[]>();
+  for (const r of receipts) {
+    const payer = r.payer.trim();
+    if (r.amount <= 0 || payer === "" || r.date > today) continue;
+    byPayer.set(payer.toLowerCase(), [...(byPayer.get(payer.toLowerCase()) ?? []), r]);
+  }
+  let best: SuggestedTenancy | null = null;
+  for (const list of byPayer.values()) {
+    // The half year up to this payer's latest receipt: books not brought up
+    // to date still show the tenancy their lines hold.
+    const latest = list.reduce((at, r) => (r.date > at ? r.date : at), "");
+    const since = new Date(Date.parse(latest) - 183 * dayMs).toISOString().slice(0, 10);
+    const sorted = list.filter((r) => r.date >= since).sort((a, b) => a.date.localeCompare(b.date));
+    // The amount paid most often: one short or doubled payment does not
+    // decide the rent.
+    const tally = new Map<number, number>();
+    for (const r of sorted) tally.set(r.amount, (tally.get(r.amount) ?? 0) + 1);
+    const [amount, times] = [...tally.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0] ?? [0, 0];
+    const same = sorted.filter((r) => r.amount === amount);
+    if (times < 3 || same.length < 3) continue;
+    const gaps = same.slice(1).map((r, i) => Math.round((Date.parse(r.date) - Date.parse(same[i]!.date)) / dayMs));
+    const middle = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] ?? 0;
+    const frequency: RentFrequency | null =
+      middle >= 6 && middle <= 8 ? "weekly"
+        : middle >= 13 && middle <= 15 ? "fortnightly"
+          : middle >= 27 && middle <= 29 ? "four-weekly"
+            : middle >= 30 && middle <= 31 ? "monthly"
+              : null;
+    if (frequency === null) continue;
+    // Steady: most gaps within two days of the usual one.
+    const steady = gaps.filter((g) => Math.abs(g - middle) <= 2).length;
+    if (steady < Math.ceil(gaps.length * 0.6)) continue;
+    const found: SuggestedTenancy = {
+      payer: same[0]!.payer.trim(),
+      amount,
+      frequency,
+      everyDays: middle,
+      // From the first payment of that amount, before the half year too.
+      first: list.filter((r) => r.amount === amount).reduce((at, r) => (r.date < at ? r.date : at), same[0]!.date),
+      last: same[same.length - 1]!.date,
+      count: list.filter((r) => r.amount === amount).length,
+    };
+    if (best === null || found.count > best.count) best = found;
+  }
+  return best;
+}
