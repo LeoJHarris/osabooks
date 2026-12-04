@@ -101,6 +101,7 @@ import {
   canonicalCodeFor as canonicalCodeForNumber,
   mapToOurVocabulary as coreMapToOurVocabulary,
   sameEntityBanks as coreSameEntityBanks,
+  firstOpenDay,
 } from "@nzosa/core";
 import type {
   FiledReturn,
@@ -120,6 +121,7 @@ import type {
   Settlement,
   PayrollAccounts,
   PostedJournal,
+  PostedLine,
   RuleSet,
   Transaction,
   VehicleAdjustment,
@@ -3626,8 +3628,92 @@ async function postRunOnce(journals: readonly PostedJournal[], reason: string, w
  * and open foreign documents) and year-end adjustments are posted when asked.
  * Disposals are posted by the save that records them.
  */
-export async function postDepreciationRun(asAt: IsoDate): Promise<PostingRunResult> {
+/**
+ * Depreciation already posted at a date that the register now works out
+ * differently -- an asset added or backdated after the date was posted, one
+ * removed, a rate changed -- as a top-up journal for the difference.
+ *
+ * Depreciation posts one journal per expense account and date, and a run
+ * leaves a posted one as it is (Principle P4), so before this an asset added
+ * later never had its depreciation for those dates posted at all: only "Check
+ * against the books" showed it. The posted journal is never touched (P2, P3);
+ * the difference is posted beside it under its own name, dated with it, or on
+ * the first open day where the year lock has closed that date (P6).
+ */
+function depreciationTopUps(journals: readonly PostedJournal[], asAt: IsoDate): PostedJournal[] {
+  const posted = state.ledger.posted;
+  if (posted?.migratedAt === undefined) return [];
+  const isTopUp = (ref: string): boolean => ref.includes(":topup:");
+  const wanted = new Map<string, PostedJournal[]>();
+  for (const journal of journals) {
+    const ref = canonicalSourceRef(journal);
+    wanted.set(ref, [...(wanted.get(ref) ?? []), journal]);
+  }
+  const active = activeEntries(posted);
+  // A date posted for an asset since removed is caught up too, to nothing.
+  for (const entry of active) {
+    if (entry.source === "depreciation" && entry.sourceRef.startsWith("depreciation:") && !isTopUp(entry.sourceRef) && entry.date <= asAt) {
+      if (!wanted.has(entry.sourceRef)) wanted.set(entry.sourceRef, []);
+    }
+  }
+  const lockYear = state.ledger.lockDates?.year;
+  const open = firstOpenDay(state.ledger.lockDates);
+  const everUsed = new Set(Object.values(posted.entries).map((e) => e.sourceRef));
+  const out: PostedJournal[] = [];
+  for (const [ref, group] of wanted) {
+    const mine = active.filter((e) => e.sourceRef === ref || e.sourceRef.startsWith(`${ref}:topup:`));
+    // Not posted under its own name yet: the run posts it whole.
+    if (!mine.some((e) => e.sourceRef === ref)) continue;
+    const names = new Map<string, string>();
+    const sums = new Map<string, number>();
+    for (const journal of group) {
+      for (const line of journal.lines) {
+        names.set(line.accountCode, line.accountName);
+        sums.set(line.accountCode, (sums.get(line.accountCode) ?? 0) + line.amount);
+      }
+    }
+    for (const entry of mine) {
+      for (const line of entry.lines) {
+        if (!names.has(line.accountCode)) names.set(line.accountCode, line.accountName);
+        sums.set(line.accountCode, (sums.get(line.accountCode) ?? 0) - line.amount);
+      }
+    }
+    const lines: PostedLine[] = [...sums]
+      .filter(([, cents]) => cents !== 0)
+      .map(([code, cents]) => ({
+        accountCode: code,
+        accountName: names.get(code) ?? code,
+        amount: cents as Cents,
+        taxType: "NONE",
+        description: "Depreciation catch-up",
+      }));
+    if (lines.length < 2 || lines.reduce((s, l) => s + l.amount, 0) !== 0) continue;
+    let n = 1;
+    while (everUsed.has(`${ref}:topup:${n}`)) n += 1;
+    const date = (group[0]?.date ?? mine[0]!.date) as IsoDate;
+    const when = lockYear !== undefined && date <= lockYear ? open : date;
+    if (when === undefined || when > asAt) continue;
+    const what = group[0]?.narration.replace(/^Depreciation — /, "") ?? "assets no longer held";
+    out.push({
+      transactionId: `${ref}:topup:${n}`,
+      date: when,
+      narration: `Depreciation catch-up for ${date} — ${what}`,
+      lines,
+      source: "depreciation",
+      taxBasis: "both",
+    });
+  }
+  return out;
+}
+
+/** The depreciation a run would post up to `asAt`: what is due, and the top-ups for dates posted since changed. */
+function depreciationToPost(asAt: IsoDate): PostedJournal[] {
   const due = depreciationJournals().filter((j) => j.date <= asAt);
+  return [...due, ...depreciationTopUps(due, asAt)];
+}
+
+export async function postDepreciationRun(asAt: IsoDate): Promise<PostingRunResult> {
+  const due = depreciationToPost(asAt);
   const postedThrough: Record<string, IsoDate> = {
     ...(state.ledger.posted?.watermarks?.assetPostedThrough ?? {}),
   };
@@ -3661,9 +3747,7 @@ export async function postFxRevaluationRun(asAt: IsoDate): Promise<PostingRunRes
  * second run counted the first run's adjustments in, and a run after the
  * upgrade posted again what the upgrade had.
  */
-export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRunResult> {
-  const start = state.ledger;
-  if (start.posted?.migratedAt === undefined) return { posted: 0, locked: 0 };
+function yearEndDue(year: number): { due: PostedJournal[]; yearEndDate: IsoDate; nextYearStart: IsoDate } {
   const yearEndDate = taxYearEnd(year);
   const nextYearStart = taxYearStart(year + 1);
   const isYearEnd = (j: { adjusting?: boolean; source: string }): boolean =>
@@ -3672,6 +3756,13 @@ export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRu
     (j) => !isYearEnd(j) && !j.transactionId.startsWith("ye:") && !j.transactionId.startsWith("between:ye:"),
   );
   const due = yearEndJournals(base).filter((j) => j.date === yearEndDate || j.date === nextYearStart);
+  return { due, yearEndDate, nextYearStart };
+}
+
+export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRunResult> {
+  const start = state.ledger;
+  if (start.posted?.migratedAt === undefined) return { posted: 0, locked: 0 };
+  const { due, yearEndDate, nextYearStart } = yearEndDue(year);
   const byRef = new Map<string, PostedJournal[]>();
   for (const journal of due) {
     const ref = canonicalSourceRef(journal);
@@ -3706,6 +3797,92 @@ export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRu
   state.ledger = current;
   state.persistent = await savePart(state.ledger, "posted");
   return { posted, locked };
+}
+
+/**
+ * What a posting run would post now and has not, so somebody is told it is
+ * waiting rather than left to find the button (Principle P5: it still posts
+ * only when asked). Counted the way the run itself skips what is posted, and
+ * leaving out what a year lock would refuse.
+ */
+export interface RunWaiting {
+  /** Journals the run would post. */
+  count: number;
+  /** Their debits added up; for depreciation, the expense not yet in the books, less where a top-up takes some back. */
+  amount: Cents;
+  /** The latest date among them. */
+  through: IsoDate;
+}
+
+function waitingOf(
+  journals: readonly PostedJournal[],
+  amountOf: (j: PostedJournal) => number = (j) => j.lines.reduce((s, l) => s + (l.amount > 0 ? l.amount : 0), 0),
+): RunWaiting | null {
+  const posted = state.ledger.posted;
+  if (posted?.migratedAt === undefined) return null;
+  const already = new Set(activeEntries(posted).map((e) => postingSaid(e)));
+  const lockYear = state.ledger.lockDates?.year;
+  const left = journals.filter(
+    (j) =>
+      !already.has(postingSaid(j)) &&
+      entriesForSource(posted, canonicalSourceRef(j)).length === 0 &&
+      (lockYear === undefined || j.date > lockYear),
+  );
+  if (left.length === 0) return null;
+  return {
+    count: left.length,
+    amount: left.reduce((sum, j) => sum + amountOf(j), 0) as Cents,
+    through: left.reduce((max, j) => (j.date > max ? j.date : max), left[0]!.date),
+  };
+}
+
+/** Depreciation due up to `asAt` and not posted, and top-ups for dates posted since changed: the amount is the expense, negative where it comes down. */
+export function depreciationWaiting(asAt: IsoDate): RunWaiting | null {
+  if (state.ledger.posted?.migratedAt === undefined) return null;
+  return waitingOf(depreciationToPost(asAt), (j) =>
+    j.lines
+      .filter((l) => { const account = state.chart.find((a) => a.code === l.accountCode); return account !== undefined && isProfitAndLossType(account.type); })
+      .reduce((s, l) => s + l.amount, 0),
+  );
+}
+
+/** Depreciation waiting, in words: an amount to post, or one to take back where assets were removed or changed. */
+export function depreciationWaitingSaid(waiting: RunWaiting, money: (cents: number) => string): string {
+  return waiting.amount >= 0
+    ? `depreciation to ${waiting.through} of ${money(waiting.amount)}`
+    : `${money(-waiting.amount)} to take off depreciation already posted, for assets removed or changed (to ${waiting.through})`;
+}
+
+/** Revaluations at balance dates up to `asAt` not posted. */
+export function fxRevaluationWaiting(asAt: IsoDate): RunWaiting | null {
+  if (state.ledger.posted?.migratedAt === undefined) return null;
+  return waitingOf(exchangeJournals().filter((j) => j.adjusting === true && j.date <= asAt));
+}
+
+/**
+ * The last finished year's adjustments, where what is posted is not what they
+ * now come to: one not posted, or one posted that is no longer due. Null for a
+ * year locked or not over.
+ */
+export function yearEndWaiting(now: IsoDate): { year: number; count: number } | null {
+  const posted = state.ledger.posted;
+  if (posted?.migratedAt === undefined) return null;
+  const year = taxYearOf(now) - 1;
+  const { due, yearEndDate, nextYearStart } = yearEndDue(year);
+  if (yearEndDate >= now) return null;
+  const lockYear = state.ledger.lockDates?.year;
+  if (lockYear !== undefined && yearEndDate <= lockYear) return null;
+  const onDates = activeEntries(posted).filter(
+    (e) =>
+      !e.sourceRef.startsWith("between:") &&
+      e.source === "adjustment" &&
+      e.adjusting === true &&
+      (e.date === yearEndDate || e.date === nextYearStart),
+  );
+  const have = new Set(onDates.map((e) => postingSaid(e)));
+  const want = new Set(due.map((j) => postingSaid(j)));
+  const count = [...want].filter((s) => !have.has(s)).length + [...have].filter((s) => !want.has(s)).length;
+  return count === 0 ? null : { year, count };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, addDisposalAccounts, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { accountsForEditing, addDisposalAccounts, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
 import { booksCountry, booksMoney, booksCurrency } from "../country.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
@@ -679,6 +679,41 @@ export function renderAssetsPage(): void {
       ),
     );
     return;
+  }
+
+  // In the immutable ledger, depreciation is in the books once posted
+  // (Principle P5): said here, where people look for it, with the button.
+  const waiting = depreciationWaiting(today() as IsoDate);
+  if (waiting !== null) {
+    const due = document.createElement("div");
+    due.className = "payout-banner";
+    const text = document.createElement("span");
+    text.textContent =
+      `Not posted yet: ${depreciationWaitingSaid(waiting, booksMoney)}. Until it is, ` +
+      "the reports leave it out.";
+    const post = document.createElement("button");
+    post.type = "button";
+    post.className = "primary";
+    post.textContent = `Post depreciation to ${waiting.through}`;
+    const said = document.createElement("span");
+    said.setAttribute("role", "status");
+    post.addEventListener("click", () => {
+      void (async () => {
+        post.disabled = true;
+        try {
+          const res = await postDepreciationRun(today() as IsoDate);
+          said.textContent =
+            `Posted ${res.posted} depreciation journal${res.posted === 1 ? "" : "s"}.` +
+            (res.locked > 0 ? ` ${res.locked} left out: their period is locked.` : "");
+          redraw("assets");
+        } catch (error) {
+          post.disabled = false;
+          said.textContent = `Not posted: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      })();
+    });
+    due.append(text, post, said);
+    body.append(due);
   }
 
   // This year's figures beside each asset: the latest year the books reach.

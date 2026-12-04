@@ -1,5 +1,5 @@
-import { redraw } from "../app.js";
-import { bookYears, postedJournals, record } from "../books.js";
+import { redraw, showPage } from "../app.js";
+import { bookYears, depreciationWaiting, depreciationWaitingSaid, postedJournals, record, yearEndWaiting } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, download, nameCell, note } from "../ui.js";
@@ -20,7 +20,7 @@ import {
   spreadsheetCell,
   localToday,
 } from "@nzosa/core";
-import type { Account, Cents, Entity, Ir4ExpensePlacement, Ir4IncomeClass, Ir4Inputs } from "@nzosa/core";
+import type { Account, Cents, Entity, Ir4ExpensePlacement, Ir4IncomeClass, Ir4Inputs, IsoDate } from "@nzosa/core";
 import { taxYearEnd, taxYearEndSaid, taxYearStart } from "../tax-year.js";
 import { booksCurrency, booksMoney } from "../country.js";
 
@@ -172,6 +172,31 @@ export function renderIr4Page(): void {
   });
   pick.append(when);
   body.append(pick);
+
+  // In the immutable ledger, depreciation and the year-end adjustments are in
+  // these figures once posted (Principle P5): said before the figures are used.
+  const missing: string[] = [];
+  const dep = depreciationWaiting(taxYearEnd(year));
+  if (dep !== null) missing.push(depreciationWaitingSaid(dep, money));
+  const ye = yearEndWaiting(today as IsoDate);
+  if (ye !== null && ye.year === year) missing.push("the year-end adjustments");
+  if (missing.length > 0) {
+    const warn = document.createElement("p");
+    warn.className = "warning";
+    warn.textContent =
+      `Not in these figures yet: ${missing.join(" and ")} up to this year's end, worked out but not posted. ` +
+      "Post them under Immutable General Ledger in Settings, or depreciation on Fixed assets, before filing. ";
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "link-button";
+    go.textContent = "Open Settings";
+    go.addEventListener("click", () => {
+      showPage("settings");
+      document.getElementById("immutable-ledger")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    warn.append(go);
+    body.append(warn);
+  }
 
   const patch = (change: (draft: Ir4Inputs) => void, what: string): void => {
     const next = structuredClone(inputsFor(entity, year));
