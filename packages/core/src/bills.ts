@@ -72,7 +72,8 @@ export const AGE_BUCKETS: readonly { bucket: AgeBucket; label: string }[] = [
   { bucket: "1-30", label: "1 to 30 days" },
   { bucket: "31-60", label: "31 to 60 days" },
   { bucket: "61-90", label: "61 to 90 days" },
-  { bucket: "older", label: "Older" },
+  // Said as what it is: "Older" left it to be guessed.
+  { bucket: "older", label: "91 days and over" },
 ];
 
 export interface AgedItem {

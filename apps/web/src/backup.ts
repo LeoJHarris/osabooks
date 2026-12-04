@@ -132,6 +132,53 @@ function download(backup: Backup): void {
   URL.revokeObjectURL(url);
 }
 
+/** What a ledger holds, counted in the words people check it by. */
+function ledgerSaid(ledger: Partial<StoredLedger>): string {
+  const invoices = ledger.invoices ?? [];
+  const parts: [number, string][] = [
+    [(ledger.transactions ?? []).length, "bank line"],
+    [invoices.filter((i) => i.kind === "sales").length, "invoice"],
+    [invoices.filter((i) => i.kind === "purchase").length, "bill"],
+    [(ledger.manualJournals ?? []).length, "journal"],
+    [(ledger.assets ?? []).length, "fixed asset"],
+    [(ledger.payroll?.payRuns ?? []).length, "pay run"],
+  ];
+  return parts
+    .filter(([n], index) => n > 0 || index === 0)
+    .map(([n, word]) => `${n} ${word}${n === 1 ? "" : "s"}`)
+    .join(", ");
+}
+
+/**
+ * Read a backup file and say what is in it, before anything is asked or
+ * changed: it asked "replace everything?" and only then found the file was
+ * not a backup at all.
+ */
+export async function inspectBackup(
+  file: File,
+): Promise<{ ok: true; said: string; here: string } | { ok: false; why: string }> {
+  let parsed: Partial<Backup>;
+  try {
+    parsed = JSON.parse(await file.text()) as Partial<Backup>;
+  } catch {
+    return { ok: false, why: `${file.name} is not readable as a backup. Nothing was changed.` };
+  }
+  const isBackup = parsed.format === FORMAT && Array.isArray(parsed.ledger?.transactions);
+  const old = parsed as unknown as Partial<StoredLedger>;
+  const isOldLedger = !isBackup && old.version === 1 && Array.isArray(old.transactions);
+  if (!isBackup && !isOldLedger) {
+    return { ok: false, why: `${file.name} is not an OsaBooks backup, or a ledger file from an earlier version. Nothing was changed.` };
+  }
+  const ledger = (isBackup ? parsed.ledger : old) ?? {};
+  const taken = isBackup && typeof parsed.takenAt === "string" ? `, taken ${parsed.takenAt.slice(0, 10)}` : "";
+  const name = isBackup && typeof parsed.books === "string" && parsed.books !== "" ? ` of ${parsed.books}` : "";
+  return {
+    ok: true,
+    said: `${file.name} is ${isBackup ? `a backup${name}${taken}` : "a ledger file from an earlier version"}: ${ledgerSaid(ledger)}.`,
+    here: ledgerSaid(state.ledger),
+  };
+}
+
 /**
  * Put a backup back.
  *
@@ -342,14 +389,22 @@ export function backupTools(body: HTMLElement, books: string, hosted: boolean): 
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
-    // What is open now is what a restore replaces, so it is named and counted
-    // rather than described: "these books" is not a thing anybody can check.
-    const count = state.ledger.transactions.length;
+    // Read and checked first, then asked, with what is in the file and what
+    // is open now -- named and counted rather than described: "these books"
+    // is not a thing anybody can check.
+    const seen = await inspectBackup(file);
+    if (!seen.ok) {
+      said.textContent = seen.why;
+      said.classList.add("bad");
+      await tellOnPage(seen.why);
+      return;
+    }
     if (
       !await askOnPage(
-        `Restore from ${file.name}?\n\n` +
-          `This replaces everything in ${books === "" ? "the books open now" : books} ` +
-          `(${count} transaction${count === 1 ? "" : "s"}) with what is in that file.`,
+        `${seen.said}\n\n` +
+          `Restoring it replaces everything in ${books === "" ? "the books open now" : books} ` +
+          `(${seen.here}) with what is in that file.`,
+        "Restore",
       )
     ) {
       return;

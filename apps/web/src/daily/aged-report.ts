@@ -41,6 +41,8 @@ import { booksCurrency, booksMoney } from "../country.js";
 
 /** The day chosen, or null for the year end (or today, if sooner). */
 let asAtChosen: string | null = null;
+/** The year that date was chosen in: another year starts from its own default. */
+let asAtChosenIn: number | null = null;
 
 function defaultAsAt(year: number): string {
   const end = taxYearEnd(year);
@@ -170,6 +172,7 @@ const money = (cents: number): string =>
   booksMoney(cents);
 
 export function renderAged(body: HTMLElement, kind: InvoiceKind, year: number): void {
+  if (asAtChosenIn !== year) asAtChosen = null;
   const asAt = asAtChosen ?? defaultAsAt(year);
   const who = kind === "purchase" ? "supplier" : "customer";
 
@@ -182,6 +185,7 @@ export function renderAged(body: HTMLElement, kind: InvoiceKind, year: number): 
   date.value = asAt;
   date.addEventListener("change", () => {
     asAtChosen = date.value === "" ? null : date.value;
+    asAtChosenIn = year;
     redraw("reports");
   });
   label.append(date);
@@ -224,7 +228,8 @@ export function renderAged(body: HTMLElement, kind: InvoiceKind, year: number): 
         detail.className = "aged-detail";
         const what = nameCell(
           `${item.invoice.number}${item.invoice.reference ? ` (${item.invoice.reference})` : ""} · ` +
-            `${item.invoice.issued}${item.invoice.due ? `, due ${item.invoice.due}` : ""}` +
+            // With no due date it never ages: said, so it is not read as current by choice.
+            `${item.invoice.issued}${item.invoice.due ? `, due ${item.invoice.due}` : ", no due date (never shown as overdue)"}` +
             (item.daysOverdue > 0 ? ` · ${item.daysOverdue} days overdue` : ""),
         );
         detail.append(what);
@@ -273,7 +278,7 @@ export function renderAged(body: HTMLElement, kind: InvoiceKind, year: number): 
 
 /** The report as CSV: one row per document, with its bucket. */
 export function agedCsv(kind: InvoiceKind, year: number): { text: string; name: string } {
-  const asAt = asAtChosen ?? defaultAsAt(year);
+  const asAt = (asAtChosenIn === year ? asAtChosen : null) ?? defaultAsAt(year);
   const report = build(kind, asAt);
   const quote = spreadsheetCell;
   const rows = [

@@ -38,6 +38,9 @@ export function applyCountry(): void {
 /** What the country decides with no page to draw on: the rate of GST. */
 export function applyCountryRules(): Jurisdiction {
   const country = booksCountry();
+  // English, as written for the books' country: dates and words read the
+  // way people there say them.
+  if (typeof document !== "undefined") document.documentElement.lang = `en-${country.id.toUpperCase()}`;
   const tax = country.salesTax;
   setSalesTaxFraction(tax === null ? NO_SALES_TAX : tax.fraction);
   setBooksDayFirst(country.dayFirst);

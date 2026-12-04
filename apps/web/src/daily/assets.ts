@@ -684,6 +684,10 @@ export function renderAssetsPage(): void {
   const body = $("assets-body");
   body.textContent = "";
   const assets = state.ledger.assets ?? [];
+  // The register first; loading one from a file folded below it, open only
+  // while there is no register yet. On a phone it filled the first screen.
+  const loader = document.getElementById("assets-load");
+  if (loader instanceof HTMLDetailsElement) loader.open = assets.length === 0;
 
   const actions = document.createElement("div");
   actions.className = "page-actions";
