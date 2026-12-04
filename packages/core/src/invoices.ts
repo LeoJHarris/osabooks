@@ -771,8 +771,9 @@ export function invoiceBalances(
     if (note === undefined || !isPosted(note) || targetRef === "") continue;
     const target = index.resolveKey(targetRef, (d) => d.kind === note.kind);
     if (target === undefined) continue;
-    credited.set(target, (credited.get(target) ?? 0) + Math.abs(note.total));
-    appliedNotes.set(documentKey(note), Math.abs(note.total));
+    const noteAmount = Math.abs(note.broughtForward ?? note.total);
+    credited.set(target, (credited.get(target) ?? 0) + noteAmount);
+    appliedNotes.set(documentKey(note), noteAmount);
   }
   // Credit used from a note or an overpaid document, and where it went.
   const used = new Map<DocumentKey, Cents>();

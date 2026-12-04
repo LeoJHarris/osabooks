@@ -420,7 +420,9 @@ export function actionItems(): ActionItem[] {
         if (journal.date < from) continue;
         for (const line of journal.lines) {
           if (line.amount === 0 || !/drawing/i.test(line.accountName)) continue;
-          const owner = model.accounts[accountEntityKey({ code: line.accountCode, name: line.accountName })];
+          const owner =
+            (line.entityId && line.entityId !== "" ? line.entityId : undefined) ??
+            model.accounts[accountEntityKey({ code: line.accountCode, name: line.accountName })];
           const company = owner === undefined ? undefined : companies.get(owner);
           if (company === undefined) continue;
           const label = `${line.accountCode} ${line.accountName}`.trim();
@@ -428,14 +430,15 @@ export function actionItems(): ActionItem[] {
           used.set(label, { ...was, lines: was.lines + 1, total: was.total + line.amount });
         }
       }
-      if (used.size > 0) {
-        const said = [...used.values()]
+      const nonzero = [...used.values()].filter((u) => u.total !== 0);
+      if (nonzero.length > 0) {
+        const said = nonzero
           .map((u) => `${u.label} in ${u.entity}: ${u.lines} line${u.lines === 1 ? "" : "s"}, ${dollars(Math.abs(u.total))}`)
           .join("; ");
         items.push({
-          key: `company-drawings-${[...used.keys()].join(",")}`,
+          key: `company-drawings-${nonzero.map((u) => u.label).join(",")}`,
           what: "Drawings in a company",
-          count: used.size,
+          count: nonzero.length,
           urgency: "amber",
           detail:
             `${said}. A company has no owner drawings: money a shareholder takes is owed by them in their current account, ` +

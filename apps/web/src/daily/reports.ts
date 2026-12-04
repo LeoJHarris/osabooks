@@ -3862,7 +3862,7 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   // --- filing ---
   // Each GST registration files its own return: a combined one for every
   // entity matches nobody's, so it is never offered as filed.
-  const registeredEntities = (state.ledger.entities?.entities ?? []).filter((e) => e.gstRegistered !== false);
+  const registeredEntities = (state.ledger.entities?.entities ?? []).filter((e) => e.gstRegistered !== false && e.kind !== "personal");
   if (entity === undefined && registeredEntities.length > 1) {
     body.append(
       note(
@@ -7258,10 +7258,11 @@ function accountantPackage(year: number): { name: string; data: Uint8Array }[] {
     }
 
     const opening = state.ledger.openingBalances;
-    // Set out as the balance sheet report is.
+    const multiEntity = (state.ledger.entities?.entities.length ?? 0) >= 2;
+    // Set out as the balance sheet report is (whole book, so never fold all entities into one entity's 960).
     const sheet = computeBalanceSheet({
-      retainedEarningsAccount: retainedEarningsAccount(),
-    retainedEarningsLabel: retainedEarningsLabel(),
+      retainedEarningsAccount: multiEntity ? null : retainedEarningsAccount(),
+      retainedEarningsLabel: multiEntity ? undefined : retainedEarningsLabel(),
       asAt: to,
       ...(opening ? { openingBalances: opening } : {}),
       journals: reportPostings(),

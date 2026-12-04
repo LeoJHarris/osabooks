@@ -480,7 +480,11 @@ It becomes a set of books of its own on the server: ` +
             // Drawn again so the copy is in the list, then said, since the
             // redraw takes the line above with it.
             redraw("books");
-            await tellOnPage(`Copied to "${made.name}". ${book.name} is still the one open; open the copy from the list to work in it.`);
+            const attNote =
+              (backup.ledger.attachments?.length ?? 0) > 0
+                ? " Attached files are not copied into the new set."
+                : "";
+            await tellOnPage(`Copied to "${made.name}". ${book.name} is still the one open; open the copy from the list to work in it.${attNote}`);
           })();
         });
         actions.append(" ", copy);
