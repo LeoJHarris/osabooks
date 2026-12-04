@@ -15,6 +15,9 @@ import {
   betweenEntities,
   bankLabel,
   postingNowhere,
+  depreciationWaiting,
+  fxRevaluationWaiting,
+  yearEndWaiting,
 } from "../books.js";
 import { DIRECTORY_VIA, aiSuggestionFor, suggestFromDirectory } from "../ai.js";
 import { feedTieNow } from "./opening-balances.js";
@@ -149,6 +152,42 @@ export function actionItems(): ActionItem[] {
         "These books still work out their ledger afresh each time, so changing a rule or an account moves earlier " +
         "figures too. Upgrading posts every confirmed line as a numbered journal that never changes, after a check " +
         "that every account and GST return agrees to the cent.",
+      go: () => {
+        showPage("settings");
+        document.getElementById("immutable-ledger")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+    });
+  }
+
+  // Runs the immutable ledger posts only when asked (Principle P5): until then
+  // every report leaves them out, and nothing else says so.
+  const runs: string[] = [];
+  let runCount = 0;
+  const depreciation = depreciationWaiting(now);
+  if (depreciation !== null) {
+    runCount += depreciation.count;
+    runs.push(`depreciation to ${depreciation.through} (${dollars(depreciation.amount)})`);
+  }
+  const revaluation = fxRevaluationWaiting(now);
+  if (revaluation !== null) {
+    runCount += revaluation.count;
+    runs.push(`the foreign-currency revaluation at ${revaluation.through}`);
+  }
+  const yearEnd = yearEndWaiting(now);
+  if (yearEnd !== null) {
+    runCount += yearEnd.count;
+    runs.push(`the year-end adjustments for the year ended ${taxYearEndSaid(yearEnd.year)}`);
+  }
+  if (runs.length > 0) {
+    items.push({
+      key: "runs-to-post",
+      what: "Not posted yet",
+      count: runCount,
+      urgency: "amber",
+      detail:
+        `${runs.join("; ")}. ${runs.length === 1 ? "It is" : "They are"} worked out from the fixed-asset register, ` +
+        "the exchange rates and the year's figures, but reports leave them out until posted. Post them under " +
+        "Immutable General Ledger in Settings.",
       go: () => {
         showPage("settings");
         document.getElementById("immutable-ledger")?.scrollIntoView({ behavior: "smooth", block: "start" });

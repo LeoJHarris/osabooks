@@ -3661,9 +3661,7 @@ export async function postFxRevaluationRun(asAt: IsoDate): Promise<PostingRunRes
  * second run counted the first run's adjustments in, and a run after the
  * upgrade posted again what the upgrade had.
  */
-export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRunResult> {
-  const start = state.ledger;
-  if (start.posted?.migratedAt === undefined) return { posted: 0, locked: 0 };
+function yearEndDue(year: number): { due: PostedJournal[]; yearEndDate: IsoDate; nextYearStart: IsoDate } {
   const yearEndDate = taxYearEnd(year);
   const nextYearStart = taxYearStart(year + 1);
   const isYearEnd = (j: { adjusting?: boolean; source: string }): boolean =>
@@ -3672,6 +3670,13 @@ export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRu
     (j) => !isYearEnd(j) && !j.transactionId.startsWith("ye:") && !j.transactionId.startsWith("between:ye:"),
   );
   const due = yearEndJournals(base).filter((j) => j.date === yearEndDate || j.date === nextYearStart);
+  return { due, yearEndDate, nextYearStart };
+}
+
+export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRunResult> {
+  const start = state.ledger;
+  if (start.posted?.migratedAt === undefined) return { posted: 0, locked: 0 };
+  const { due, yearEndDate, nextYearStart } = yearEndDue(year);
   const byRef = new Map<string, PostedJournal[]>();
   for (const journal of due) {
     const ref = canonicalSourceRef(journal);
@@ -3706,6 +3711,78 @@ export async function postYearEndAdjustmentsRun(year: number): Promise<PostingRu
   state.ledger = current;
   state.persistent = await savePart(state.ledger, "posted");
   return { posted, locked };
+}
+
+/**
+ * What a posting run would post now and has not, so somebody is told it is
+ * waiting rather than left to find the button (Principle P5: it still posts
+ * only when asked). Counted the way the run itself skips what is posted, and
+ * leaving out what a year lock would refuse.
+ */
+export interface RunWaiting {
+  /** Journals the run would post. */
+  count: number;
+  /** Their debits added up: for depreciation, the expense not yet in the books. */
+  amount: Cents;
+  /** The latest date among them. */
+  through: IsoDate;
+}
+
+function waitingOf(journals: readonly PostedJournal[]): RunWaiting | null {
+  const posted = state.ledger.posted;
+  if (posted?.migratedAt === undefined) return null;
+  const already = new Set(activeEntries(posted).map((e) => postingSaid(e)));
+  const lockYear = state.ledger.lockDates?.year;
+  const left = journals.filter(
+    (j) =>
+      !already.has(postingSaid(j)) &&
+      entriesForSource(posted, canonicalSourceRef(j)).length === 0 &&
+      (lockYear === undefined || j.date > lockYear),
+  );
+  if (left.length === 0) return null;
+  return {
+    count: left.length,
+    amount: left.reduce((sum, j) => sum + j.lines.reduce((s, l) => s + (l.amount > 0 ? l.amount : 0), 0), 0) as Cents,
+    through: left.reduce((max, j) => (j.date > max ? j.date : max), left[0]!.date),
+  };
+}
+
+/** Depreciation due up to `asAt` and not posted. */
+export function depreciationWaiting(asAt: IsoDate): RunWaiting | null {
+  if (state.ledger.posted?.migratedAt === undefined || (state.ledger.assets ?? []).length === 0) return null;
+  return waitingOf(depreciationJournals().filter((j) => j.date <= asAt));
+}
+
+/** Revaluations at balance dates up to `asAt` not posted. */
+export function fxRevaluationWaiting(asAt: IsoDate): RunWaiting | null {
+  if (state.ledger.posted?.migratedAt === undefined) return null;
+  return waitingOf(exchangeJournals().filter((j) => j.adjusting === true && j.date <= asAt));
+}
+
+/**
+ * The last finished year's adjustments, where what is posted is not what they
+ * now come to: one not posted, or one posted that is no longer due. Null for a
+ * year locked or not over.
+ */
+export function yearEndWaiting(now: IsoDate): { year: number; count: number } | null {
+  const posted = state.ledger.posted;
+  if (posted?.migratedAt === undefined) return null;
+  const year = taxYearOf(now) - 1;
+  const { due, yearEndDate, nextYearStart } = yearEndDue(year);
+  if (yearEndDate >= now) return null;
+  const lockYear = state.ledger.lockDates?.year;
+  if (lockYear !== undefined && yearEndDate <= lockYear) return null;
+  const onDates = activeEntries(posted).filter(
+    (e) =>
+      !e.sourceRef.startsWith("between:") &&
+      e.source === "adjustment" &&
+      e.adjusting === true &&
+      (e.date === yearEndDate || e.date === nextYearStart),
+  );
+  const have = new Set(onDates.map((e) => postingSaid(e)));
+  const want = new Set(due.map((j) => postingSaid(j)));
+  const count = [...want].filter((s) => !have.has(s)).length + [...have].filter((s) => !want.has(s)).length;
+  return count === 0 ? null : { year, count };
 }
 
 /**
