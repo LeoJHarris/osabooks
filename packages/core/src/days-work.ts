@@ -136,7 +136,12 @@ export function documentsChangedIn(event: DayEvent): string[] {
  * Reading those shapes wrongly is not a small error -- it made a day of
  * pairing transfers report that fourteen decisions had posted nothing.
  */
-export function sourceIdsOf(transactionId: string): string[] {
+export function sourceIdsOf(given: string): string[] {
+  // A journal read from the posted ledger carries its source reference, which
+  // names a bank line as "tx:<id>". Left on, no posted bank journal matched
+  // the day's decisions, so a line just confirmed showed as posting nothing
+  // until it was unconfirmed again (when its live preview had the bare id).
+  const transactionId = given.startsWith("tx:") ? given.slice(3) : given;
   if (transactionId.startsWith("transfer:")) {
     return transactionId.split(":").slice(1).filter((part) => part !== "");
   }

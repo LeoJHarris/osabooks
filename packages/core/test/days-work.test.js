@@ -178,6 +178,9 @@ test("a journal's id says which bank lines it came from", () => {
   assert.deepEqual(sourceIdsOf("abc:1"), ["abc"]);
   assert.deepEqual(sourceIdsOf("abc:12"), ["abc"]);
   assert.deepEqual(sourceIdsOf("transfer:aaa:bbb"), ["aaa", "bbb"]);
+  // Read from the posted ledger, a bank journal carries "tx:<id>".
+  assert.deepEqual(sourceIdsOf("tx:abc"), ["abc"]);
+  assert.deepEqual(sourceIdsOf("tx:abc:2"), ["abc"]);
 });
 
 test("a transfer's single journal is found from either leg", () => {

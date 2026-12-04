@@ -219,10 +219,13 @@ export function renderReconcile(): void {
     coded: `${shown.length} coded`,
     between: `${shown.length} between entities`,
     gstdiff: `${shown.length} confirmed with GST that differs from the entity's registration`,
-    all: `${shown.length} lines`,
+    all: `${shown.length} line${shown.length === 1 ? "" : "s"}`,
   };
+  // On the Coded filter the count is the same figure twice, so said once.
   $("reconcile-hint").textContent =
-    `${showing[state.reconcileFilter]}. ${done} of ${all.length} coded. ` +
+    (state.reconcileFilter === "coded"
+      ? `${done} of ${all.length} coded. `
+      : `${showing[state.reconcileFilter]}. ${done} of ${all.length} coded. `) +
     "Accept or change each suggestion to code the line.";
 
   // One line on its own, from "Show it": said, with the way back.
@@ -320,7 +323,17 @@ export function renderReconcile(): void {
   }
 
   if (shown.length === 0) {
-    body.append(note("Nothing left to code here."));
+    // "Nothing left to code" only when it is true: an empty search or filter
+    // says so, so it is not read as all the coding being done.
+    body.append(
+      note(
+        state.reconcileSearch.trim() !== ""
+          ? "No lines match the search."
+          : state.reconcileFilter === "todo" || state.reconcileFilter === "all"
+            ? "Nothing left to code here."
+            : "Nothing matches this filter.",
+      ),
+    );
     return;
   }
 

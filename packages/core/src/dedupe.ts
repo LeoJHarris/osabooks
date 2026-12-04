@@ -1,6 +1,7 @@
 import { daysBetween } from "./dates.js";
 import { amountKeyText } from "./money.js";
 import type { Transaction } from "./types.js";
+import { isRegisterEntry } from "./register.js";
 
 /**
  * Deduplication.
@@ -251,6 +252,34 @@ export function dedupe(
       continue;
     }
     if (!looseMatch) seenLoose.set(loose, transaction);
+
+    // The same row twice in one file. The occurrence number keeps both, which
+    // is right when they are real -- two keys cut on one day -- but a bank's
+    // export can repeat a row, and keeping both without a word is the mirror
+    // of dropping one without a word. So both are kept, and the second is
+    // asked about.
+    // Entries typed into a register are said one at a time by a person, so
+    // two alike there are two on purpose and are not asked about.
+    if (transaction.occurrence > 1 && !allowed && !isRegisterEntry(transaction)) {
+      const twin = [...seenStrict.values()].find(
+        (candidate) =>
+          candidate !== transaction &&
+          candidate.source.file === transaction.source.file &&
+          candidate.occurrence < transaction.occurrence &&
+          dedupeKey({ ...candidate, occurrence: transaction.occurrence }) === strict,
+      );
+      if (twin) {
+        entries.push({
+          transaction,
+          status: "review",
+          reason:
+            `The same as row ${twin.source.line} of this file in every field. ` +
+            "Two can be real (two of the same purchase on one day), or the bank repeated a row: keep both, or remove one.",
+          duplicateOf: twin.id,
+        });
+        continue;
+      }
+    }
 
     // The same transaction arriving from a feed and from a downloaded file.
     // Only across sources: within one, the payee is reliable and the checks

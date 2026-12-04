@@ -696,8 +696,9 @@ function renderManualJournals(body: HTMLElement, year: number): void {
       const gone = document.createElement("p");
       gone.className = "journal-out";
       gone.textContent =
-        `Deleted ${new Date(journal.deleted.at).toLocaleDateString(booksLocale())} by ${journal.deleted.by}. ` +
-        "Kept here so the record shows it; it posts nothing.";
+        `Deleted on ${new Date(journal.deleted.at).toLocaleDateString(booksLocale(), { day: "numeric", month: "long", year: "numeric" })}` +
+        (journal.deleted.by !== "" && journal.deleted.by !== "unattributed" ? ` by ${journal.deleted.by}` : "") +
+        ". Its postings were reversed in the ledger; it is kept here so the record shows it, and can be restored.";
       card.append(gone);
     } else if (problems.length > 0) {
       const bad = document.createElement("p");
@@ -1240,7 +1241,7 @@ function journalActions(journal: ManualJournal, reversed: boolean): HTMLElement 
 ${journal.date} — ${journal.narration}
 
 ` +
-          "It stays on the list marked as deleted, and posts nothing. You can restore it.",
+          "Its postings are reversed in the ledger. The journal stays on the list marked as deleted, and you can restore it.",
       )
     ) {
       return;
