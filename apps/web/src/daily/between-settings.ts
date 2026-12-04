@@ -1,5 +1,5 @@
 import { redraw } from "../app.js";
-import { applyBetweenNow, betweenEntities, betweenLinesDiffering, saveEntities } from "../books.js";
+import { applyBetweenNow, betweenEntities, shareholderClosings, betweenLinesDiffering, saveEntities } from "../books.js";
 import { state } from "../state.js";
 import { askOnPage, note, tellOnPage } from "../ui.js";
 import { booksLocale, moneyPlaces } from "../country.js";
@@ -50,7 +50,7 @@ function betweenSettings(model: EntityModel): HTMLElement {
 
   // The pairs money has actually passed between.
   const { journals, accounts } = betweenEntities();
-  const owed = owedBetween(journals, accounts, model, localToday() as IsoDate);
+  const owed = owedBetween(journals, accounts, model, localToday() as IsoDate, shareholderClosings(localToday() as IsoDate));
   const entityOf = new Map(accounts.map((a) => [a.code, a.entityId]));
   const pairs = new Set<string>();
   for (const journal of journals) {

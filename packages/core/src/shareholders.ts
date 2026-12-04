@@ -43,6 +43,8 @@ export interface ShareholderSchedule {
   to: IsoDate;
   /** Credit positive: what the company owed the shareholder at the start. */
   opening: Cents;
+  /** The opening by account, credit positive, so one person's own account can be told apart. */
+  openingByCode?: Record<string, Cents>;
   /** Put in during the period. */
   introduced: Cents;
   /** Taken out during the period. */
@@ -114,7 +116,12 @@ export function shareholderSchedule(options: {
 
   // Debit positive throughout, and turned round once at the end.
   let openingRaw = 0;
-  for (const code of codes) openingRaw += openingAccounts[code] ?? 0;
+  const openingRawByCode = new Map<string, number>();
+  const addOpening = (code: string, amount: number): void => {
+    openingRaw += amount;
+    openingRawByCode.set(code, (openingRawByCode.get(code) ?? 0) + amount);
+  };
+  for (const code of codes) addOpening(code, openingAccounts[code] ?? 0);
 
   const movementIn = new Map<string, Cents>();
   const movementOut = new Map<string, Cents>();
@@ -127,7 +134,7 @@ export function shareholderSchedule(options: {
       const code = line.accountCode || line.accountName;
       if (!codes.has(code)) continue;
       if (journal.date < from) {
-        openingRaw += line.amount;
+        addOpening(code, line.amount);
         continue;
       }
       // A credit puts money in; a debit takes it out. Which account it is
@@ -154,10 +161,14 @@ export function shareholderSchedule(options: {
     .filter((m) => m.introduced !== 0 || m.drawings !== 0)
     .sort((a, b) => a.code.localeCompare(b.code));
 
+  const openingByCode: Record<string, Cents> = {};
+  for (const [code, raw] of openingRawByCode) if (raw !== 0) openingByCode[code] = -raw as Cents;
+
   return {
     from,
     to,
     opening,
+    openingByCode,
     introduced,
     drawings,
     closing,
@@ -202,23 +213,61 @@ export interface ShareholderShare {
 }
 
 /**
- * The current account split between shareholders by shareholding.
+ * The current account split between shareholders.
  *
  * What the IR4 asks for: each shareholder's current account balance (box
- * 40E). The books hold one joint account, so each figure is divided by the
- * shares held, and the last shareholder takes the odd cents so the parts add
- * back to the whole exactly -- two halves of 39,622.98 are 19,811.49 each.
+ * 40E). An account kept for one shareholder -- `owners` names whose it is, by
+ * code -- is theirs in full: money one of them paid in is not half the
+ * other's. What is left, the accounts held jointly, is divided by the shares
+ * held, and the last shareholder takes the odd cents so the parts add back to
+ * the whole exactly -- two halves of 39,622.98 are 19,811.49 each.
  *
- * It is only right where the shareholders deal with the company in proportion
- * to their shares. Where one draws more than the other, the split belongs in
- * separate current accounts, and the page says so.
+ * The joint part is only right where the shareholders deal with the company
+ * in proportion to their shares. Where one draws more than the other, the
+ * split belongs in separate current accounts, and the page says so.
  */
 export function splitByShareholding(
   schedule: ShareholderSchedule,
   shareholders: readonly { name: string; percent: number }[],
+  owners: Readonly<Record<string, string>> = {},
 ): ShareholderShare[] {
   const total = shareholders.reduce((sum, s) => sum + s.percent, 0);
   if (shareholders.length === 0 || total <= 0) return [];
+  // Each own account's figures, held back from the joint part and given to
+  // its shareholder whole. An owner who is not a shareholder stays joint.
+  const same = (a: string, b: string): boolean => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+  const own = shareholders.map(() => ({ opening: 0, introduced: 0, drawings: 0 }));
+  for (const [code, person] of Object.entries(owners)) {
+    const at = shareholders.findIndex((s) => same(s.name, person));
+    if (at < 0) continue;
+    const movement = schedule.movements.find((m) => m.code === code);
+    own[at]!.opening += schedule.openingByCode?.[code] ?? 0;
+    own[at]!.introduced += movement?.introduced ?? 0;
+    own[at]!.drawings += movement?.drawings ?? 0;
+  }
+  const held = own.reduce(
+    (sum, o) => ({ opening: sum.opening + o.opening, introduced: sum.introduced + o.introduced, drawings: sum.drawings + o.drawings }),
+    { opening: 0, introduced: 0, drawings: 0 },
+  );
+  const joint: ShareholderSchedule = {
+    ...schedule,
+    opening: (schedule.opening - held.opening) as Cents,
+    introduced: (schedule.introduced - held.introduced) as Cents,
+    drawings: (schedule.drawings - held.drawings) as Cents,
+  };
+  return splitJoint(joint, shareholders, total).map((part, i) => {
+    const o = (part.opening + own[i]!.opening || 0) as Cents;
+    const n = (part.introduced + own[i]!.introduced || 0) as Cents;
+    const d = (part.drawings + own[i]!.drawings || 0) as Cents;
+    return { ...part, opening: o, introduced: n, drawings: d, closing: (o + n - d || 0) as Cents };
+  });
+}
+
+function splitJoint(
+  schedule: ShareholderSchedule,
+  shareholders: readonly { name: string; percent: number }[],
+  total: number,
+): ShareholderShare[] {
   const part = (amount: Cents): Cents[] => {
     // `|| 0` turns -0 into 0, which would otherwise print as "-0.00".
     const parts = shareholders.map((s) => Math.round((amount * s.percent) / total) || 0);

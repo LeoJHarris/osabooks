@@ -1,6 +1,6 @@
 import { redraw } from "../app.js";
 import { persistRules, reclassify } from "../books.js";
-import { KIND_LABELS, MAX_EVENTS, canReverse, movableBooks, reverse, reverseRule } from "../events.js";
+import { KIND_LABELS, MAX_EVENTS, canReverse, isCreditNoteLinks, isGlUpgrade, movableBooks, reverse, reverseRule } from "../events.js";
 import type { DepositHeld, LedgerEvent } from "../events.js";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
@@ -40,7 +40,7 @@ export async function undo(event: LedgerEvent): Promise<void> {
   // Undoing a document or a journal posts to the ledger (or reverses what was
   // posted), so it is asked once; the smaller undos happen at once as before.
   if (
-    (event.kind === "manualJournal" || event.kind === "invoice" || event.kind === "openingBalance" || event.kind === "disposal") &&
+    (event.kind === "manualJournal" || (event.kind === "invoice" && !isCreditNoteLinks(event)) || event.kind === "openingBalance" || event.kind === "disposal") &&
     !(await askOnPage(`Undo this change?
 
 ${event.summary}
@@ -302,7 +302,7 @@ export function renderHistory(): void {
         // keyboard and touch users never see the tooltip.
         const blocked = document.createElement("span");
         blocked.className = "event-undone";
-        blocked.textContent = "Undo the later change first";
+        blocked.textContent = event.kind === "restore" || isGlUpgrade(event) ? "Can't be undone" : "Undo the later change first";
         blocked.title = allowed.why;
         actions.append(blocked);
       }
@@ -322,6 +322,7 @@ export function renderHistory(): void {
  */
 function kindOf(event: { kind: string; before?: unknown; after?: unknown }): string {
   if (event.kind !== "invoice") return event.kind;
+  if (isCreditNoteLinks(event as LedgerEvent)) return "creditNoteLinks";
   const items = [event.before, event.after].flatMap((v) => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]));
   return items.length > 0 && items.every((i) => (i as { kind?: string } | null)?.kind === "purchase") ? "bill" : "invoice";
 }

@@ -165,6 +165,20 @@ test("owners' money is never owed back, and a company's current account is", asy
   assert.deepEqual(said, ["current: Rimu Ltd owes Ana 20000"], "said once, by the company");
 });
 
+test("a company's current accounts are said from each shareholder's whole account when it is given", async () => {
+  const { owedBetween } = await import("../dist/index.js");
+  // The between lines alone say Ana owes the company 50.00...
+  const drawn = betweenEntityJournals([journal("private", "2026-02-10", [["cobank", -5000], ["400AN", 5000]])], options());
+  const alone = owedBetween(drawn.journals, drawn.accounts, model, "2026-03-31").map((o) => `${o.from} owes ${o.to} ${o.amount}`);
+  assert.deepEqual(alone, ["Ana owes Rimu Ltd 5000"]);
+  // ...but her whole current account, opening balance included, is in credit.
+  const whole = owedBetween(drawn.journals, drawn.accounts, model, "2026-03-31", [{ entityId: "co", person: "Ana", closing: 745000 }]);
+  assert.deepEqual(whole.map((o) => `${o.kind}: ${o.from} owes ${o.to} ${o.amount}`), ["current: Rimu Ltd owes Ana 745000"]);
+  // Overdrawn on the whole, she owes it.
+  const owing = owedBetween(drawn.journals, drawn.accounts, model, "2026-03-31", [{ entityId: "co", person: "Ana", closing: -2500 }]);
+  assert.deepEqual(owing.map((o) => `${o.from} owes ${o.to} ${o.amount}`), ["Ana owes Rimu Ltd 2500"]);
+});
+
 test("a line keeps the choice stored when it was confirmed, whatever the settings say later", () => {
   const repair = journal("repair", "2026-03-24", [["platinum", -115000], ["473TS", 100000], ["820TS", 15000]]);
   // Confirmed under the usual treatment: that is what it reports, and what is to be stored.

@@ -308,6 +308,12 @@ function openAdjustModal(stocked: readonly Item[], tracked: ReturnType<typeof st
       err.textContent = "Enter unit cost as a number, e.g. 12.50.";
       return;
     }
+    // A cost below nothing values stock below nothing, as a negative
+    // quantity would (see below).
+    if (parsedCost !== undefined && parsedCost < 0) {
+      err.textContent = "A unit cost can't be less than 0.";
+      return;
+    }
     const adj: StockAdjustment = {
       id: `adj-${Date.now().toString(36)}`,
       date: dateIn.value || localToday(),
@@ -568,6 +574,12 @@ function form(existing: Item | null): HTMLElement {
     const unit = cost.value.trim() === "" ? null : parseAmount(cost.value, booksCurrency());
     if (unit === null && cost.value.trim() !== "") {
       problem.textContent = "A cost as a number, such as 4.50.";
+      return;
+    }
+    // A negative price can be a discount line; a negative cost only values
+    // stock below nothing.
+    if (unit !== null && unit < 0) {
+      problem.textContent = "A cost can't be less than 0. For a discount, give the item a negative price instead.";
       return;
     }
     const reorderAt = reorder.value.trim() === "" ? null : Number(reorder.value.trim());

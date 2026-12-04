@@ -1,12 +1,12 @@
 import { showPage } from "../app.js";
-import { bookYears } from "../books.js";
+import { accountDecided, bookYears } from "../books.js";
 import { $, state } from "../state.js";
 import { amountCell, nameCell, note } from "../ui.js";
 import { emptyEntityModel, isRental, localToday } from "@nzosa/core";
 import type { Cents, Entity } from "@nzosa/core";
 import { renderAgentStatements, rentalSchedulesFor } from "./reports.js";
 import { tripsPanel, tripsStatus, vehiclesPanel } from "./vehicle-trips-panel.js";
-import { taxYearEnd, taxYearEndSaid } from "../tax-year.js";
+import { taxYearEnd, taxYearEndSaid, taxYearStart } from "../tax-year.js";
 import { reportMoney } from "../country.js";
 
 /**
@@ -149,6 +149,25 @@ export function renderRentalYearEnd(): void {
   });
   pick.append(yearSelect);
   body.append(pick);
+
+  // Lines still to confirm are in these figures, as the rules suggest them:
+  // said here as Personal year end says it, counted the same way, so the two
+  // pages agree.
+  const from = taxYearStart(year);
+  const to = taxYearEnd(year);
+  const decided = accountDecided();
+  const transfers = state.ledger.transfers ?? {};
+  const open = state.ledger.transactions.filter(
+    (t) => t.date >= from && t.date <= to && !decided(t.id) && transfers[t.id] === undefined,
+  ).length;
+  if (open > 0) {
+    const provisional = note(
+      `Provisional: ${open} bank line${open === 1 ? " is" : "s are"} in the year and not confirmed yet. The ` +
+        "rental figures below include what the rules suggest for them; confirm them on Reconcile.",
+    );
+    provisional.append(" ", link("Reconcile", "reconcile"));
+    body.append(provisional);
+  }
 
   for (const entity of rentals) {
     const section = document.createElement("details");

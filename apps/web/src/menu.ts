@@ -181,6 +181,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   aicheck: "ai accounts check review year end openaccountants quick questions profit unusual chase cash analyses",
   books: "ledger switch open new set clear archive",
   history: "undo changes log who",
+  settings: "lock dates lock gst lock year lock payment terms due days invoices due bills due numbering invoice number colour time zone report basis cash accrual asset expense accounts immutable general ledger",
   pl: "profit and loss income statement p&l",
   balancesheet: "assets liabilities equity",
   cashflow: "cash flow statement operating investing financing money in out",

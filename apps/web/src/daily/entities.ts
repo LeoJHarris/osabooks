@@ -2893,7 +2893,12 @@ async function setAccountType(account: Account, label: string, type: string): Pr
   if (
     !(await changeReaching(
       account,
-      `As ${type === "" ? "no type" : type} all of them${moves ? ` move from ${side(account.type)} to ${side(type)}` : " change type"}, in every year.`,
+      `As ${type === "" ? "no type" : type} all of them${moves ? ` move from ${side(account.type)} to ${side(type)}` : " change type"}, in every year. ` +
+        // As Xero does: the type is where reports place the account, for past
+        // and future dates alike, locked periods included. A return already
+        // marked as filed keeps the figures it was filed with.
+        "Changing the account type affects every report for past and future dates, including locked periods. " +
+        "GST returns already marked as filed keep their figures.",
     ))
   ) {
     redraw("entities");

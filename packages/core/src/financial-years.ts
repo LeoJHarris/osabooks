@@ -122,7 +122,9 @@ export function financialYearBalances(
       if (journal.date > to || (held !== undefined && journal.date < held.asAt)) continue;
       const owners = options.ownersOf?.(journal);
       for (const [i, line] of journal.lines.entries()) {
-        const type = line.accountType || typeOf.get(line.accountCode.trim());
+        // The chart's type first, as the reports place it; the type frozen on
+        // the line only for an account the chart no longer has.
+        const type = typeOf.get(line.accountCode.trim()) || line.accountType;
         if (type === undefined || !isProfitAndLossType(type)) continue;
         const owner = owners !== undefined ? owners[i] : line.entityId;
         // A profit is a credit balance, so it is the lines' sum turned over,

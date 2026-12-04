@@ -320,7 +320,11 @@ export function computeBalanceSheet(options: {
     // for, posted by name: that belongs with the assets it wears down.
     const banks = options.bankAccounts;
     const isBank = banks === undefined ? () => false : Array.isArray(banks) ? (c: string) => (banks as readonly string[]).includes(c) : (c: string) => (banks as ReadonlySet<string>).has(c);
-    const frozen = frozenTypeOf.get(code);
+    // The chart's type first, as Xero does: changing an account's type moves
+    // it in every report, past years and locked periods included (the person
+    // is told so before the change). The type frozen on its posted lines is
+    // used only for an account the chart no longer has.
+    const frozen = account === undefined || (account.type ?? "") === "" ? frozenTypeOf.get(code) : undefined;
     const missing = frozen === undefined && account === undefined && !/accumulated depreciation/i.test(code) && looksLikeChartCode(code) && !isBank(code);
     const type = missing ? "" : frozen ?? account?.type ?? (/accumulated depreciation/i.test(code) ? "Fixed Asset" : "Bank");
     const gathered = options.shareholderCurrentAccounts;

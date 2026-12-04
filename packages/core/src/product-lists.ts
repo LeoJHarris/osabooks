@@ -113,7 +113,8 @@ export function parseProductList(text: string, currency = "USD"): ProductRead[] 
         ...(description !== "" && description !== name ? { description } : {}),
         ...(price !== undefined ? { price } : {}),
         // A cost a unit for stocked items (keeps non-inventory exports clean & backwards-compatible).
-        ...(stocked && cost !== undefined ? { unitCost: cost } : {}),
+        // Never below nothing: that would value the stock below nothing.
+        ...(stocked && cost !== undefined && cost > 0 ? { unitCost: cost } : {}),
         ...(active === "false" || active === "inactive" || active === "no" ? { active: false } : {}),
         ...(stocked && cell(column.reorder) !== "" && Number.isFinite(reorder) ? { reorderAt: reorder } : {}),
         ...(taxable === "no" || taxable === "false" || taxable === "n" ? { taxable: false } : {}),

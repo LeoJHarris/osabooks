@@ -827,7 +827,7 @@ async function creditNotesByNumber(): Promise<number> {
   const before = state.ledger.creditNotes ?? {};
   state.ledger = { ...state.ledger, creditNotes: links };
   state.persistent = await savePart(state.ledger);
-  await record("invoice", `${made} credit note${made === 1 ? "" : "s"} put against what ${made === 1 ? "it credits" : "they credit"}, by number`, before, links);
+  await record("creditNoteLinks", `${made} credit note${made === 1 ? "" : "s"} put against what ${made === 1 ? "it credits" : "they credit"}, by number`, before, links);
   return made;
 }
 

@@ -195,6 +195,13 @@ export type EventKind =
   | "register"
   /** Credit used against other documents, whole. */
   | "creditAllocations"
+  /**
+   * Which invoice or bill a credit note credits: the whole link map before and
+   * after. Undoing it puts back only the links this change made. It was
+   * recorded as an "invoice" event once, which undo then read as an invoice;
+   * those are known by their shape (see `isCreditNoteLinks`).
+   */
+  | "creditNoteLinks"
   /** What files are attached to what, whole. `id` is what they belong to. */
   | "attachments"
   /** Saved invoice messages, whole. */
@@ -354,8 +361,65 @@ export function appendEvent(
 function sameThing(a: LedgerEvent, b: LedgerEvent): boolean {
   if (a.targetId !== b.targetId) return false;
   if (a.kind === b.kind) return true;
+  // A credit note and its link: undoing the note waits for the link to go.
+  const note = (kind: EventKind): boolean => kind === "invoice" || kind === "creditNoteLinks";
+  if (note(a.kind) && note(b.kind)) return true;
   const line = (kind: EventKind): boolean => kind === "coding" || kind === "deposit";
   return line(a.kind) && line(b.kind);
+}
+
+/**
+ * The move to the immutable General Ledger. It was recorded as a settings
+ * change with nothing before it, so undoing it as one replaced every setting
+ * with none and left the ledger as it was. Known by its summary or by its
+ * shape, so books that already hold it are covered.
+ */
+export function isGlUpgrade(event: LedgerEvent): boolean {
+  if (event.kind !== "settings") return false;
+  if (event.summary.startsWith("Upgraded to immutable General Ledger")) return true;
+  const after = event.after as { count?: unknown } | null;
+  return (
+    event.before === null &&
+    after !== null &&
+    typeof after === "object" &&
+    typeof after.count === "number" &&
+    Object.keys(after).length === 1
+  );
+}
+
+/**
+ * A change to which document a credit note credits, recorded (before this
+ * had a kind of its own) as an "invoice" event holding the link map, not an
+ * invoice: no number, no kind, every value a document key.
+ */
+export function isCreditNoteLinks(event: LedgerEvent): boolean {
+  if (event.kind === "creditNoteLinks") return true;
+  if (event.kind !== "invoice") return false;
+  const map = (v: unknown): boolean =>
+    v !== null &&
+    typeof v === "object" &&
+    !Array.isArray(v) &&
+    !("number" in v) &&
+    !("kind" in v) &&
+    Object.values(v).every((x) => typeof x === "string");
+  return map(event.before) && map(event.after);
+}
+
+/**
+ * The links as they are now, with only the ones this change touched put back
+ * as they were: the whole map from then would also undo every other credit
+ * note linked since.
+ */
+function undoCreditNoteLinks(now: Record<string, string>, event: LedgerEvent): Record<string, string> {
+  const before = (event.before ?? {}) as Record<string, string>;
+  const after = (event.after ?? {}) as Record<string, string>;
+  const next = { ...now };
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (before[key] === after[key]) continue;
+    if (before[key] === undefined) delete next[key];
+    else next[key] = before[key];
+  }
+  return next;
 }
 
 export function canReverse(
@@ -364,6 +428,9 @@ export function canReverse(
 ): { ok: true } | { ok: false; why: string } {
   if (event.reverted === true) return { ok: false, why: "Already undone." };
   if (event.kind === "restore") return { ok: false, why: "A restore is undone by restoring the backup from before it." };
+  if (isGlUpgrade(event)) {
+    return { ok: false, why: "The move to the immutable General Ledger can't be undone: it would lose the ledger's history." };
+  }
 
   // A batch has no single target: it is blocked only by a later change to one
   // of its own lines, not by every later batch.
@@ -575,7 +642,10 @@ export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger 
       }
       return { ...ledger, invoiceMatches: matches, overrides };
     }
+    case "creditNoteLinks":
+      return { ...ledger, creditNotes: undoCreditNoteLinks(ledger.creditNotes ?? {}, event) };
     case "invoice": {
+      if (isCreditNoteLinks(event)) return { ...ledger, creditNotes: undoCreditNoteLinks(ledger.creditNotes ?? {}, event) };
       // The event holds one invoice, so only that invoice moves -- a whole-list
       // snapshot would also undo every other invoice edited since.
       const invoices = [...(ledger.invoices ?? [])];
@@ -825,6 +895,7 @@ export const KIND_LABELS: Record<EventKind, string> = {
   transferBatch: "Transfers (batch)",
   invoiceMatch: "Invoice match",
   invoice: "Invoice",
+  creditNoteLinks: "Credit note",
   transfer: "Transfer",
   openingBalance: "Opening balances",
   disposal: "Asset disposal",

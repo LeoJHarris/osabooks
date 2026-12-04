@@ -1,6 +1,6 @@
 import { redraw } from "../app.js";
 import { attachmentsControl } from "./attachments-ui.js";
-import { bankLabel, banks, record, reclassify, reportEngine, saveEntities } from "../books.js";
+import { bankLabel, banks, reconcileRows, record, reclassify, reportEngine, saveEntities, settledAlready } from "../books.js";
 import { combobox } from "../combobox.js";
 import type { Combobox } from "../combobox.js";
 import { booksCurrency, booksMoney } from "../country.js";
@@ -466,11 +466,15 @@ export function renderRegister(): void {
     "<th style=\"text-align:right\">Out</th><th style=\"text-align:right\">In</th><th style=\"text-align:right\">Balance</th><th></th></tr></thead>";
   const tbody = document.createElement("tbody");
   const shown = rows.slice(-300).reverse();
+  // A line still waiting on Reconcile shows the account suggested for it, said
+  // as a suggestion, as Reconcile says it: plain, it read as coded.
+  const waiting = new Set(reconcileRows().all.filter((one) => !settledAlready(one)).map((one) => one.transaction.id));
   for (const { transaction: t, balance } of shown) {
     const tr = document.createElement("tr");
     if (t.id === editing) tr.classList.add("register-editing");
     const parts = splits[t.id];
-    const coded = parts !== undefined ? `Split ${parts.length} ways` : (engine?.codeOf(t) ?? "");
+    const code = parts !== undefined ? `Split ${parts.length} ways` : (engine?.codeOf(t) ?? "");
+    const coded = code !== "" && parts === undefined && waiting.has(t.id) ? `${code} (suggested)` : code;
     const files = attachmentsOf(state.ledger.attachments, { kind: "line", id: t.id }).length;
     const filesWord = files === 0 ? "" : `${files} ${files === 1 ? "file" : "files"}`;
     for (const text of [t.date, t.otherParty, [t.particulars, t.reference, filesWord].filter(Boolean).join(" · "), coded || "Not coded"]) {

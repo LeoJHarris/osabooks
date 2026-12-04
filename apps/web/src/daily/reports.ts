@@ -50,6 +50,8 @@ import {
   companyCurrentAccounts,
   isCompanyEntity,
   invoiceAssignments,
+  betweenPlan,
+  accountDecided,
 } from "../books.js";
 import { renderBetweenReport } from "./between-report.js";
 import { accountingLines, currencyWarnings } from "../fx-books.js";
@@ -1422,7 +1424,23 @@ function renderShareholders(body: HTMLElement, year: number): void {
       ),
     );
   } else {
-    const parts = splitByShareholding(schedule, company.shareholders ?? []);
+    // An account kept for one shareholder is theirs in full; only the joint
+    // accounts are split by shareholding.
+    const own = Object.fromEntries(
+      betweenPlan()
+        .filter((a) => a.exists && a.role === "current" && a.entityId === company.id)
+        .map((a) => [a.code, a.person]),
+    );
+    const parts = splitByShareholding(schedule, company.shareholders ?? [], own);
+    const behind = parts.filter((part) => part.closing < 0);
+    if (behind.length > 0 && !schedule.overdrawn) {
+      const flag = document.createElement("p");
+      flag.className = "journal-out";
+      flag.textContent =
+        behind.map((part) => `${part.name} is overdrawn by ${money(-part.closing as Cents)}`).join("; ") +
+        `, though the account as a whole is in credit. Inland Revenue expects interest at the prescribed rate, or fringe benefit tax, on what each shareholder owes the company.`;
+      body.append(flag);
+    }
     const split = document.createElement("table");
     split.className = "report-table balance-sheet";
     split.innerHTML =
@@ -1444,8 +1462,10 @@ function renderShareholders(body: HTMLElement, year: number): void {
     body.append(split);
     body.append(
       note(
-        "Split by shareholding. If shareholders draw unequally, keep a current account for " +
-          "each so the IR4 shows what each owes or is owed.",
+        (Object.keys(own).length > 0
+          ? "Each shareholder's own current account is theirs in full; the accounts held jointly are split by shareholding."
+          : "Split by shareholding. If shareholders draw unequally, keep a current account for " +
+            "each so the IR4 shows what each owes or is owed."),
       ),
     );
   }
@@ -2536,7 +2556,24 @@ function trialBalanceFor(year: number) {
   // balance sheet and profit accounts mixed.
   const typeOf = (code: string, name: string): string =>
     (state.chart.find((a) => a.code.trim() === code.trim() && code.trim() !== "") ?? state.chart.find((a) => a.name.trim() === name.trim()))?.type.toLowerCase() ?? "";
+  // The books' own bank accounts are not in the chart, and their names need
+  // not say "bank" ("Kea Coffee Roasters Trading" does not), so they are known
+  // by being bank accounts: an asset, or a liability where its statements are
+  // kept as "a balance owed, as on a card".
+  const held = banks();
+  const bankIds = new Map<string, string>();
+  for (const id of held.accounts) {
+    bankIds.set(id.trim(), id);
+    bankIds.set(bankLabel(id).trim(), id);
+  }
+  // The latest statement finished for each account says which way it is kept.
+  const owedOn = new Map<string, boolean>();
+  for (const r of [...(state.ledger.reconciliations ?? [])].sort((a, b) => a.statementDate.localeCompare(b.statementDate))) {
+    owedOn.set(r.account, r.owed === true);
+  }
   const rank = (code: string, name: string): number => {
+    const bank = bankIds.get(code.trim()) ?? bankIds.get(name.trim());
+    if (bank !== undefined && typeOf(code, name) === "") return owedOn.get(bank) === true ? 1 : 0;
     const type = typeOf(code, name);
     if (type === "") return /bank|card|cash/i.test(name) || code === "" ? 0 : 6;
     if (/bank|asset|receivable|inventory|prepayment|current asset|fixed|depreciat/.test(type) && !/expense/.test(type)) return 0;
@@ -2796,6 +2833,25 @@ function renderJournal(body: HTMLElement, year: number): void {
         ),
       ),
     );
+    // Lines still to confirm are in these figures, as the rules suggest them
+    // (an uncoded one at the standard rate), while a GST return counts only
+    // what is confirmed. Said, so the two are not compared as the same.
+    const decided = accountDecided();
+    const transfers = state.ledger.transfers ?? {};
+    const open = state.ledger.transactions.filter(
+      (t) => t.date >= from && t.date <= to && !decided(t.id) && transfers[t.id] === undefined,
+    ).length;
+    if (open > 0) {
+      body.append(
+        note(
+          sayTax(
+            `Provisional: ${open} bank line${open === 1 ? " is" : "s are"} in this period and not confirmed yet. ` +
+              "These figures include what the rules suggest for them, so they can differ from the GST return, " +
+              "which counts only confirmed lines. Confirm them on Reconcile.",
+          ),
+        ),
+      );
+    }
   }
 
   const tbHeading = document.createElement("h4");

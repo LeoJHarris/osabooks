@@ -564,8 +564,21 @@ export function owedBetween(
   accounts: readonly BetweenAccount[],
   model: EntityModel,
   asAt: IsoDate,
+  /**
+   * Each shareholder's whole current account at `asAt`, credit positive (see
+   * `splitByShareholding`). Given, a company's current accounts are said from
+   * these: the between-entity lines alone leave out the opening balance and
+   * everything else on the account, and said a shareholder owed the company
+   * when it owed them.
+   */
+  positions?: readonly { entityId: string; person: string; closing: Cents }[],
 ): OwedBetween[] {
-  const byCode = new Map(accounts.filter((a) => a.role === "loan" || a.role === "current").map((a) => [a.code, a]));
+  // A company the positions cover is said from them; any other keeps its
+  // between-entity lines, as before.
+  const covered = new Set((positions ?? []).map((p) => p.entityId));
+  const byCode = new Map(
+    accounts.filter((a) => a.role === "loan" || (a.role === "current" && !covered.has(a.entityId))).map((a) => [a.code, a]),
+  );
   const totals = new Map<string, number>();
   for (const journal of journals) {
     if (journal.source !== "between" || journal.date > asAt) continue;
@@ -602,6 +615,16 @@ export function owedBetween(
           : { from: company, to: account.person, amount: -amount as Cents, kind: "current", entityIds: [account.entityId] },
       );
     }
+  }
+  for (const p of positions ?? []) {
+    const amount = Math.round(p.closing);
+    if (amount === 0) continue;
+    const company = nameOf(p.entityId);
+    out.push(
+      amount < 0
+        ? { from: p.person, to: company, amount: -amount as Cents, kind: "current", entityIds: [p.entityId] }
+        : { from: company, to: p.person, amount: amount as Cents, kind: "current", entityIds: [p.entityId] },
+    );
   }
   return out.sort((a, b) => b.amount - a.amount);
 }

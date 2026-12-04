@@ -1414,9 +1414,15 @@ export function renderInvoiceEditor(): void {
   const save = document.createElement("button");
   save.type = "button";
   save.className = "primary";
-  save.textContent = asBill
-    ? existing === undefined || statusChoice.value === "Draft" ? "Save as draft" : "Save"
-    : asReceipt ? "Save receipt" : "Save invoice";
+  // A bill's button says what pressing it does with the status chosen: a new
+  // bill set to Awaiting Payment said "Save as draft" and was then posted.
+  const billLabel = (): string => (statusChoice.value === "Draft" ? "Save as draft" : "Save");
+  save.textContent = asBill ? billLabel() : asReceipt ? "Save receipt" : "Save invoice";
+  if (asBill) {
+    statusChoice.addEventListener("change", () => {
+      save.textContent = billLabel();
+    });
+  }
   save.addEventListener("click", () => {
     if (asReceipt) {
       const receipt = asReceiptDocument(build("Paid"));
@@ -2927,7 +2933,7 @@ async function saveCreditNote(note: Invoice, target: string): Promise<void> {
   state.ledger = { ...state.ledger, creditNotes: after };
   state.persistent = await savePart(state.ledger);
   await record(
-    "invoice",
+    "creditNoteLinks",
     target === "" ? `${note.number} credits nothing` : `${note.number} credits ${documentNumberOf(target)}`,
     before,
     after,

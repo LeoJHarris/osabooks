@@ -5,6 +5,8 @@ import { filedByPeriod, filedKey, sameRegistration,
   lineOwners,
   isSeparatePerson,
   isShareholderCurrentAccount,
+  shareholderSchedule,
+  splitByShareholding,
   bankOwner as coreBankOwner,
   betweenAccountPlan,
   suggestSuffix,
@@ -107,6 +109,8 @@ import {
 } from "@nzosa/core";
 import type {
   FiledReturn,
+  ShareholderSchedule,
+  ShareholderShare,
   Account,
   Cents,
   ManualJournal,
@@ -2119,6 +2123,52 @@ export function companyCurrentAccounts(everyCompany = false): { introducedCodes:
     introducedCodes: found.filter((a) => !/drawing/i.test(a.name)).map((a) => a.code),
     drawingsCodes: found.filter((a) => /drawing/i.test(a.name)).map((a) => a.code),
   };
+}
+
+/**
+ * Each shareholder's current account balance at a day, company by company:
+ * their own current account in full, and their share of the accounts held
+ * jointly. Credit positive, so a negative closing is an overdrawn account.
+ * The Shareholder current accounts report, Actions required and Money between
+ * entities all read this, so they cannot disagree about who owes whom.
+ */
+export function shareholderPositions(
+  from: IsoDate,
+  to: IsoDate,
+): { entityId: string; schedule: ShareholderSchedule; parts: ShareholderShare[] }[] {
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const owners = betweenPlan().filter((a) => a.exists && a.role === "current");
+  const journals = postedJournals();
+  const out: { entityId: string; schedule: ShareholderSchedule; parts: ShareholderShare[] }[] = [];
+  for (const company of model.entities) {
+    const shareholders = company.shareholders ?? [];
+    if (!isCompanyEntity(company) || shareholders.length === 0) continue;
+    const found = state.chart.filter(
+      (a) => isShareholderCurrentAccount(a.code, a.name, a.type ?? "") && model.accounts[accountEntityKey(a)] === company.id,
+    );
+    if (found.length === 0) continue;
+    const schedule = shareholderSchedule({
+      from,
+      to,
+      journals,
+      ...(state.ledger.openingBalances ? { openingBalances: state.ledger.openingBalances } : {}),
+      chart: state.chart,
+      accounts: {
+        introducedCodes: found.filter((a) => !/drawing/i.test(a.name)).map((a) => a.code),
+        drawingsCodes: found.filter((a) => /drawing/i.test(a.name)).map((a) => a.code),
+      },
+    });
+    const own = Object.fromEntries(owners.filter((a) => a.entityId === company.id).map((a) => [a.code, a.person]));
+    out.push({ entityId: company.id, schedule, parts: splitByShareholding(schedule, shareholders, own) });
+  }
+  return out;
+}
+
+/** Every shareholder's current account at a day, for `owedBetween`. */
+export function shareholderClosings(asAt: IsoDate): { entityId: string; person: string; closing: Cents }[] {
+  return shareholderPositions(asAt, asAt).flatMap((company) =>
+    company.parts.map((part) => ({ entityId: company.entityId, person: part.name, closing: part.closing })),
+  );
 }
 
 /**
