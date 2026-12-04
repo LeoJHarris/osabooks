@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, addDisposalAccounts, depreciationWaiting, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { accountsForEditing, addDisposalAccounts, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
 import { booksCountry, booksMoney, booksCurrency } from "../country.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
@@ -689,8 +689,8 @@ export function renderAssetsPage(): void {
     due.className = "payout-banner";
     const text = document.createElement("span");
     text.textContent =
-      `Depreciation to ${waiting.through}, ${booksMoney(waiting.amount)}, is worked out but not posted yet, ` +
-      "so the reports leave it out.";
+      `Not posted yet: ${depreciationWaitingSaid(waiting, booksMoney)}. Until it is, ` +
+      "the reports leave it out.";
     const post = document.createElement("button");
     post.type = "button";
     post.className = "primary";

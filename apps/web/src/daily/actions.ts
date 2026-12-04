@@ -16,6 +16,7 @@ import {
   bankLabel,
   postingNowhere,
   depreciationWaiting,
+  depreciationWaitingSaid,
   fxRevaluationWaiting,
   yearEndWaiting,
 } from "../books.js";
@@ -166,7 +167,7 @@ export function actionItems(): ActionItem[] {
   const depreciation = depreciationWaiting(now);
   if (depreciation !== null) {
     runCount += depreciation.count;
-    runs.push(`depreciation to ${depreciation.through} (${dollars(depreciation.amount)})`);
+    runs.push(depreciationWaitingSaid(depreciation, dollars));
   }
   const revaluation = fxRevaluationWaiting(now);
   if (revaluation !== null) {
@@ -185,7 +186,7 @@ export function actionItems(): ActionItem[] {
       count: runCount,
       urgency: "amber",
       detail:
-        `${runs.join("; ")}. ${runs.length === 1 ? "It is" : "They are"} worked out from the fixed-asset register, ` +
+        `${runs.join("; ")}. ${runs.length === 1 ? "This is" : "These are"} worked out from the fixed-asset register, ` +
         "the exchange rates and the year's figures, but reports leave them out until posted. Post them under " +
         "Immutable General Ledger in Settings.",
       go: () => {

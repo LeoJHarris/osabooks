@@ -1,5 +1,5 @@
 import { redraw } from "../app.js";
-import { bankLabel, confirmedDerivedJournalsNow, depreciationWaiting, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready, yearEndWaiting } from "../books.js";
+import { bankLabel, confirmedDerivedJournalsNow, depreciationWaiting, depreciationWaitingSaid, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready, yearEndWaiting } from "../books.js";
 import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
 import { taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
@@ -354,7 +354,7 @@ function persistedGlPanel(): HTMLElement {
   const now = today() as IsoDate;
   const waiting: string[] = [];
   const dep = depreciationWaiting(now);
-  if (dep !== null) waiting.push(`depreciation to ${dep.through}, ${booksMoney(dep.amount)} in ${dep.count} journal${dep.count === 1 ? "" : "s"}`);
+  if (dep !== null) waiting.push(`${depreciationWaitingSaid(dep, booksMoney)}, in ${dep.count} journal${dep.count === 1 ? "" : "s"}`);
   const fx = fxRevaluationWaiting(now);
   if (fx !== null) waiting.push(`foreign-currency revaluation at ${fx.through}`);
   const ye = yearEndWaiting(now);

@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { bookYears, depreciationWaiting, postedJournals, record, yearEndWaiting } from "../books.js";
+import { bookYears, depreciationWaiting, depreciationWaitingSaid, postedJournals, record, yearEndWaiting } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, download, nameCell, note } from "../ui.js";
@@ -177,7 +177,7 @@ export function renderIr4Page(): void {
   // these figures once posted (Principle P5): said before the figures are used.
   const missing: string[] = [];
   const dep = depreciationWaiting(taxYearEnd(year));
-  if (dep !== null) missing.push(`depreciation of ${money(dep.amount)}`);
+  if (dep !== null) missing.push(depreciationWaitingSaid(dep, money));
   const ye = yearEndWaiting(today as IsoDate);
   if (ye !== null && ye.year === year) missing.push("the year-end adjustments");
   if (missing.length > 0) {
