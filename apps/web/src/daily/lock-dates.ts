@@ -1,7 +1,7 @@
-import { redraw } from "../app.js";
+import { redraw, showPage } from "../app.js";
 import { assetCostsNotPosted, bankLabel, confirmedDerivedJournalsNow, depreciationWaiting, depreciationWaitingSaid, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready, yearEndWaiting } from "../books.js";
 import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
-import { taxYearOf } from "../tax-year.js";
+import { taxYearEnd, taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
 import { state } from "../state.js";
 import { backendKind, openCloudBookId, save } from "../store.js";
@@ -271,9 +271,22 @@ export function renderLockDates(): void {
       if (now === undefined || (was !== undefined && now <= was)) continue;
       const open = unconfirmedThrough(now);
       if (open > 0) {
+        // Nothing was saved, so the boxes go back to the saved dates: left
+        // showing the refused ones, the page looked locked.
+        gst.value = locks.gst ?? "";
+        year.value = locks.year ?? "";
         said.textContent =
-          `${open} line${open === 1 ? " is" : "s are"} dated up to ${now} and not yet confirmed on ` +
-          "Reconcile. Confirm them first: a locked period cannot hold figures that may still change.";
+          `Not saved: ${open} line${open === 1 ? " is" : "s are"} dated up to ${now} and not yet confirmed on ` +
+          "Reconcile. Confirm them first: a locked period cannot hold figures that may still change. ";
+        const show = document.createElement("button");
+        show.type = "button";
+        show.className = "link-button";
+        show.textContent = "Show the lines to confirm";
+        show.addEventListener("click", () => {
+          state.reconcileFilter = "todo";
+          showPage("reconcile");
+        });
+        said.append(show);
         return;
       }
     }
@@ -376,7 +389,7 @@ function persistedGlPanel(): HTMLElement {
   const depBtn = document.createElement("button");
   depBtn.type = "button";
   // The same date as Fixed assets says: only month-ends before today are posted.
-  depBtn.textContent = `Post depreciation to ${dep?.through ?? today()}`;
+  depBtn.textContent = dep !== null ? `Post depreciation to ${dep.through}` : "Post depreciation (none waiting)";
   depBtn.addEventListener("click", () => {
     void (async () => {
       const gaps = assetCostsNotPosted(today() as IsoDate);
@@ -399,6 +412,12 @@ function persistedGlPanel(): HTMLElement {
   const yeBtn = document.createElement("button");
   yeBtn.type = "button";
   yeBtn.textContent = `Post FY${fy} year-end adjustments`;
+  // A year still running has no year end to post: offered, it posted
+  // adjustments for a year not yet over.
+  if (ye === null && taxYearEnd(fy) >= today()) {
+    yeBtn.disabled = true;
+    yeBtn.textContent = `No year-end adjustments due: FY${fy} ends ${taxYearEnd(fy)}`;
+  }
   yeBtn.addEventListener("click", () => {
     void (async () => {
       await runAndSay(() => postYearEndAdjustmentsRun(fy), `FY${fy} year-end adjustment`, `No year-end adjustments to post for FY${fy}.`);

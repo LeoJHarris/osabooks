@@ -2496,7 +2496,7 @@ function looseEnds(
 }
 
 /** Put one line on the screen by itself, and open what it needs. */
-function showOneLine(id: string): void {
+export function showOneLine(id: string): void {
   state.reconcileFocus = id;
   redraw("reconcile");
   requestAnimationFrame(() => {
@@ -2506,7 +2506,13 @@ function showOneLine(id: string): void {
     row.classList.add("highlight-flash");
     // The invoice picker, where the row has one: what this line is waiting for.
     const settles = [...row.querySelectorAll("span")].find((el) => el.textContent?.startsWith("Settles"));
-    settles?.parentElement?.querySelector<HTMLInputElement>(".combo-input")?.focus();
+    const picker = settles?.parentElement?.querySelector<HTMLInputElement>(".combo-input");
+    if (picker !== null && picker !== undefined) picker.focus();
+    else {
+      // Focus on the line itself, not left on the page behind.
+      row.tabIndex = -1;
+      row.focus({ preventScroll: true });
+    }
   });
 }
 

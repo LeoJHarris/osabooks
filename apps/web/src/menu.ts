@@ -11,6 +11,7 @@ import { booksMoney } from "./country.js";
 import { searchBooks } from "@nzosa/core";
 import type { SearchHit } from "@nzosa/core";
 import { startNewJournal } from "./daily/reports.js";
+import { showOneLine } from "./daily/reconcile-page.js";
 
 /**
  * The menu: which item is lit, which groups are open, and finding a page by
@@ -297,7 +298,7 @@ function accountsMatching(query: string): Destination[] {
     .filter((a) => words.every((w) => `${a.code} ${a.name}`.toLowerCase().includes(w)))
     .sort((a, b) => (a.code.toLowerCase().startsWith(words[0]!) ? 0 : 1) - (b.code.toLowerCase().startsWith(words[0]!) ? 0 : 1))
     .slice(0, 4)
-    .map((a) => ({
+    .flatMap((a) => [{
       label: `${a.code} ${a.name}`.trim(),
       where: `Account · ${a.type || "no type yet"}`,
       words: "",
@@ -313,7 +314,25 @@ function accountsMatching(query: string): Destination[] {
           setTimeout(() => row.classList.remove("row-found"), 2500);
         }, 200);
       },
-    }));
+    },
+    // The code typed in full: the bank lines coded to it as well.
+    ...(a.code.trim() !== "" && a.code.trim().toLowerCase() === query.trim().toLowerCase()
+      ? [{
+          label: `Bank lines coded to ${a.code.trim()}`,
+          where: "Reconcile",
+          words: "",
+          go: () =>
+            searchOn("reconcile", "reconcile-search", a.code.trim(), () => {
+              state.reconcileFocus = null;
+              const filter = document.getElementById("reconcile-filter");
+              if (filter instanceof HTMLSelectElement && filter.value !== "all") {
+                filter.value = "all";
+                filter.dispatchEvent(new Event("change"));
+              }
+            }),
+        }]
+      : []),
+    ]);
 }
 
 /** What the books hold that matches: contacts, documents, bank lines, journals. */
@@ -340,15 +359,10 @@ function inTheBooks(query: string): Destination[] {
         editBill(hit.id);
       } else if (hit.kind === "journal") openReport("manual");
       else {
-        const line = state.ledger.transactions.find((t) => t.id === hit.id);
-        const said = line === undefined ? hit.title : (line.otherParty || line.particulars || (Math.abs(line.amount) / 100).toFixed(2)).trim();
-        searchOn("reconcile", "reconcile-search", said, () => {
-          const filter = document.getElementById("reconcile-filter");
-          if (filter instanceof HTMLSelectElement && filter.value !== "all") {
-            filter.value = "all";
-            filter.dispatchEvent(new Event("change"));
-          }
-        });
+        // The line chosen, on its own and in focus: it opened every line
+        // from the same payee, with nothing marked.
+        showPage("reconcile", "top");
+        showOneLine(hit.id);
       }
     },
   }));
@@ -384,6 +398,7 @@ function wireSearch(): void {
     input.value = "";
     results.textContent = "";
     results.hidden = true;
+    input.setAttribute("aria-expanded", "false");
     shown = [];
     selected = 0;
   };
@@ -398,10 +413,13 @@ function wireSearch(): void {
     selected = Math.min(selected, Math.max(shown.length - 1, 0));
     results.textContent = "";
     results.hidden = input.value.trim() === "";
+    input.setAttribute("aria-expanded", String(!results.hidden));
+    input.removeAttribute("aria-activedescendant");
     if (shown.length === 0) {
       const none = document.createElement("div");
       none.className = "menu-search-empty";
-      none.textContent = "Nothing called that, and nothing in the books.";
+      none.textContent = `Nothing matches "${input.value.trim()}": no page, account or record.`;
+      none.setAttribute("role", "status");
       results.append(none);
       return;
     }
@@ -410,6 +428,8 @@ function wireSearch(): void {
       option.type = "button";
       option.setAttribute("role", "option");
       option.setAttribute("aria-selected", String(index === selected));
+      option.id = `menu-search-option-${index}`;
+      if (index === selected) input.setAttribute("aria-activedescendant", option.id);
       if (index === selected) option.className = "selected";
       const name = document.createElement("span");
       name.textContent = destination.label;
@@ -433,6 +453,7 @@ function wireSearch(): void {
   });
   input.addEventListener("blur", () => {
     results.hidden = true;
+    input.setAttribute("aria-expanded", "false");
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {

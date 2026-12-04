@@ -1,4 +1,5 @@
-import { isOperatingExpenseType } from "@nzosa/core";
+import { accountEntityKey, emptyEntityModel, isOperatingExpenseType } from "@nzosa/core";
+import type { Account } from "@nzosa/core";
 import { redraw, showPage } from "../app.js";
 import { record } from "../books.js";
 import { applyCountryRules, booksCountry, countryTimeZone, countryTimeZones } from "../country.js";
@@ -466,11 +467,32 @@ function hereControls(name: string): HTMLElement | null {
       usual.value = "";
       usual.textContent = "The entity's Depreciation account";
       pick.append(usual);
-      for (const a of expenses) {
-        const option = document.createElement("option");
-        option.value = a.code;
-        option.textContent = `${a.code} ${a.name}`;
-        pick.append(option);
+      // The asset's own entity only, depreciation accounts first: every
+      // expense in every entity was offered, salaries and income tax among them.
+      const model = state.ledger.entities ?? emptyEntityModel();
+      const assetAccount = state.chart.find((a) => a.name.trim() === type && /fixed asset/i.test(a.type));
+      const owner = assetAccount === undefined ? undefined : model.accounts[accountEntityKey(assetAccount)];
+      const chosenCode = settings.assetExpense?.[type] ?? "";
+      const offered = expenses.filter((a) => {
+        if (a.code === chosenCode) return true;
+        const whose = model.accounts[accountEntityKey(a)];
+        return owner === undefined || whose === undefined || whose === owner;
+      });
+      const groupsOf: [string, Account[]][] = [
+        ["Depreciation accounts", offered.filter((a) => /depreciation/i.test(a.name))],
+        ["Other expense accounts", offered.filter((a) => !/depreciation/i.test(a.name))],
+      ];
+      for (const [label, list] of groupsOf) {
+        if (list.length === 0) continue;
+        const group = document.createElement("optgroup");
+        group.label = label;
+        for (const a of list) {
+          const option = document.createElement("option");
+          option.value = a.code;
+          option.textContent = `${a.code} ${a.name}`;
+          group.append(option);
+        }
+        pick.append(group);
       }
       pick.value = settings.assetExpense?.[type] ?? "";
       pick.addEventListener("change", () => {
@@ -560,7 +582,14 @@ function hereControls(name: string): HTMLElement | null {
 export function renderSettings(): void {
   const body = $("settings-body");
   body.textContent = "";
-  for (const group of groups()) {
+  // What OsaBooks does not offer yet, under its own heading at the end, so it
+  // is not read as settings that do nothing.
+  const missing = groups().flatMap((group) => group.rows.filter((row) => row.status === "missing"));
+  const shownGroups = groups()
+    .map((group) => ({ ...group, rows: group.rows.filter((row) => row.status !== "missing") }))
+    .filter((group) => group.rows.length > 0);
+  if (missing.length > 0) shownGroups.push({ title: "Not offered yet", rows: missing });
+  for (const group of shownGroups) {
     const section = document.createElement("section");
     section.className = "modules-box settings-group";
     const heading = document.createElement("h3");
