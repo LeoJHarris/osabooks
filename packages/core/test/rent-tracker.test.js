@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bondStatus, rentDueDate, rentOn, rentPosition } from "../dist/index.js";
+import { bondStatus, rentDueDate, rentOn, rentPosition, suggestTenancy } from "../dist/index.js";
 
 function receipt(date, amount, narration = "SMITH J RENT") {
   return {
@@ -144,4 +144,22 @@ test("rent every four weeks falls due every 28 days, thirteen times a year", asy
   const { rentDueDate } = await import("../dist/index.js");
   assert.equal(rentDueDate("2025-04-04", "four-weekly", 1), "2025-05-02");
   assert.equal(rentDueDate("2025-04-04", "four-weekly", 13), "2026-04-03");
+});
+
+test("a property's regular rent suggests a tenancy: payer, amount and four-weekly interval", () => {
+  const receipts = ["2026-07-01", "2026-07-29", "2026-08-26", "2026-09-23", "2026-10-21"].map((date) => ({ date, amount: 260000, payer: "Beattie" }));
+  // A one-off from someone else, and a short payment, change nothing.
+  receipts.push({ date: "2026-08-02", amount: 5000, payer: "Plumber refund" });
+  receipts.push({ date: "2026-11-18", amount: 130000, payer: "Beattie" });
+  const found = suggestTenancy(receipts, "2026-12-04");
+  assert.deepEqual(found, { payer: "Beattie", amount: 260000, frequency: "four-weekly", everyDays: 28, first: "2026-07-01", last: "2026-10-21", count: 5 });
+});
+
+test("no tenancy is suggested from irregular or too few receipts", () => {
+  assert.equal(suggestTenancy([{ date: "2026-11-01", amount: 65000, payer: "A" }, { date: "2026-11-08", amount: 65000, payer: "A" }], "2026-12-04"), null);
+  const odd = ["2026-07-01", "2026-07-20", "2026-09-30", "2026-10-02"].map((date) => ({ date, amount: 65000, payer: "B" }));
+  assert.equal(suggestTenancy(odd, "2026-12-04"), null);
+  // Books not brought up to date: the half year runs to the payer's latest receipt.
+  const old = ["2025-01-06", "2025-01-13", "2025-01-20", "2025-01-27"].map((date) => ({ date, amount: 65000, payer: "C" }));
+  assert.equal(suggestTenancy(old, "2026-12-04")?.frequency, "weekly");
 });

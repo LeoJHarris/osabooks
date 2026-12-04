@@ -7,6 +7,7 @@ import {
   emptyPostedPart,
   entriesForSource,
   entriesMatchDrafts,
+  entriesToChange,
   formatJournalNumber,
   migrateJournalsToPosted,
   partChanges,
@@ -336,4 +337,29 @@ test("entriesMatchDrafts: the same posting again matches; any change to it does 
   assert.equal(entriesMatchDrafts(created, []), false);
   assert.equal(entriesMatchDrafts(created, [expenseDraft(), expenseDraft()]), false);
   assert.equal(entriesMatchDrafts([], []), true);
+});
+
+test("a record's changed entry is reversed alone; the entries that still stand are kept", () => {
+  const meta = { postedAt: "2026-05-11T00:00:00Z" };
+  const bill = expenseDraft({ sourceRef: "doc:bill-1", narration: "Bill", groupId: "g1" });
+  const payment = expenseDraft({ sourceRef: "doc:bill-1", narration: "Payment outside the bank", date: "2026-05-20", groupId: "g1" });
+  let { posted } = commitEntries(emptyPostedPart(), [bill, payment], meta);
+  const active = entriesForSource(posted, "doc:bill-1");
+  assert.equal(active.length, 2);
+
+  // The payment's date changes; the bill does not.
+  const moved = expenseDraft({ sourceRef: "doc:bill-1", narration: "Payment outside the bank", date: "2026-05-21" });
+  const change = entriesToChange(active, [expenseDraft({ sourceRef: "doc:bill-1", narration: "Bill" }), moved]);
+  assert.deepEqual(change.keep.map((e) => e.narration), ["Bill"]);
+  assert.deepEqual(change.reverse.map((e) => e.narration), ["Payment outside the bank"]);
+  assert.equal(change.post.length, 1);
+  assert.equal(change.post[0].date, "2026-05-21");
+
+  // Reversed without its group: the bill's entry stays active.
+  const res = reverseAndRepost(posted, change.reverse.map((e) => e.id), change.post, { ...meta, reason: "edit", expandGroup: false });
+  posted = res.posted;
+  assert.equal(res.reversals.length, 1);
+  assert.equal(res.created.length, 1);
+  const after = entriesForSource(posted, "doc:bill-1").map((e) => `${e.narration} ${e.date}`).sort();
+  assert.deepEqual(after, ["Bill 2026-05-10", "Payment outside the bank 2026-05-21"]);
 });

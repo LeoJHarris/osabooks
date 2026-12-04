@@ -20,6 +20,7 @@ import {
   depreciationWaitingSaid,
   fxRevaluationWaiting,
   yearEndWaiting,
+  postedJournals,
 } from "../books.js";
 import { DIRECTORY_VIA, aiSuggestionFor, suggestFromDirectory } from "../ai.js";
 import { feedTieNow } from "./opening-balances.js";
@@ -37,12 +38,12 @@ import { codingReconciliationWaiting, unmatchedReferenceWaiting } from "../migra
 import { bankLinkState, setupSteps } from "../migrate/setup-wizard.js";
 import { $, state } from "../state.js";
 import { amountCell, nameCell, note } from "../ui.js";
-import { banksNeedingOwner, emptyEntityModel, overdrawnCurrentAccounts, owedBetween, gstDueDate, gstPeriods, isCreditNote, isPosted, matchInvoices, storedFor, overdueTasks, endedWithMoneyLeft, grantOpen, reportsDue, localToday } from "@nzosa/core";
+import { accountEntityKey, banksNeedingOwner, emptyEntityModel, overdrawnCurrentAccounts, owedBetween, gstDueDate, gstPeriods, isCreditNote, isPosted, matchInvoices, storedFor, overdueTasks, endedWithMoneyLeft, grantOpen, reportsDue, localToday } from "@nzosa/core";
 import type { IsoDate } from "@nzosa/core";
 import { booksLocale, moneyPlaces, signedMoney } from "../country.js";
 import { booksCountry, noSalesTax } from "../country.js";
 import { societyFiguresEntered } from "./society-report-page.js";
-import { taxYearEnd, taxYearEndSaid, taxYearOf } from "../tax-year.js";
+import { taxYearEnd, taxYearEndSaid, taxYearOf, taxYearStart } from "../tax-year.js";
 import { suggestionsSection, suggestionsToLookAt } from "../suggested-inbox.js";
 import { suggesterName } from "@nzosa/core";
 
@@ -406,6 +407,45 @@ export function actionItems(): ActionItem[] {
 
   // A company (or trust, or society) owed money by an owner at the year just
   // finished: interest-free, that is a taxable benefit.
+  // A company has no owner drawings: what a shareholder takes is owed to the
+  // company (their current account), or paid as salary or a dividend. A
+  // drawings account used in a company's books is said, with its lines.
+  {
+    const model = state.ledger.entities ?? emptyEntityModel();
+    const companies = new Map(model.entities.filter((e) => e.structure === "company").map((e) => [e.id, e]));
+    if (companies.size > 0) {
+      const from = taxYearStart(taxYearOf(localToday()) - 1);
+      const used = new Map<string, { entity: string; label: string; lines: number; total: number }>();
+      for (const journal of postedJournals()) {
+        if (journal.date < from) continue;
+        for (const line of journal.lines) {
+          if (line.amount === 0 || !/drawing/i.test(line.accountName)) continue;
+          const owner = model.accounts[accountEntityKey({ code: line.accountCode, name: line.accountName })];
+          const company = owner === undefined ? undefined : companies.get(owner);
+          if (company === undefined) continue;
+          const label = `${line.accountCode} ${line.accountName}`.trim();
+          const was = used.get(label) ?? { entity: company.name, label, lines: 0, total: 0 };
+          used.set(label, { ...was, lines: was.lines + 1, total: was.total + line.amount });
+        }
+      }
+      if (used.size > 0) {
+        const said = [...used.values()]
+          .map((u) => `${u.label} in ${u.entity}: ${u.lines} line${u.lines === 1 ? "" : "s"}, ${dollars(Math.abs(u.total))}`)
+          .join("; ");
+        items.push({
+          key: `company-drawings-${[...used.keys()].join(",")}`,
+          what: "Drawings in a company",
+          count: used.size,
+          urgency: "amber",
+          detail:
+            `${said}. A company has no owner drawings: money a shareholder takes is owed by them in their current account, ` +
+            "or paid as salary or a dividend. Recode these lines to the shareholder's current account. Ask your accountant.",
+          go: () => showPage("entities"),
+        });
+      }
+    }
+  }
+
   const overdrawnPeople = new Set<string>();
   {
     const finished = taxYearOf(localToday()) - 1;

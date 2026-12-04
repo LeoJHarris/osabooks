@@ -427,19 +427,49 @@ export function entriesForSource(posted: PostedPart, sourceRef: string): LedgerE
  * The frozen account type and entity are not compared: changing the chart after
  * posting is not a change to what was posted.
  */
+/** What an entry posts, as one string: two with the same key post the same thing. */
+export function entryKey(e: LedgerEntry | LedgerEntryDraft): string {
+  return JSON.stringify([
+    e.date,
+    e.claimIn ?? null,
+    e.narration,
+    e.source,
+    e.taxBasis,
+    e.adjusting === true,
+    e.document ?? null,
+    e.lines.map((l) => [l.accountCode, l.accountName, l.amount, l.taxType, l.taxBase ?? null, l.description, l.className ?? null, l.jobId ?? null]),
+  ]);
+}
+
+/**
+ * Which of a record's posted entries still stand as they are, and which
+ * change: those to keep, those to reverse, and the drafts to post. A bill
+ * whose outside payment changed keeps the bill's own entry and reverses only
+ * the payment's -- reversing and posting the whole record again put two
+ * entries and two reversals in the ledger where one of each would do, and
+ * reached back into a locked period for an entry that had not changed.
+ */
+export function entriesToChange(
+  entries: readonly LedgerEntry[],
+  drafts: readonly LedgerEntryDraft[],
+): { keep: LedgerEntry[]; reverse: LedgerEntry[]; post: LedgerEntryDraft[] } {
+  const waiting = new Map<string, LedgerEntry[]>();
+  for (const entry of entries) waiting.set(entryKey(entry), [...(waiting.get(entryKey(entry)) ?? []), entry]);
+  const keep: LedgerEntry[] = [];
+  const post: LedgerEntryDraft[] = [];
+  for (const draft of drafts) {
+    const same = waiting.get(entryKey(draft));
+    const found = same?.shift();
+    if (found !== undefined) keep.push(found);
+    else post.push(draft);
+  }
+  const kept = new Set(keep.map((e) => e.id));
+  return { keep, reverse: entries.filter((e) => !kept.has(e.id)), post };
+}
+
 export function entriesMatchDrafts(entries: readonly LedgerEntry[], drafts: readonly LedgerEntryDraft[]): boolean {
   if (entries.length !== drafts.length) return false;
-  const said = (e: LedgerEntry | LedgerEntryDraft): string =>
-    JSON.stringify([
-      e.date,
-      e.claimIn ?? null,
-      e.narration,
-      e.source,
-      e.taxBasis,
-      e.adjusting === true,
-      e.document ?? null,
-      e.lines.map((l) => [l.accountCode, l.accountName, l.amount, l.taxType, l.taxBase ?? null, l.description, l.className ?? null, l.jobId ?? null]),
-    ]);
+  const said = entryKey;
   const had = entries.map(said).sort();
   const wanted = drafts.map(said).sort();
   return had.every((s, i) => s === wanted[i]);

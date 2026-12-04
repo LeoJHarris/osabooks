@@ -3597,7 +3597,13 @@ function gstEntityPicker(): HTMLSelectElement | null {
   if (!(top instanceof HTMLSelectElement) || top.options.length <= 1) return null;
   const whose = document.createElement("select");
   whose.setAttribute("aria-label", "Entity");
+  // Only those that file GST returns: an entity not registered has none to
+  // show (kept while it is the one chosen, so the list says where it is).
+  const unregistered = new Set(
+    (state.ledger.entities?.entities ?? []).filter((e) => e.gstRegistered === false).map((e) => e.id),
+  );
   for (const option of top.options) {
+    if (unregistered.has(option.value) && option.value !== top.value) continue;
     const copy = document.createElement("option");
     copy.value = option.value;
     copy.textContent = option.textContent;
@@ -3612,6 +3618,20 @@ function gstEntityPicker(): HTMLSelectElement | null {
 }
 
 function renderGstReturn(body: HTMLElement, year: number): void {
+  // An entity that is not registered files no return: said, not shown a
+  // return of its own to fill in.
+  const chosenEntity = reportingEntity();
+  if (chosenEntity?.gstRegistered === false) {
+    const picker = gstEntityPicker();
+    if (picker !== null) {
+      const controls = document.createElement("div");
+      controls.className = "page-actions";
+      controls.append(picker);
+      body.append(controls);
+    }
+    body.append(note(`${chosenEntity.name} is not GST registered, so it files no GST return. Choose a registered entity.`));
+    return;
+  }
   const returns = gstReturnsFor(year);
   if (returns.length === 0) {
     // The entity picker still, so an entity with nothing this year is not

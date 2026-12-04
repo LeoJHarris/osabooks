@@ -1,7 +1,7 @@
 import { accountEntityKey, emptyEntityModel, isOperatingExpenseType } from "@nzosa/core";
 import type { Account } from "@nzosa/core";
 import { redraw, showPage } from "../app.js";
-import { record } from "../books.js";
+import { assetTypeAccounts, record } from "../books.js";
 import { applyCountryRules, booksCountry, countryTimeZone, countryTimeZones } from "../country.js";
 import { moduleOn } from "../modules.js";
 import type { ModuleId } from "../modules.js";
@@ -446,10 +446,17 @@ function hereControls(name: string): HTMLElement | null {
   if (name === "Fixed asset types") {
     const box = document.createElement("div");
     box.className = "settings-controls settings-stack";
+    // The register's own types, and the chart's fixed asset accounts that no
+    // register type already posts to: "Motor Vehicle" on the register and
+    // "Motor Vehicle >1K" in the chart are one kind of asset, not two.
+    const registerTypes = [...new Set((state.ledger.assets ?? []).map((a) => a.type.trim()).filter((t) => t !== ""))];
+    const covered = new Set(registerTypes.map((t) => assetTypeAccounts(t).cost?.code).filter((c): c is string => c !== undefined));
     const types = [
       ...new Set([
-        ...(state.ledger.assets ?? []).map((a) => a.type.trim()),
-        ...state.chart.filter((a) => /fixed asset/i.test(a.type) && !/accumulated/i.test(a.name)).map((a) => a.name.trim()),
+        ...registerTypes,
+        ...state.chart
+          .filter((a) => /fixed asset/i.test(a.type) && !/accumulated/i.test(a.name) && !covered.has(a.code))
+          .map((a) => a.name.trim()),
       ]),
     ].filter((t) => t !== "").sort((a, b) => a.localeCompare(b));
     const expenses = state.chart
@@ -470,8 +477,7 @@ function hereControls(name: string): HTMLElement | null {
       // The asset's own entity only, depreciation accounts first: every
       // expense in every entity was offered, salaries and income tax among them.
       const model = state.ledger.entities ?? emptyEntityModel();
-      const assetAccount = state.chart.find((a) => a.name.trim() === type && /fixed asset/i.test(a.type));
-      const owner = assetAccount === undefined ? undefined : model.accounts[accountEntityKey(assetAccount)];
+      const owner = assetTypeAccounts(type).entityId;
       const chosenCode = settings.assetExpense?.[type] ?? "";
       const offered = expenses.filter((a) => {
         if (a.code === chosenCode) return true;

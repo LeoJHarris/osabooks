@@ -6,6 +6,7 @@ import {
   emptyEntityModel,
   entriesForSource,
   entriesMatchDrafts,
+  entriesToChange,
   fromPostedJournal,
   migrateJournalsToPosted,
   reverseAndRepost,
@@ -161,12 +162,18 @@ export function syncSourceToPosted(
     nextPosted = rev.posted;
     reversals = rev.reversals;
   } else if (activeIds.length > 0) {
-    const res = reverseAndRepost(posted, activeIds, drafts, {
+    // Only what changed: entries that still stand are kept, the rest are
+    // reversed on their own (not with their whole group), and only the new
+    // drafts are posted.
+    const change = entriesToChange(active, drafts);
+    const newGroup = change.post.length > 1 ? groupId : undefined;
+    const res = reverseAndRepost(posted, change.reverse.map((e) => e.id), change.post, {
       postedAt,
       ...(postedBy !== "" ? { postedBy } : {}),
       reason: options.reason ?? `Updated ${sourceRef}`,
+      expandGroup: false,
       ...(ledger.lockDates !== undefined ? { locks: ledger.lockDates } : {}),
-      ...(groupId !== undefined ? { newGroupId: groupId } : {}),
+      ...(newGroup !== undefined ? { newGroupId: newGroup } : {}),
       ...(options.watermarks !== undefined ? { watermarks: options.watermarks } : {}),
     });
     nextPosted = res.posted;

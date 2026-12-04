@@ -3746,29 +3746,50 @@ export interface AssetCostGap {
  * asset account, as the depreciation journals match theirs; only what is
  * posted counts, not lines still waiting on Reconcile.
  */
-export function assetCostsNotPosted(asAt: IsoDate): AssetCostGap[] {
-  const held = (state.ledger.assets ?? []).filter(
-    (a) => a.cost > 0 && a.purchased !== null && a.purchased <= asAt && (a.disposed === null || a.disposed > asAt),
-  );
-  if (held.length === 0) return [];
+/**
+ * The accounts an asset type posts to, found as the depreciation journals find
+ * them: its fixed asset (cost) account, its accumulated depreciation account,
+ * the expense the depreciation goes to, and the entity those belong to. Said
+ * on the asset form and in Settings, so the type chosen shows where it goes.
+ */
+export function assetTypeAccounts(type: string): { cost?: Account; contra?: Account; expense?: Account; entityId?: string } {
   const costAccounts = state.chart.filter(
     (a) =>
       ["fixed asset", "non-current asset"].includes(canonicalType(a.type)) &&
       !/accumulated|depreciation/i.test(a.name),
   );
   const accumulated = state.chart.filter((a) => /accumulated depreciation/i.test(a.name));
+  const named = state.chart.filter((a) => /^depreciation$/i.test(a.name.trim()));
   const ending = (code: string): string => code.trim().replace(/^[0-9]+/, "");
-  const accountFor = (type: string): Account | undefined => {
-    const words = type.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
-    const score = (a: Account): number => words.reduce((sum, w) => (a.name.toLowerCase().includes(w) ? sum + w.length : sum), 0);
-    const best = Math.max(0, ...costAccounts.map(score));
-    if (best === 0) return undefined;
-    const top = costAccounts.filter((a) => score(a) === best);
-    // Where several entities hold an account of that name, the one beside the
-    // type's accumulated depreciation account (710KC beside 711KC).
-    const contra = bestAccountMatch(accumulated, type);
-    return (contra === undefined ? undefined : top.find((a) => ending(a.code) === ending(contra.code))) ?? top[0];
+  const words = type.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+  const score = (a: Account): number => words.reduce((sum, w) => (a.name.toLowerCase().includes(w) ? sum + w.length : sum), 0);
+  const best = Math.max(0, ...costAccounts.map(score));
+  const top = best === 0 ? [] : costAccounts.filter((a) => score(a) === best);
+  const contra = accumulated.length === 0 ? undefined : bestAccountMatch(accumulated, type);
+  // Where several entities hold an account of that name, the one beside the
+  // type's accumulated depreciation account (710KC beside 711KC).
+  const cost = (contra === undefined ? undefined : top.find((a) => ending(a.code) === ending(contra.code))) ?? top[0];
+  const chosen = state.ledger.settings?.assetExpense?.[type];
+  const expense =
+    (chosen === undefined ? undefined : state.chart.find((a) => a.code === chosen)) ??
+    (contra === undefined ? undefined : named.find((a) => ending(a.code) === ending(contra.code))) ??
+    named[0];
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const entityId = [contra, cost].map((a) => (a === undefined ? undefined : model.accounts[accountEntityKey(a)])).find((id) => id !== undefined);
+  return {
+    ...(cost !== undefined ? { cost } : {}),
+    ...(contra !== undefined ? { contra } : {}),
+    ...(expense !== undefined ? { expense } : {}),
+    ...(entityId !== undefined ? { entityId } : {}),
   };
+}
+
+export function assetCostsNotPosted(asAt: IsoDate): AssetCostGap[] {
+  const held = (state.ledger.assets ?? []).filter(
+    (a) => a.cost > 0 && a.purchased !== null && a.purchased <= asAt && (a.disposed === null || a.disposed > asAt),
+  );
+  if (held.length === 0) return [];
+  const accountFor = (type: string): Account | undefined => assetTypeAccounts(type).cost;
   const groups = new Map<string, AssetCostGap>();
   for (const asset of held) {
     const account = accountFor(asset.type);
