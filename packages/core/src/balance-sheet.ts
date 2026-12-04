@@ -238,6 +238,12 @@ export function computeBalanceSheet(options: {
    */
   retainedEarningsAccount?: string | null | undefined;
   /**
+   * What the uncoded line holding earlier years' profit is called. "Retained
+   * earnings" is a company's word; a partnership's or a rental's profit belongs
+   * to its owners, so its books say "Owners' equity".
+   */
+  retainedEarningsLabel?: string | undefined;
+  /**
    * The first day of the financial year the sheet is drawn in, for setting
    * the profit out as Xero does: "Current year earnings" from this day, and
    * the profit of earlier years since the opening balances inside retained
@@ -438,7 +444,7 @@ export function computeBalanceSheet(options: {
     if (earlier === 0) return [...held.lines, ...currentLine];
     const lines =
       retained === undefined
-        ? [...held.lines, { code: "", name: "Retained earnings", opening: 0, movement: earlier, closing: earlier }]
+        ? [...held.lines, { code: "", name: options.retainedEarningsLabel ?? "Retained earnings", opening: 0, movement: earlier, closing: earlier }]
         : held.lines.map((line) =>
             line === retained ? { ...line, movement: line.movement + earlier, closing: line.closing + earlier } : line,
           );
@@ -450,7 +456,7 @@ export function computeBalanceSheet(options: {
         ? xeroStyle()
         : [...held.lines, profitLine]
       : retained === undefined
-        ? [...held.lines, { ...profitLine, name: "Retained earnings" }]
+        ? [...held.lines, { ...profitLine, name: options.retainedEarningsLabel ?? "Retained earnings" }]
         : held.lines.map((line) =>
             line === retained
               ? {

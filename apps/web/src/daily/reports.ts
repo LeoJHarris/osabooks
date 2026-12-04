@@ -3,7 +3,7 @@ import { renderAuRentalSchedule, renderAuTax, renderBas, renderContractors, rend
 import { attachmentsControl } from "./attachments-ui.js";
 import { renderDashboard } from "./dashboard-report.js";
 import { renderXeroCheck } from "./xero-check-report.js";
-import { comparing, drawPeriodControls, earlierRange, periodFileName, periodHeading, reportRange } from "./report-period.js";
+import { comparing, customRangeBackwards, drawPeriodControls, earlierRange, periodFileName, periodHeading, reportRange, wholeYear } from "./report-period.js";
 import { depreciationStillToPost } from "@nzosa/core";
 import { bestAccountMatch, cashForecast, changeShare, dateLooksWrong, daysSalesOutstanding, grossMarginByItem, gstReturnFingerprint, isCreditNote, isPosted, formatChartOfAccounts, formatFixedAssets, periodSaid, salesBy, spreadsheetCell, localToday, documentKey, documentNumberOf } from "@nzosa/core";
 import type { IsoDate, OpeningBalances, OwingDocument, XeroHistoryEntry } from "@nzosa/core";
@@ -157,7 +157,7 @@ import { taxYearEnd, taxYearEndSaid, taxYearEndShort, taxYearOf, taxYearStart, t
 import { bookSettings } from "../book-settings.js";
 import { booksCountry, booksLocale, gstPercent, moneyPlaces, booksMoney, noSalesTax, sayTax, taxTypeLabel, booksCurrency } from "../country.js";
 import { type DownloadKind, hasDownload } from "./report-downloads.js";
-import { balanceSheetLabel } from "./balance-sheet-label.js";
+import { balanceSheetLabel, bankWithId } from "./balance-sheet-label.js";
 import { offerGstLock } from "./lock-dates.js";
 import { percentInYear } from "../owners.js";
 
@@ -1545,6 +1545,34 @@ function retainedEarningsAccount(): string | null | undefined {
   return own?.code.trim() ?? null;
 }
 
+/**
+ * A balance sheet row's name, with a bank account whose only name is its id
+ * ("kea-card-4021") named as the bank lines name it.
+ */
+function sheetLabel(line: { code: string; name: string }): string {
+  const code = line.code.trim();
+  if (code !== "" && (line.name.trim() === "" || line.name.trim() === code)) {
+    const named = bankLabel(code);
+    if (named !== code) return bankWithId(named, code);
+  }
+  return balanceSheetLabel(line);
+}
+
+/**
+ * The name of the line holding earlier years' profit when no account of the
+ * entity's own takes it: an owners' word for a partnership or a rental, whose
+ * profit is its owners', and said as everyone's in the All-entities view.
+ */
+function retainedEarningsLabel(): string | undefined {
+  const model = state.ledger.entities;
+  if (model === undefined || model.entities.length < 2) return undefined;
+  if (state.entityFilter === "") return "Retained earnings (all entities)";
+  const entity = model.entities.find((e) => e.id === state.entityFilter);
+  if (entity === undefined) return undefined;
+  const company = entity.structure === "company" || (entity.structure === undefined && entity.kind === "business");
+  return company ? undefined : "Owners' equity";
+}
+
 function entityPart(
   journals: PostedJournal[],
   opening: OpeningBalances | undefined,
@@ -1826,6 +1854,7 @@ export function balanceSheetOn(date: string): ReturnType<typeof computeBalanceSh
   const company = companyBooks();
   return computeBalanceSheet({
     retainedEarningsAccount: retainedEarningsAccount(),
+    retainedEarningsLabel: retainedEarningsLabel(),
     asAt: date,
     ...(opening ? { openingBalances: opening } : {}),
     journals,
@@ -1857,6 +1886,7 @@ function balanceSheetFor(year: number) {
   const sheetAt = (date: string) =>
     computeBalanceSheet({
       retainedEarningsAccount: retainedEarningsAccount(),
+    retainedEarningsLabel: retainedEarningsLabel(),
       asAt: date,
       ...(opening ? { openingBalances: opening } : {}),
       journals,
@@ -2036,7 +2066,7 @@ function balanceSheetCsv(year: number): { text: string; name: string } {
   const amount = csvAmount();
   const rows: string[][] = [[`${reportingEntity()?.name ?? "Balance sheet"} — Balance sheet as at ${daySaid(asAt)}`], []];
   const earlierClosing = new Map<string, Cents>();
-  if (earlier !== null) for (const part of balanceSheetParts(earlier)) for (const line of part.lines) earlierClosing.set(balanceSheetLabel(line), line.closing);
+  if (earlier !== null) for (const part of balanceSheetParts(earlier)) for (const line of part.lines) earlierClosing.set(sheetLabel(line), line.closing);
   rows.push(earlier === null || earlierAt === null ? ["Account", "Opening", "Movement", `As at ${asAt}`] : ["Account", `As at ${asAt}`, `As at ${earlierAt}`, "Change"]);
   const totals: Record<string, [Cents, Cents | undefined]> = {
     [sheet.nonCurrentAssets.title]: [sheet.totalAssets, earlier?.totalAssets],
@@ -2045,10 +2075,10 @@ function balanceSheetCsv(year: number): { text: string; name: string } {
   for (const part of balanceSheetParts(sheet)) {
     rows.push([part.title]);
     for (const line of part.lines) {
-      const label = display.label(balanceSheetLabel(line));
+      const label = display.label(sheetLabel(line));
       if (earlier === null) rows.push([label, amount(line.opening), amount(line.movement), amount(line.closing)]);
       else {
-        const then = earlierClosing.get(balanceSheetLabel(line)) ?? 0;
+        const then = earlierClosing.get(sheetLabel(line)) ?? 0;
         rows.push([label, amount(line.closing), amount(then), amount(line.closing - then)]);
       }
     }
@@ -2150,7 +2180,13 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
   const { basis, fromImport } = position;
 
   const heading = document.createElement("h3");
-  heading.textContent = `Balance sheet as at ${daySaid(asAt)}` + (earlierAt === null ? "" : `, beside ${daySaid(earlierAt)}`);
+  // A year still running is not "as at" a date still to come: the figures are
+  // what is posted to date.
+  const now = localToday();
+  heading.textContent =
+    (asAt > now
+      ? `Balance sheet to date, ${daySaid(now)} (FY${year} runs to ${daySaid(asAt)})`
+      : `Balance sheet as at ${daySaid(asAt)}`) + (earlierAt === null ? "" : `, beside ${daySaid(earlierAt)}`);
   body.append(heading);
 
   if (basis === "accrual" && !fromImport) body.append(note(NO_JOURNAL_REPORT));
@@ -2255,7 +2291,7 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
         (part) => part.title === title,
       );
       const beforeByLabel = new Map<string, Cents>();
-      for (const line of before?.lines ?? []) beforeByLabel.set(balanceSheetLabel(line), line.closing);
+      for (const line of before?.lines ?? []) beforeByLabel.set(sheetLabel(line), line.closing);
       const shown = new Set<string>();
       const rowOf = (label: string, now: Cents, then: Cents, code = ""): void => {
         const row = document.createElement("tr");
@@ -2266,12 +2302,12 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
         tbody.append(row);
       };
       for (const line of lines) {
-        const label = balanceSheetLabel(line);
+        const label = sheetLabel(line);
         shown.add(label);
         rowOf(label, line.closing, beforeByLabel.get(label) ?? (0 as Cents), line.code);
       }
       for (const line of before?.lines ?? []) {
-        const label = balanceSheetLabel(line);
+        const label = sheetLabel(line);
         if (!shown.has(label) && line.closing !== 0) rowOf(label, 0 as Cents, line.closing, line.code);
       }
       if (!withTotal) return;
@@ -2288,7 +2324,7 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
 
     for (const line of lines) {
       const row = document.createElement("tr");
-      row.append(ledgerNameCell(display.label(balanceSheetLabel(line)), row, 4, () => accountLedger(line.code, { journals, opening }, reportRange(year).from, asAt, line.closing), money));
+      row.append(ledgerNameCell(display.label(sheetLabel(line)), row, 4, () => accountLedger(line.code, { journals, opening }, reportRange(year).from, asAt, line.closing), money));
       row.append(amountCell(line.opening === 0 ? "" : money(line.opening)));
       row.append(amountCell(line.movement === 0 ? "" : money(line.movement)));
       row.append(amountCell(money(line.closing)));
@@ -2338,6 +2374,29 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
   table.append(head, tbody);
   body.append(table);
 
+  // Money not coded to an account sits in the balance sheet as a suspense
+  // balance: called out, with the way to code it.
+  const uncodedLine = balanceSheetParts(sheet)
+    .flatMap((part) => part.lines)
+    .find((line) => line.code.trim() === "(uncoded)" || line.name.trim() === "(uncoded)");
+  if (uncodedLine !== undefined && uncodedLine.closing !== 0) {
+    const box = document.createElement("div");
+    box.className = "provisional-note";
+    const text = document.createElement("p");
+    text.textContent =
+      `${money(Math.abs(uncodedLine.closing))} is not coded to an account yet, and is held on the balance sheet until it is. ` +
+      "Code those bank lines on Reconcile.";
+    const code = document.createElement("button");
+    code.type = "button";
+    code.textContent = "Code them";
+    code.addEventListener("click", () => {
+      state.reconcileFilter = "todo";
+      showPage("reconcile");
+    });
+    box.append(text, code);
+    body.append(box);
+  }
+
   // As on the profit and loss: a sheet dated past today, with the year's
   // depreciation still to post estimated, where asked for.
   const estimate = depreciationEstimateFor(asAt);
@@ -2353,8 +2412,8 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
     body.append(
       note(
         "Shareholder current accounts are the director's loan, drawings and funds introduced as " +
-          "one balance, a current liability because the company owes it; retained earnings " +
-          "include the year's profit. This is how the signed statements set them out.",
+          "one balance, a current liability because the company owes it. The year's profit is shown " +
+          "as current year earnings, beside the retained earnings of earlier years. This is how the signed statements set them out.",
       ),
     );
   }
@@ -2366,7 +2425,11 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
           ? "No opening balances are needed: the general ledger brought in runs from the start."
           : "Every figure is the movement on that account since the ledger begins."
         : `Opening figures are as at ${opening.asAt}${opening.source ? ` — ${opening.source}` : ""}. ` +
-          "Movement is what the postings since then have done to each account.",
+          // Said when the movement spans more than this year, so it is not
+          // read as the year's alone.
+          (opening.asAt < taxYearStart(year)
+            ? `Movement is what the postings from ${opening.asAt} to ${asAt} have done to each account: more than this year, as the opening balances are the books' first.`
+            : "Movement is what the postings since then have done to each account."),
     ),
   );
 }
@@ -2435,7 +2498,27 @@ function trialBalanceFor(year: number) {
       rows.set(code, { accountCode: code, accountName: account.name, lines: 0, moved: 0, closing: 0, drill: code });
     }
   }
-  const listed = [...rows.values()].sort((a, b) => Math.abs(b.moved) - Math.abs(a.moved) || Math.abs(b.closing) - Math.abs(a.closing));
+  // In chart order, as an accountant reads a trial balance: assets,
+  // liabilities, equity, income, expenses, each by code. It was by size, with
+  // balance sheet and profit accounts mixed.
+  const typeOf = (code: string, name: string): string =>
+    (state.chart.find((a) => a.code.trim() === code.trim() && code.trim() !== "") ?? state.chart.find((a) => a.name.trim() === name.trim()))?.type.toLowerCase() ?? "";
+  const rank = (code: string, name: string): number => {
+    const type = typeOf(code, name);
+    if (type === "") return /bank|card|cash/i.test(name) || code === "" ? 0 : 6;
+    if (/bank|asset|receivable|inventory|prepayment|current asset|fixed|depreciat/.test(type) && !/expense/.test(type)) return 0;
+    if (/liabilit|payable|gst|tax|loan|credit card/.test(type) && !/expense/.test(type)) return 1;
+    if (/equity|retained|capital|drawing|funds/.test(type)) return 2;
+    if (/revenue|income|sales/.test(type)) return 3;
+    if (/expense|cost|overhead|depreciation/.test(type)) return 4;
+    return 5;
+  };
+  const listed = [...rows.values()].sort(
+    (a, b) =>
+      rank(a.accountCode, a.accountName) - rank(b.accountCode, b.accountName) ||
+      a.accountCode.localeCompare(b.accountCode, undefined, { numeric: true }) ||
+      a.accountName.localeCompare(b.accountName),
+  );
   return { from, to, view, journals, balance, listed };
 }
 
@@ -2452,7 +2535,7 @@ function trialBalanceCsv(year: number): { text: string; name: string } | null {
   const rows: string[][] = [
     [`${reportingEntity()?.name ?? "Trial balance"} — Trial balance at ${daySaid(to)}, ${periodHeading(year)}`],
     [],
-    [...(codes ? ["Code"] : []), "Account", "Lines", "Debit", "Credit", "Closing debit", "Closing credit"],
+    [...(codes ? ["Code"] : []), "Account", "Lines", "Net debit", "Net credit", "Closing debit", "Closing credit"],
   ];
   let debit = 0;
   let credit = 0;
@@ -2687,7 +2770,8 @@ function renderJournal(body: HTMLElement, year: number): void {
   body.append(
     tbHeading,
     note(
-      "Debit and Credit are each account's postings in the period, which the proof above adds up. Closing debit and Closing credit are the balance " +
+      "Net debit and Net credit are each account's postings in the period, netted to one side: so their totals are less than the general ledger's " +
+        "debits and credits, which count every line both ways. Closing debit and Closing credit are the balance " +
         "on the last day: balance sheet accounts from the opening balances and every posting since, income and expenses for the period, so they " +
         "agree with the balance sheet on the same day.",
     ),
@@ -2700,7 +2784,7 @@ function renderJournal(body: HTMLElement, year: number): void {
   const display = statementDisplay();
   const codes = bookSettings().hideCodes !== true;
   head.innerHTML =
-    `<tr>${codes ? "<th>Code</th>" : ""}<th>Account</th><th>Lines</th><th>Debit</th><th>Credit</th><th>Closing debit</th><th>Closing credit</th></tr>`;
+    `<tr>${codes ? "<th>Code</th>" : ""}<th>Account</th><th>Lines</th><th>Net debit</th><th>Net credit</th><th>Closing debit</th><th>Closing credit</th></tr>`;
   const tbody = document.createElement("tbody");
 
   const columns = codes ? 7 : 6;
@@ -5010,7 +5094,7 @@ function renderReportsHome(body: HTMLElement): void {
     ),
   }));
   const all = groups.flatMap((group) => group.reports);
-  const favourites = readFavourites().filter((value) => all.some((r) => r.value === value));
+  const favourites = readFavourites().filter((value) => value.startsWith("page:") || all.some((r) => r.value === value));
 
   const allYears = bookYears();
   const years = allYears.length > 0 ? allYears : [new Date().getFullYear()];
@@ -5061,14 +5145,6 @@ function renderReportsHome(body: HTMLElement): void {
     body.append(group);
   };
 
-  section(
-    "Favourites",
-    favourites
-      .map((value) => all.find((report) => report.value === value))
-      .filter((report): report is ReportEntry => report !== undefined)
-      .map(item),
-  );
-
   // Reports that are pages of their own, because they are also where the work
   // is done. They belong in this list all the same: this is where somebody looks
   // for a report, and a report that can only be found from the menu is one they
@@ -5090,7 +5166,7 @@ function renderReportsHome(body: HTMLElement): void {
       group: "Taxes and balances",
       name: "Opening balances by year",
       page: "opening",
-      about: "What every account stood at at each year end, and the position the books open from.",
+      about: "What every account stood at on each year end, and the position the books open from.",
     },
     {
       group: "Transactions",
@@ -5126,7 +5202,21 @@ function renderReportsHome(body: HTMLElement): void {
   const pageItem = (entry: (typeof elsewhere)[number]): HTMLElement => {
     const row = document.createElement("div");
     row.className = "reports-home-item";
-    const spacer = document.createElement("span");
+    // Starred like any report: these had no star, so they could not be kept
+    // at the top with the rest.
+    const key = `page:${entry.page}`;
+    const starred = favourites.includes(key);
+    const spacer = document.createElement("button");
+    spacer.type = "button";
+    spacer.className = "link-button reports-star";
+    spacer.textContent = starred ? "★" : "☆";
+    spacer.title = starred ? "Remove from favourites" : "Add to favourites";
+    spacer.setAttribute("aria-pressed", String(starred));
+    spacer.setAttribute("aria-label", `${starred ? "Remove" : "Add"} ${entry.name} ${starred ? "from" : "to"} favourites`);
+    spacer.addEventListener("click", () => {
+      writeFavourites(starred ? favourites.filter((value) => value !== key) : [...favourites, key]);
+      redraw("reports");
+    });
     const link = document.createElement("button");
     link.type = "button";
     link.className = "link-button reports-open";
@@ -5139,6 +5229,21 @@ function renderReportsHome(body: HTMLElement): void {
     row.append(spacer, link, about);
     return row;
   };
+
+  section(
+    "Favourites",
+    favourites
+      .map((value): HTMLElement | null => {
+        if (value.startsWith("page:")) {
+          const entry = elsewhere.find((e) => `page:${e.page}` === value);
+          return entry === undefined ? null : pageItem(entry);
+        }
+        const report = all.find((r) => r.value === value);
+        return report === undefined ? null : item(report);
+      })
+      .filter((row): row is HTMLElement => row !== null),
+  );
+
 
   /**
    * Everything at once, for a spreadsheet.
@@ -5531,6 +5636,13 @@ export function renderReportsPage(): void {
 
   const chosenYearNow = Number($<HTMLSelectElement>("report-year").value) || years[0];
   drawPeriodControls(chosenYearNow, kind);
+  const backwards = customRangeBackwards();
+  if (backwards !== null) {
+    const warn = note(`The end date, ${backwards.to}, is before the start date, ${backwards.from}. Choose an end date on or after the start.`);
+    warn.classList.add("journal-out");
+    body.append(warn);
+    return;
+  }
 
   // Built from the coding, so said plainly when some of it is still only a
   // suggestion. Not held back: the figures are more useful with the likely
@@ -5741,7 +5853,47 @@ export function renderReportsPage(): void {
     `${title} — Profit and Loss, ${periodHeading(year)} (${how})` +
     (columnsBy !== "" ? `, by ${columnsBy}` : comparing() ? ", beside a year earlier" : "");
   body.append(heading);
+  // Money not coded to any account is in no profit figure: said at the top,
+  // beside the provisional note, with the way to code it. It was only inside
+  // the folded list at the foot.
+  {
+    const uncodedRow = report.unclassified.find((line) => line.code.trim().startsWith("(uncoded)"));
+    const count = report.uncoded.count + (uncodedRow?.count ?? 0);
+    const amount = report.uncoded.gross + (uncodedRow?.net ?? 0);
+    if (count > 0) {
+      const box = document.createElement("div");
+      box.className = "provisional-note";
+      const text = document.createElement("p");
+      text.textContent =
+        `${count} bank line${count === 1 ? "" : "s"} in ${periodHeading(year)}, ${statementDisplay().money(Math.abs(amount))} in all, ` +
+        `${count === 1 ? "is" : "are"} not coded to an account yet, so ${count === 1 ? "it is" : "they are"} not in this profit figure.`;
+      const code = document.createElement("button");
+      code.type = "button";
+      code.textContent = "Code them";
+      code.addEventListener("click", () => {
+        state.reconcileFilter = "todo";
+        showPage("reconcile");
+      });
+      box.append(text, code);
+      body.append(box);
+    }
+  }
   if (columnsBy !== "") {
+    // A finished year's depreciation is posted as one journal at its end, so
+    // by month it all lands in the last month: said, so that month's loss is
+    // not misread.
+    const range = reportRange(year);
+    const yearEndDep = postedJournals({ includeProvisional: false }).filter(
+      (j) => j.source === "depreciation" && j.date === taxYearEnd(year) && j.date >= range.from && j.date <= range.to,
+    );
+    if (yearEndDep.length > 0) {
+      body.append(
+        note(
+          `Depreciation for FY${year} was posted as one journal on ${taxYearEnd(year)}, so it all shows in the last ${columnsBy}, ` +
+            "not spread across the year.",
+        ),
+      );
+    }
     renderPlColumns(body, year, columnsBy);
     return;
   }
@@ -5764,14 +5916,26 @@ export function renderReportsPage(): void {
 
   // The same period a year earlier, when asked for: built the same way, on
   // the same basis, entity and GST choice, so the two columns are alike.
-  const prior = comparing() ? currentReport(earlierRange(year)) : null;
+  const asked = comparing() ? currentReport(earlierRange(year)) : null;
+  // An earlier period the books hold nothing for is said once, not shown as a
+  // column of zeros beside "change = the whole amount".
+  const priorEmpty =
+    asked !== null &&
+    asked.report.totalIncome === 0 && asked.report.totalExpenses === 0 &&
+    state.ledger.transactions.every((t) => t.date < earlierRange(year).from || t.date > earlierRange(year).to);
+  if (priorEmpty) {
+    const was = earlierRange(year);
+    body.append(note(`No books for ${wholeYear(year) ? `FY${year - 1}` : periodSaid(was)}, so there is nothing to compare with.`));
+  }
+  const prior = priorEmpty ? null : asked;
   const priorGrouped = prior === null ? null : groupProfitAndLoss(prior.report, reportLookups().classOf);
   if (prior !== null) {
     const head = document.createElement("thead");
     const was = earlierRange(year);
+    // The same style both sides: FY2026 beside FY2025 for whole years.
     head.innerHTML =
       `<tr><th>Account</th><th></th><th>${escapeHtml(periodHeading(year))}</th>` +
-      `<th>${escapeHtml(periodSaid(was))}</th><th>Change</th></tr>`;
+      `<th>${escapeHtml(wholeYear(year) ? `FY${year - 1}` : periodSaid(was))}</th><th>Change</th></tr>`;
     table.append(head);
   }
 
@@ -5919,8 +6083,8 @@ export function renderReportsPage(): void {
     body.append(h);
     body.append(
       note(
-        "Balance sheet accounts, showing the year's movement. Set a type on Entities & accounts " +
-          "for any marked \"No account type set\".",
+        "Balance sheet accounts, showing the year's movement, debits as positive: money into a bank " +
+          "account is a positive figure. Set a type on Entities & accounts for any marked \"No account type set\".",
       ),
     );
     const other = document.createElement("table");
@@ -5931,7 +6095,7 @@ export function renderReportsPage(): void {
       const name = document.createElement("td");
       // A bank account comes as its id and its name ("csvdata CSVData"): named once.
       const [first = "", ...rest] = line.code.split(" ");
-      name.textContent = rest.length > 0 ? balanceSheetLabel({ code: first, name: rest.join(" ") }) : line.code;
+      name.textContent = rest.length > 0 ? sheetLabel({ code: first, name: rest.join(" ") }) : line.code;
       name.className = "report-name";
       const role = document.createElement("td");
       role.textContent = roleOf(line.code);
@@ -5940,7 +6104,9 @@ export function renderReportsPage(): void {
       n.textContent = String(line.count);
       n.className = "report-count";
       const amount = document.createElement("td");
-      amount.textContent = money(line.net);
+      // Turned round from the profit report's credit-positive sign, so a bank
+      // account that took the rent in shows it as money in.
+      amount.textContent = money(-line.net);
       amount.className = "report-amount";
       tr.append(name, role, n, amount);
       otherBody.append(tr);
@@ -6560,6 +6726,7 @@ function cashForecastFigures(today: string): { bank: number; buckets: ReturnType
   const opening = state.ledger.openingBalances;
   const sheet = computeBalanceSheet({
     retainedEarningsAccount: retainedEarningsAccount(),
+    retainedEarningsLabel: retainedEarningsLabel(),
     asAt: today,
     ...(opening ? { openingBalances: opening } : {}),
     journals: postedJournals(),
@@ -6744,7 +6911,7 @@ function renderGeneralLedger(body: HTMLElement, year: number): void {
   body.append(
     note(
       `${rows.length} lines from ${journals.length} entries, ` +
-        `${formatAmount(totals.debit)} debits against ${formatAmount(totals.credit)} credits.`,
+        `${booksMoney(totals.debit)} debits against ${booksMoney(totals.credit)} credits.`,
     ),
   );
 
@@ -6772,7 +6939,7 @@ function renderGeneralLedger(body: HTMLElement, year: number): void {
   // One account, or words anywhere in a line: a year's ledger is thousands of
   // lines, and the first 300 were all anybody could see of it here.
   const accountLabel = (row: (typeof rows)[number]): string =>
-    row.accountCode ? balanceSheetLabel({ code: row.accountCode, name: row.accountName }) : row.accountName;
+    row.accountCode ? sheetLabel({ code: row.accountCode, name: row.accountName }) : row.accountName;
   const accounts = [...new Set(rows.map(accountLabel))].sort((a, b) => a.localeCompare(b));
   const bar = document.createElement("div");
   bar.className = "toolbar";
@@ -6836,9 +7003,11 @@ function renderGeneralLedger(body: HTMLElement, year: number): void {
       tr.append(nameCell(first ? row.narration : ""));
       tr.append(nameCell(accountLabel(row)));
       tr.append(nameCell(row.description));
-      tr.append(amountCell(row.debit === 0 ? "" : formatAmount(row.debit)));
-      tr.append(amountCell(row.credit === 0 ? "" : formatAmount(row.credit)));
-      tr.append(nameCell(ledgerTaxWords(row.taxType)));
+      tr.append(amountCell(row.debit === 0 ? "" : booksMoney(row.debit)));
+      tr.append(amountCell(row.credit === 0 ? "" : booksMoney(row.credit)));
+      const tax = nameCell(ledgerTaxWords(row.taxType));
+      if (row.taxType !== "" && row.taxType !== "NONE") tax.title = row.taxType;
+      tr.append(tax);
       tbody.append(tr);
     }
     table.append(tbody);
@@ -6881,7 +7050,8 @@ let glShowAll = false;
  */
 function ledgerTaxWords(code: string): string {
   if (code === "NONE" || code === "") return "";
-  if (booksCountry().id === "nz") return code;
+  // Said in words in New Zealand too: OUTPUT2 and INPUT2 are Xero's codes,
+  // not what anybody reading the ledger calls them.
   if (noSalesTax()) return "";
   if (/^OUTPUT/i.test(code)) return taxTypeLabel("15% GST on Income");
   if (/^INPUT/i.test(code)) return taxTypeLabel("15% GST on Expenses");
@@ -7038,6 +7208,7 @@ function accountantPackage(year: number): { name: string; data: Uint8Array }[] {
     // Set out as the balance sheet report is.
     const sheet = computeBalanceSheet({
       retainedEarningsAccount: retainedEarningsAccount(),
+    retainedEarningsLabel: retainedEarningsLabel(),
       asAt: to,
       ...(opening ? { openingBalances: opening } : {}),
       journals: reportPostings(),
@@ -7049,7 +7220,7 @@ function accountantPackage(year: number): { name: string; data: Uint8Array }[] {
     });
     const sheetRows: (string | number)[][] = [[`Balance sheet as at ${to}`], ["Section", "Account", "Opening", "Movement", "Closing"]];
     for (const part of [sheet.currentAssets, sheet.nonCurrentAssets, sheet.currentLiabilities, sheet.nonCurrentLiabilities, sheet.equity]) {
-      for (const line of part.lines) sheetRows.push([part.title, balanceSheetLabel(line), cents(line.opening), cents(line.movement), cents(line.closing)]);
+      for (const line of part.lines) sheetRows.push([part.title, sheetLabel(line), cents(line.opening), cents(line.movement), cents(line.closing)]);
       sheetRows.push([part.title, "Total", "", "", cents(part.total)]);
     }
     sheetRows.push(["", "Net assets", "", "", cents(sheet.netAssets)], ["", "Total equity", "", "", cents(sheet.totalEquity)]);
