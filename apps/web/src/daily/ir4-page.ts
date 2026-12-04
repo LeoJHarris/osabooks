@@ -185,16 +185,28 @@ export function renderIr4Page(): void {
     warn.className = "warning";
     warn.textContent =
       `Not in these figures yet: ${missing.join(" and ")} up to this year's end, worked out but not posted. ` +
-      "Post them under Immutable General Ledger in Settings, or depreciation on Fixed assets, before filing. ";
-    const go = document.createElement("button");
-    go.type = "button";
-    go.className = "link-button";
-    go.textContent = "Open Settings";
-    go.addEventListener("click", () => {
-      showPage("settings");
-      document.getElementById("immutable-ledger")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    warn.append(go);
+      "Post them before filing: depreciation on Fixed assets, the year-end adjustments under Immutable General Ledger in Settings. ";
+    const link = (label: string, open: () => void): HTMLButtonElement => {
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "link-button";
+      go.textContent = label;
+      go.addEventListener("click", open);
+      return go;
+    };
+    if (dep !== null) {
+      warn.append(link("Open Fixed assets", () => {
+        showPage("assets");
+        document.getElementById("post-depreciation")?.focus();
+      }));
+    }
+    if (ye !== null && ye.year === year) {
+      if (dep !== null) warn.append(" ");
+      warn.append(link("Open Settings", () => {
+        showPage("settings");
+        document.getElementById("immutable-ledger")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }));
+    }
     body.append(warn);
   }
 

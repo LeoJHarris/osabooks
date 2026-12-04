@@ -88,6 +88,10 @@ function dollars(cents: number): string {
   return signedMoney(cents);
 }
 
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -161,14 +165,26 @@ export function actionItems(): ActionItem[] {
   }
 
   // Runs the immutable ledger posts only when asked (Principle P5): until then
-  // every report leaves them out, and nothing else says so.
-  const runs: string[] = [];
-  let runCount = 0;
+  // every report leaves them out, and nothing else says so. Depreciation is
+  // posted where the assets are; the others in Settings.
   const depreciation = depreciationWaiting(now);
   if (depreciation !== null) {
-    runCount += depreciation.count;
-    runs.push(depreciationWaitingSaid(depreciation, dollars));
+    items.push({
+      key: "depreciation-to-post",
+      what: "Depreciation not posted",
+      count: depreciation.count,
+      urgency: "amber",
+      detail:
+        `${capitalised(depreciationWaitingSaid(depreciation, dollars))}. It is worked out from the fixed-asset register, ` +
+        "but reports leave it out until posted: post it on Fixed assets.",
+      go: () => {
+        showPage("assets");
+        document.getElementById("post-depreciation")?.focus();
+      },
+    });
   }
+  const runs: string[] = [];
+  let runCount = 0;
   const revaluation = fxRevaluationWaiting(now);
   if (revaluation !== null) {
     runCount += revaluation.count;
@@ -186,9 +202,9 @@ export function actionItems(): ActionItem[] {
       count: runCount,
       urgency: "amber",
       detail:
-        `${runs.join("; ")}. ${runs.length === 1 ? "This is" : "These are"} worked out from the fixed-asset register, ` +
-        "the exchange rates and the year's figures, but reports leave them out until posted. Post them under " +
-        "Immutable General Ledger in Settings.",
+        `${runs.join("; ")}. ${runs.length === 1 ? "This is" : "These are"} worked out from the exchange rates ` +
+        "and the year's figures, but reports leave them out until posted. Post them under Immutable General " +
+        "Ledger in Settings.",
       go: () => {
         showPage("settings");
         document.getElementById("immutable-ledger")?.scrollIntoView({ behavior: "smooth", block: "start" });

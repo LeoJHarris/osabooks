@@ -3846,6 +3846,17 @@ export function depreciationWaiting(asAt: IsoDate): RunWaiting | null {
   );
 }
 
+/** The latest date depreciation is posted to, for saying how far it reaches. */
+export function depreciationPostedThrough(): IsoDate | undefined {
+  const posted = state.ledger.posted;
+  if (posted?.migratedAt === undefined) return undefined;
+  let latest: IsoDate | undefined;
+  for (const entry of activeEntries(posted)) {
+    if (entry.source === "depreciation" && (latest === undefined || entry.date > latest)) latest = entry.date;
+  }
+  return latest;
+}
+
 /** Depreciation waiting, in words: an amount to post, or one to take back where assets were removed or changed. */
 export function depreciationWaitingSaid(waiting: RunWaiting, money: (cents: number) => string): string {
   return waiting.amount >= 0
