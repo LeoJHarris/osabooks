@@ -5,7 +5,7 @@ import { booksCurrency, booksMoney, noSalesTax, gstPercent } from "../country.js
 import { $, state } from "../state.js";
 import { save as saveLedger, savePart } from "../store.js";
 import { note, tellOnPage } from "../ui.js";
-import { numberingFor } from "../book-settings.js";
+import { bookSettings, numberingFor } from "../book-settings.js";
 import { findContact, nextInvoiceNumber, parseAmount, timeInvoiceLines, timeValue, unbilledTime, localToday } from "@nzosa/core";
 import type { Invoice, TimeEntry } from "@nzosa/core";
 
@@ -45,12 +45,16 @@ function hoursSaid(hours: number): string {
   return Number.isInteger(hours) ? String(hours) : hours.toFixed(2);
 }
 
-/** "Net 30" as 30 days; 30 days when the terms say nothing readable. */
+/**
+ * "Net 30" as 30 days. When the customer's terms say nothing readable, the
+ * books' own "Invoices due" setting, as an invoice typed by hand uses; 30
+ * days only when that is not set either.
+ */
 function termsDays(customer: string): number {
   const terms = findContact(state.ledger.contacts ?? [], customer)?.terms ?? "";
   if (/receipt/i.test(terms)) return 0;
   const days = /(\d+)/.exec(terms);
-  return days !== null ? Number(days[1]) : 30;
+  return days !== null ? Number(days[1]) : (bookSettings().invoiceDueDays ?? 30);
 }
 
 function addDays(iso: string, days: number): string {

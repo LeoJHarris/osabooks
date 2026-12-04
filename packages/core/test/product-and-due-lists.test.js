@@ -66,3 +66,18 @@ test("a bill with no number is found by vendor, date and amount, as QuickBooks' 
   const { invoices } = applyDueDates([bill("BILL-1", "2026-08-04", 8644), bill("BILL-2", "2026-09-02", 11409)], dates);
   assert.deepEqual(invoices.map((i) => i.due), ["2026-09-03", null]);
 });
+
+test("a negative cost is not taken from a products list; a negative price (a discount) is", () => {
+  const list = [
+    "ID,Name,Type,Description,Rate,Cost,Taxable",
+    "2,Garden gnome,inventory,Painted gnome,25.00,-9.50,Y",
+    "4,Loyalty discount,service,,-5.00,,N",
+  ].join("\n");
+  assert.deepEqual(
+    parseProductList(list).map((p) => [p.item.name, p.item.price, p.item.unitCost]),
+    [
+      ["Garden gnome", 2500, undefined],
+      ["Loyalty discount", -500, undefined],
+    ],
+  );
+});

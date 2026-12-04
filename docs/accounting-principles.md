@@ -25,6 +25,7 @@
 
 ## P4. Settings Affect the Future Only
 - Changing rules, chart account names/types, GST registration, payroll account mappings, fixed asset rates/methods/disposal accounts, FX rates, item inventory/COGS accounts, or entity ownership shares **never** retroactively alters already-posted GL entries.
+- **Exception, account type (as Xero):** an account's type decides only where reports place it, so reports read the chart's *current* type for every date, past and future, locked periods included. The person is warned of exactly that before the change. The posted entries themselves are not touched, and the `accountType` frozen on each line is kept (it is used only for an account no longer in the chart). GST returns are unaffected: they are worked out from each line's frozen tax treatment, and returns marked as filed keep their figures.
 - No fuzzy name-matching heuristics (such as `bestAccountMatch()`) may decide historical postings on read; accounts are chosen explicitly and frozen at posting time.
 - Applying a setting change to past unlocked periods requires an explicit, user-confirmed **Reverse & Re-post** action with a full audit trail.
 
@@ -72,6 +73,6 @@
 Before merging any accounting or storage change, verify:
 - [ ] All new/changed postings commit balanced integer-cent `LedgerEntry` records (`P1`, `P2`)
 - [ ] No in-place mutation or deletion of posted entries — corrections use `reverseEntries` / `reverseAndRepost` (`P3`)
-- [ ] Changing settings/chart/rates/rules does not retroactively alter posted balances (`P4`, `P5`)
+- [ ] Changing settings/chart/rates/rules does not retroactively alter posted balances (`P4`, `P5`); an account *type* change moves the account in every report, after a warning, as P4's exception says
 - [ ] Lock dates reject writes on both client and server without swallowing errors (`P6`)
 - [ ] `npm test` (including `accounting-principles.test.js`) passes with 0 failures

@@ -272,3 +272,22 @@ test("Monthly Budgets: exact cent split and month-by-month + YTD variance", () =
   assert.equal(sales.ytdActual, 120000);
   assert.equal(sales.ytdVariance, -80000);
 });
+
+test("cash flow: accounts whose names differ only in capitals are one row, under the first spelling", () => {
+  const bank = (id, code, name, amount) => ({
+    transactionId: id, date: "2026-04-10", narration: id, source: "bank", taxBasis: "both",
+    lines: [
+      { accountCode: "bnz-1", accountName: "BNZ Main", amount: -amount, taxType: "NONE", description: "" },
+      { accountCode: code, accountName: name, amount, taxType: "NONE", description: "" },
+    ],
+  });
+  const cf = cashFlowFromJournals({
+    journals: [bank("a", "473RL", "Repairs and maintenance", 2000), bank("b", "473KC", "Repairs and Maintenance", 3000)],
+    period: { from: "2026-04-01", to: "2026-04-30" },
+    banks: new Set(["bnz-1"]),
+    typeOf: () => "Expense",
+    opening: { asAt: "2026-04-01", accounts: { "bnz-1": 10000 } },
+  });
+  const op = cf.sections.find((s) => s.activity === "operating");
+  assert.deepEqual(op.lines, [{ label: "Repairs and maintenance", amount: -5000 }]);
+});

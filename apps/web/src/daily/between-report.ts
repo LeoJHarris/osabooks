@@ -1,4 +1,4 @@
-import { betweenEntities } from "../books.js";
+import { betweenEntities, shareholderClosings } from "../books.js";
 import { state } from "../state.js";
 import { showPage } from "../app.js";
 import { amountCell, nameCell, note } from "../ui.js";
@@ -59,7 +59,7 @@ export function renderBetweenReport(body: HTMLElement, year: number): void {
   }
 
   // What is still to be paid between them: loans, and current accounts.
-  const owed = owedBetween(journals, accounts, model, to);
+  const owed = owedBetween(journals, accounts, model, to, shareholderClosings(to));
   const owedHeading = document.createElement("h4");
   owedHeading.textContent = `Still to be paid, at ${taxYearEndSaid(year)}`;
   body.append(owedHeading);

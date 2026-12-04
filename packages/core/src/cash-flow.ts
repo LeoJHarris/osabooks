@@ -260,6 +260,7 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
   const openAt = options.opening?.asAt;
 
   const sums = new Map<string, { activity: CashFlowActivity; amount: number }>();
+  const spelled = new Map<string, string>();
   let netChange = 0;
   // Bank lines not coded yet post to no account: counted in operating, and
   // said, as the statement from bank lines says them.
@@ -309,9 +310,15 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
         label = options.nameOf?.(line.accountCode) ?? line.accountName ?? line.accountCode;
         activity = cashFlowActivity(options.typeOf(line.accountCode), label);
       }
-      const held = sums.get(label) ?? { activity, amount: 0 };
+      // One row for names that differ only in capitals or spacing --
+      // "Repairs and maintenance" and "Repairs and Maintenance" across two
+      // entities -- under the first spelling met.
+      const key = `${activity}|${label.trim().replace(/\s+/g, " ").toLowerCase()}`;
+      const spelling = spelled.get(key) ?? label;
+      spelled.set(key, spelling);
+      const held = sums.get(spelling) ?? { activity, amount: 0 };
       held.amount += cashImpact;
-      sums.set(label, held);
+      sums.set(spelling, held);
     }
   }
 

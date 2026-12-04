@@ -109,3 +109,44 @@ test("undoing a stock adjustment restores stockAdjustments without overwriting s
   assert.deepEqual(undone.stockAdjustments, beforeAdj);
   assert.deepEqual(undone.stockCounts, counts);
 });
+
+test("the move to the immutable General Ledger cannot be undone, including events already recorded", () => {
+  const upgrade = {
+    id: "2026-12-04T17:23:15.000Z-0001", at: "2026-12-04T17:23:15.000Z", who: "unattributed", kind: "settings",
+    summary: "Upgraded to immutable General Ledger (124 entries, 0c parity)", before: null, after: { count: 124 },
+  };
+  assert.equal(canReverse([upgrade], upgrade).ok, false);
+  // Known by its shape too, whatever the summary says.
+  const reworded = { ...upgrade, summary: "something else" };
+  assert.equal(canReverse([reworded], reworded).ok, false);
+  // An ordinary first setting is still undoable.
+  const first = { ...upgrade, summary: "Invoices due 20 days", before: {}, after: { invoiceDueDays: 20 } };
+  assert.deepEqual(canReverse([first], first), { ok: true });
+});
+
+test("undoing a credit note's link takes away only that link, and never puts a blank invoice in the books", async () => {
+  const { reverse: undoIt } = await import(pathToFileURL(bundle).href);
+  const invoice = { kind: "sales", number: "INV-1015", contact: "The Roastery Bar", status: "Awaiting Payment" };
+  const note = { kind: "sales", number: "CN-1", contact: "The Roastery Bar", status: "Awaiting Payment" };
+  // Linked since, by another change: must survive the undo.
+  const ledger = { transactions: [], invoices: [invoice, note], creditNotes: { "sales:CN-1": "sales:INV-1015", "sales:CN-2": "sales:INV-1009" } };
+  // As older books recorded it: an "invoice" event holding the link map.
+  const old = {
+    id: "1", at: "1", who: "x", kind: "invoice", targetId: "CN-1", summary: "CN-1 credits INV-1015",
+    before: {}, after: { "sales:CN-1": "sales:INV-1015" },
+  };
+  const undone = undoIt(ledger, old);
+  assert.equal(undone.invoices.length, 2);
+  assert.deepEqual(undone.creditNotes, { "sales:CN-2": "sales:INV-1009" });
+  // The kind it is recorded under now does the same.
+  const fresh = undoIt(ledger, { ...old, kind: "creditNoteLinks" });
+  assert.deepEqual(fresh.creditNotes, { "sales:CN-2": "sales:INV-1009" });
+  // Undoing "credits nothing" puts the old link back.
+  const cleared = undoIt({ ...ledger, creditNotes: {} }, { ...old, kind: "creditNoteLinks", before: { "sales:CN-1": "sales:INV-1015" }, after: {} });
+  assert.deepEqual(cleared.creditNotes, { "sales:CN-1": "sales:INV-1015" });
+  // Creating the note waits for its link to be undone first, old event or new.
+  const created = { id: "0", at: "0", who: "x", kind: "invoice", targetId: "CN-1", summary: "Created CN-1", before: null, after: note };
+  assert.equal(canReverse([old, created], created).ok, false);
+  assert.equal(canReverse([{ ...old, kind: "creditNoteLinks" }, created], created).ok, false);
+  assert.deepEqual(canReverse([{ ...old, kind: "creditNoteLinks", reverted: true }, created], created), { ok: true });
+});

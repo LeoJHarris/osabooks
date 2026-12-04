@@ -83,10 +83,17 @@ export function propertyCarePanel(entityId: string, rerender: () => void): HTMLE
 
   const ticks = document.createElement("div");
   ticks.className = "property-care-ticks";
+  // The Healthy Homes standards are for residential tenancies only: not
+  // offered for a commercial property. A tick saved before stays in the data.
+  const kind = state.ledger.entities?.entities.find((e) => e.id === entityId)?.kind;
+  if (kind !== "commercial") {
+    ticks.append(
+      tick("Healthy Homes current", care.healthyHomes, (value) =>
+        save({ ...care, healthyHomes: value }, `Healthy Homes ${value.current ? "ticked" : "unticked"}`),
+      ),
+    );
+  }
   ticks.append(
-    tick("Healthy Homes current", care.healthyHomes, (value) =>
-      save({ ...care, healthyHomes: value }, `Healthy Homes ${value.current ? "ticked" : "unticked"}`),
-    ),
     tick("Insurance provided", care.insured, (value) =>
       save({ ...care, insured: value }, `Insurance ${value.current ? "ticked" : "unticked"}`),
     ),

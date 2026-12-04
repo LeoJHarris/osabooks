@@ -21,6 +21,8 @@ import {
   fxRevaluationWaiting,
   yearEndWaiting,
   postedJournals,
+  shareholderClosings,
+  shareholderPositions,
 } from "../books.js";
 import { DIRECTORY_VIA, aiSuggestionFor, suggestFromDirectory } from "../ai.js";
 import { feedTieNow } from "./opening-balances.js";
@@ -38,8 +40,8 @@ import { codingReconciliationWaiting, unmatchedReferenceWaiting } from "../migra
 import { bankLinkState, setupSteps } from "../migrate/setup-wizard.js";
 import { $, state } from "../state.js";
 import { amountCell, nameCell, note } from "../ui.js";
-import { accountEntityKey, banksNeedingOwner, emptyEntityModel, overdrawnCurrentAccounts, owedBetween, gstDueDate, gstPeriods, isCreditNote, isPosted, matchInvoices, storedFor, overdueTasks, endedWithMoneyLeft, grantOpen, reportsDue, localToday } from "@nzosa/core";
-import type { IsoDate } from "@nzosa/core";
+import { accountEntityKey, banksNeedingOwner, emptyEntityModel, owedBetween, gstDueDate, gstPeriods, isCreditNote, isPosted, matchInvoices, storedFor, overdueTasks, endedWithMoneyLeft, grantOpen, reportsDue, localToday } from "@nzosa/core";
+import type { Cents, IsoDate } from "@nzosa/core";
 import { booksLocale, moneyPlaces, signedMoney } from "../country.js";
 import { booksCountry, noSalesTax } from "../country.js";
 import { societyFiguresEntered } from "./society-report-page.js";
@@ -449,13 +451,18 @@ export function actionItems(): ActionItem[] {
     }
   }
 
-  const overdrawnPeople = new Set<string>();
   {
     const finished = taxYearOf(localToday()) - 1;
-    const { journals, accounts } = betweenEntities();
     const model = state.ledger.entities ?? emptyEntityModel();
-    const overdrawn = overdrawnCurrentAccounts(journals, accounts, taxYearEnd(finished) as IsoDate);
-    for (const o of overdrawn) overdrawnPeople.add(o.person);
+    // Each shareholder's whole current account, as the Shareholder current
+    // accounts report gives it for the IR4: their own account and their share
+    // of the joint ones, opening balances included. The between-entity lines
+    // alone said a shareholder owed the company when it owed them.
+    const overdrawn = shareholderPositions(taxYearStart(finished) as IsoDate, taxYearEnd(finished) as IsoDate).flatMap((company) =>
+      company.parts
+        .filter((part) => part.closing < 0)
+        .map((part) => ({ entityId: company.entityId, person: part.name, amount: -part.closing as Cents })),
+    );
     if (overdrawn.length > 0) {
       const nameOf = (id: string): string => model.entities.find((e) => e.id === id)?.name ?? id;
       items.push({
@@ -479,7 +486,10 @@ export function actionItems(): ActionItem[] {
     // A shareholder's overdrawn current account is the item above, with its own
     // advice; said again here, it was told to pay "between their bank
     // accounts", which a shareholder does not have in these books.
-    const owed = owedBetween(journals, accounts, model, today()).filter((o) => !overdrawnPeople.has(o.from) && !overdrawnPeople.has(o.to));
+    // A shareholder's current account is not an action here: overdrawn, it is
+    // the item above, with its own advice; in credit, it needs none (as the
+    // Shareholder current accounts report says).
+    const owed = owedBetween(journals, accounts, model, today(), shareholderClosings(today())).filter((o) => o.kind !== "current");
     if (owed.length > 0) {
       const said = owed
         .slice(0, 3)

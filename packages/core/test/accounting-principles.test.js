@@ -475,7 +475,7 @@ test("P10: postLedger routes cross-date transfers via the chart's in-transit acc
   assert.equal(fin.lines.length, 0);
 });
 
-test("P4/P8/P9: toPostedJournal preserves frozen accountType, entityId, claimIn and Balance Sheet honours frozen accountType", async () => {
+test("P4/P8/P9: toPostedJournal preserves frozen accountType, entityId, claimIn; the Balance Sheet places by the chart's current type", async () => {
   const { emptyPostedPart, commitEntries, postedPartToJournals, computeBalanceSheet } = await import("../dist/index.js");
   const posted = commitEntries(emptyPostedPart("2026-04-01T00:00:00Z"), [{
     sourceRef: "tx:frozen-1",
@@ -495,12 +495,21 @@ test("P4/P8/P9: toPostedJournal preserves frozen accountType, entityId, claimIn 
   assert.equal(journals[0].lines[1].accountType, "Fixed Asset");
   assert.equal(journals[0].lines[1].entityId, "ent-1");
 
-  // Even if the user later changes account 710's type in the live chart to Expense,
-  // Balance Sheet must still classify the frozen entry as a Non-Current / Fixed Asset.
+  // P4's exception, as Xero: the account type decides where reports place an
+  // account, for every date. Changed to Expense in the chart, 710 leaves the
+  // fixed assets and its 1,000.00 is in the period's profit instead; the
+  // posted entry itself still carries "Fixed Asset".
   const mutatedChart = [{ code: "710", name: "Equipment", type: "Expense" }];
   const bs = computeBalanceSheet({ asAt: "2026-05-31", journals, chart: mutatedChart });
   assert.equal(bs.imbalance, 0);
-  assert.ok(bs.nonCurrentAssets.lines.some((l) => l.code === "710" && l.closing === 100000));
+  assert.ok(!bs.nonCurrentAssets.lines.some((l) => l.code === "710"));
+  assert.equal(journals[0].lines[1].accountType, "Fixed Asset");
+  // As it was posted, with the chart unchanged, it is a fixed asset.
+  const asPosted = computeBalanceSheet({ asAt: "2026-05-31", journals, chart: [{ code: "710", name: "Equipment", type: "Fixed Asset" }] });
+  assert.ok(asPosted.nonCurrentAssets.lines.some((l) => l.code === "710" && l.closing === 100000));
+  // An account no longer in the chart falls back to the type frozen on its lines.
+  const gone = computeBalanceSheet({ asAt: "2026-05-31", journals, chart: [] });
+  assert.ok(gone.nonCurrentAssets.lines.some((l) => l.code === "710" && l.closing === 100000));
 });
 
 test("P8: gstReturnFromPosted computes Boxes 5-15 from frozen posted entries with late claimIn, entity filter & refunds", async () => {

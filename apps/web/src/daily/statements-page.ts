@@ -4,7 +4,7 @@ import { booksMoney, booksCurrency } from "../country.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { download, note } from "../ui.js";
-import { beginningBalance, clearedLines, parseAmount, reconciliationFigures, spreadsheetCell } from "@nzosa/core";
+import { beginningBalance, clearedLines, localToday, parseAmount, reconciliationFigures, spreadsheetCell } from "@nzosa/core";
 import type { BankReconciliation, IsoDate, Transaction } from "@nzosa/core";
 
 /**
@@ -42,6 +42,15 @@ function looksLikeCard(id: string): boolean {
 
 function opening(id: string): number {
   return state.ledger.openingBalances?.accounts?.[id] ?? 0;
+}
+
+/**
+ * The day of a stored moment, where the person is: the moment is kept in UTC,
+ * so its first ten characters are yesterday in New Zealand until about noon.
+ */
+function dayOf(at: string): string {
+  const when = new Date(at);
+  return Number.isNaN(when.getTime()) ? at.slice(0, 10) : localToday(when);
 }
 
 export function renderStatements(): void {
@@ -86,6 +95,8 @@ export function renderStatements(): void {
   });
   const date = document.createElement("input");
   date.type = "date";
+  date.setAttribute("aria-label", "Date of the statement");
+  date.title = "Date of the statement";
   date.value = statementDate;
   date.addEventListener("change", () => {
     statementDate = date.value;
@@ -95,6 +106,7 @@ export function renderStatements(): void {
   balance.type = "text";
   balance.inputMode = "decimal";
   balance.placeholder = "Ending balance on the statement";
+  balance.setAttribute("aria-label", "Ending balance on the statement");
   balance.value = balanceText;
   balance.addEventListener("input", () => {
     balanceText = balance.value;
@@ -267,7 +279,7 @@ export function renderStatements(): void {
       const li = document.createElement("li");
       li.textContent =
         `${r.statementDate}: ${booksMoney(r.statementBalance)}${r.owed ? " owed" : ""}, ${r.cleared.length} lines` +
-        `${r.by !== undefined ? `, by ${r.by}` : ""}${r.finishedAt !== undefined ? ` on ${r.finishedAt.slice(0, 10)}` : ""} `;
+        `${r.by !== undefined ? `, by ${r.by}` : ""}${r.finishedAt !== undefined ? ` on ${dayOf(r.finishedAt)}` : ""} `;
       // The lines it cleared: what the statement was agreed with.
       const lines = document.createElement("details");
       lines.className = "statement-lines";

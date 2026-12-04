@@ -58,6 +58,7 @@ export function sources(from: string, to: string): Source[] {
     state.chart.filter((a) => isProfitAndLossType(a.type)).map((a) => [a.code.trim(), `${a.code} ${a.name}`.trim()]),
   );
   const out = new Map<string, Source>();
+  const narrations = new Map<string, string[]>();
   for (const journal of postedJournals()) {
     if (journal.date < from || journal.date > to) continue;
     let net = 0;
@@ -74,6 +75,19 @@ export function sources(from: string, to: string): Source[] {
     one.net += net;
     for (const name of touched) if (!one.accounts.includes(name)) one.accounts.push(name);
     out.set(id, one);
+    const said = narrations.get(id) ?? [];
+    if (!said.includes(journal.narration)) said.push(journal.narration);
+    narrations.set(id, said);
+  }
+  // One source posted as several journals -- a month's depreciation is one a
+  // asset -- is named for all of them, not the first: eight rows read
+  // "Depreciation — Computer Equipment" though each was every asset's.
+  for (const [id, said] of narrations) {
+    const one = out.get(id);
+    if (one === undefined || said.length < 2) continue;
+    const head = (text: string): string => text.split(/\s[—–-]\s/)[0]!.trim();
+    const shared = head(said[0]!);
+    one.narration = said.every((text) => head(text) === shared) && shared !== "" ? shared : `${said[0]} and ${said.length - 1} more`;
   }
   return [...out.values()].sort((a, b) => (a.date === b.date ? a.id.localeCompare(b.id) : b.date.localeCompare(a.date)));
 }

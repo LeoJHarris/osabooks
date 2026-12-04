@@ -332,7 +332,8 @@ function persistedGlPanel(): HTMLElement {
       void (async () => {
         const ok = await askOnPage(
           "Upgrade these books to the immutable General Ledger? Existing confirmed postings will be " +
-            "committed with a 0-cent parity check across all accounts and GST returns.",
+            "committed with a 0-cent parity check across all accounts and GST returns.\n\n" +
+            "This can't be undone: going back would lose the ledger's history. Make a backup first if you may want the books as they are now.",
           "Upgrade",
         );
         if (!ok) return;

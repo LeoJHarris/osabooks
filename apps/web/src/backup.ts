@@ -1,4 +1,4 @@
-import { validateEntryLines } from "@nzosa/core";
+import { localToday, validateEntryLines } from "@nzosa/core";
 import { currentSession } from "./cloud.js";
 import type { LedgerEvent } from "./events.js";
 import { appendEvent, makeEvent } from "./events.js";
@@ -117,8 +117,17 @@ export async function buildBackup(): Promise<Backup> {
   };
 }
 
+/**
+ * The day of a stored moment, where the person is: the moment is kept in UTC,
+ * so its first ten characters are yesterday in New Zealand until about noon.
+ */
+function dayOf(at: string): string {
+  const when = new Date(at);
+  return Number.isNaN(when.getTime()) ? at.slice(0, 10) : localToday(when);
+}
+
 function download(backup: Backup): void {
-  const stamp = backup.takenAt.slice(0, 10);
+  const stamp = dayOf(backup.takenAt);
   const books = (backup.books === "" ? "books" : backup.books)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -170,7 +179,7 @@ export async function inspectBackup(
     return { ok: false, why: `${file.name} is not an OsaBooks backup, or a ledger file from an earlier version. Nothing was changed.` };
   }
   const ledger = (isBackup ? parsed.ledger : old) ?? {};
-  const taken = isBackup && typeof parsed.takenAt === "string" ? `, taken ${parsed.takenAt.slice(0, 10)}` : "";
+  const taken = isBackup && typeof parsed.takenAt === "string" ? `, taken ${dayOf(parsed.takenAt)}` : "";
   const name = isBackup && typeof parsed.books === "string" && parsed.books !== "" ? ` of ${parsed.books}` : "";
   return {
     ok: true,
@@ -254,7 +263,7 @@ export async function restoreBackup(
   const restored = makeEvent(
     state.who.trim() || currentSession()?.email?.trim() || "",
     "restore",
-    `Restored from ${file.name}${isBackup && typeof parsed.takenAt === "string" ? `, a backup taken ${parsed.takenAt.slice(0, 10)}` : ""}`,
+    `Restored from ${file.name}${isBackup && typeof parsed.takenAt === "string" ? `, a backup taken ${dayOf(parsed.takenAt)}` : ""}`,
     null,
     null,
   );
