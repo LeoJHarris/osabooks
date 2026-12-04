@@ -1,4 +1,4 @@
-import { booksCurrency } from "../country.js";
+import { booksCurrency, booksMoney } from "../country.js";
 import { confirmedVarianceInput, gstBasis, recomputeVariance, record, recordFiledReturn, saveEntities, varianceStale } from "../books.js";
 import { bookYearsEnded, gstContexts, myirCard } from "./myir-cards.js";
 import { gstAccountSection } from "./gst-account-panel.js";
@@ -422,10 +422,27 @@ function filedReturnTools(): HTMLElement {
   wrap.append(actions);
   if (filedDraft !== null) wrap.append(filedEditor(filedDraft, [...ended].reverse()));
 
+  // Each GST registration files its own return, so with every entity shown
+  // together the rows are no one's: they are listed, and filing waits for an
+  // entity to be chosen.
+  const model = state.ledger.entities;
+  const registered = (model?.entities ?? []).filter((e) => e.gstRegistered !== false && e.kind !== "personal");
+  const combined = state.entityFilter === "" && registered.length > 1;
+  const whose = state.entityFilter === "" ? registered[0] : model?.entities.find((e) => e.id === state.entityFilter);
   if (unfiled.length > 0) {
     const heading = document.createElement("h3");
-    heading.textContent = "Periods with no filed return recorded";
+    heading.textContent = combined
+      ? "Periods with no filed return recorded (all entities together)"
+      : `${whose?.name ?? "These books"}: periods with no filed return recorded`;
     wrap.append(heading);
+    if (combined) {
+      wrap.append(
+        note(
+          `These figures add ${registered.map((e) => e.name).join(" and ")} together, and each files its own return. ` +
+            "Choose an entity at the top of the page to see and mark its returns as filed.",
+        ),
+      );
+    }
     const hint = document.createElement("p");
     hint.className = "variance-note";
     hint.textContent =
@@ -443,14 +460,16 @@ function filedReturnTools(): HTMLElement {
       const tr = document.createElement("tr");
       for (const text of [
         `${result.period.from} to ${result.period.to}`,
+        // The due date falling on a weekend moves the payment, not the return:
+        // said as one due date and when the payment can be made.
         result.period.payBy !== undefined && result.period.payBy !== result.period.due
-          ? `${result.period.due} (pay by ${result.period.payBy})`
+          ? `${result.period.due}; payment by ${result.period.payBy} (the due date is a weekend or holiday)`
           : result.period.due,
-        formatAmount(result.boxes.box5),
-        formatAmount(result.boxes.box11),
+        booksMoney(result.boxes.box5),
+        booksMoney(result.boxes.box11),
         result.boxes.outcome === "refund"
-          ? `${formatAmount(result.boxes.box15)} refund`
-          : `${formatAmount(result.boxes.box15)} to pay`,
+          ? `${booksMoney(result.boxes.box15)} refund`
+          : `${booksMoney(result.boxes.box15)} to pay`,
       ]) {
         const td = document.createElement("td");
         td.textContent = text;
@@ -471,7 +490,7 @@ function filedReturnTools(): HTMLElement {
         filedDraft = blankFiledDraft(result.period.to);
         renderVariance();
       });
-      cell.append(mark, " · ", other);
+      if (!combined) cell.append(mark, " · ", other);
       tr.append(cell);
       tbody.append(tr);
     }

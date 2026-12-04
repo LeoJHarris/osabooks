@@ -332,7 +332,7 @@ function filingPanel(): HTMLElement {
   wrap.append(
     row,
     note(
-      "With a tax agent, an individual's return is due as late as 31 March of the next year and " +
+      "With a tax agent, a return (an individual's IR3 or a company's IR4) is due as late as 31 March of the next year and " +
         "terminal tax on 7 April, rather than 7 July and 7 February.",
     ),
   );
@@ -385,16 +385,17 @@ export function renderIrdRecords(): void {
   heading.textContent = "What myIR can give these books";
   body.append(heading, ...allMyirCards(() => redraw("ird")).cards);
 
+  // The IR3 paste box only where somebody in the books files an IR3: a
+  // company's books were offered it first.
+  const individuals = (state.ledger.entities?.entities ?? []).some(
+    (e) => e.kind === "personal" || (e.owners ?? []).length > 0,
+  );
+  const pasteBox = document.querySelector<HTMLDetailsElement>(".ird-paste-box");
+  if (pasteBox !== null) pasteBox.hidden = !individuals;
+
   const held = state.ledger.irdRecords ?? [];
   if (held.length === 0 && pending === null) {
-    body.append(
-      note(
-        "Nothing loaded yet. In myIR, open the account (GST, income tax, employer or FBT) and " +
-          "choose Returns and transactions, then download: the GST return summary, the account's " +
-          "transactions, and for an employer the employment information summary. For an IR3, open " +
-          "the filed return's confirmation, copy all of its text and paste it here.",
-      ),
-    );
+    body.append(note("Nothing loaded yet. Each card above says where in myIR its file is."));
   }
 
   const notHeld = new Map<string, Set<string>>();

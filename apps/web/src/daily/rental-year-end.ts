@@ -48,6 +48,14 @@ function scheduleTable(entity: Entity, year: number): HTMLElement {
   const found = rentalSchedulesFor(year, false).find((s) => s.entity.id === entity.id);
   if (found === undefined) return note("Nothing posted to this property in the year yet.");
   const { now } = found;
+  // A year the books hold no lines for gives a schedule of zeros, which reads
+  // as a nil return. Said instead.
+  const from = taxYearEnd(year - 1);
+  const to = taxYearEnd(year);
+  const anyLines = state.ledger.transactions.some((t) => t.date > from && t.date <= to);
+  if (!anyLines && now.totalIncome === 0 && now.totalExpenses === 0) {
+    return note(`No bank lines in the year to ${taxYearEndSaid(year)}, so there is no schedule to show. Import that year's bank files first.`);
+  }
   const table = document.createElement("table");
   table.className = "report-table";
   const body = document.createElement("tbody");

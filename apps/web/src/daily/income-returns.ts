@@ -1,3 +1,4 @@
+import { RETURN_LETTER } from "./myir-cards.js";
 import { record } from "../books.js";
 import { aiReadDocument, aiRoute, aiStatus } from "../ai-backend.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
@@ -561,8 +562,8 @@ export function incomeReturnPanel(redraw: () => void): HTMLElement {
   // first, in myIR's own words -- nothing there is called a return download.
   wrap.append(
     note(
-      "Getting the return from myIR: go to the Income tax account panel, click More…, " +
-        "select File or amend a return, and save the return as a PDF, all pages.",
+      // The same steps the myIR card gives, so the page does not offer two.
+      `Getting the return from myIR: ${RETURN_LETTER}, and save it as a PDF, all pages.`,
     ),
     note(
       "Copy the prompt and give it, with the return's PDF from myIR, to any AI you use " +
@@ -619,10 +620,14 @@ export function incomeReturnPanel(redraw: () => void): HTMLElement {
         item.textContent = problem;
         list.append(item);
       }
+      // Nothing read at all -- not JSON, or cut off -- is a different fault from
+      // figures that do not add up, and is said as one.
       wrap.append(
         note(
-          "The return's own figures do not add up as read, so it is not kept. Check them against the " +
-            "PDF, correct the answer, and read it again:",
+          result.filed === undefined
+            ? "The answer could not be read, so nothing is kept. Copy the whole answer again, from its first { to its last }, and paste it:"
+            : "The return's own figures do not add up as read, so it is not kept. Check them against the " +
+                "PDF, correct the answer, and read it again:",
         ),
         list,
       );

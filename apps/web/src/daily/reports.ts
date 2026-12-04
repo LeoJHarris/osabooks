@@ -3645,6 +3645,8 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   body.append(heading);
 
   // --- anything excluded or guessed at ---
+  // Kept for filing below: marking a return filed with lines left out is asked about.
+  let excludedFromReturn = 0;
   if (!gstIncludeUnconfirmed) {
     const overrides = state.ledger.overrides ?? {};
     const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
@@ -3657,13 +3659,21 @@ function renderGstReturn(body: HTMLElement, year: number): void {
         !settled.has(t.id) &&
         !(t.id in transfers),
     );
+    excludedFromReturn = excluded.length;
     if (excluded.length > 0) {
       const warn = document.createElement("p");
       warn.className = "journal-out";
       const total = excluded.reduce((sum, t) => sum + Math.abs(t.amount), 0);
+      // Payments the matcher found for an invoice and nobody ticked keep that
+      // sale off a payments-basis return: said, so missing sales are seen.
+      const found = invoiceAssignments();
+      const foundNotTicked = excluded.filter((t) => found.has(t.id)).length;
       warn.textContent =
         `${excluded.length} unconfirmed bank line${excluded.length === 1 ? "" : "s"} ` +
-        `(${money(total)} gross) in this period ${excluded.length === 1 ? "is" : "are"} excluded from this return. ` +
+        `(${money(total)} gross) in this period ${excluded.length === 1 ? "is" : "are"} excluded from this return` +
+        (foundNotTicked > 0
+          ? `, including ${foundNotTicked} invoice payment${foundNotTicked === 1 ? "" : "s"} found but not ticked. `
+          : ". ") +
         `Confirm ${excluded.length === 1 ? "it" : "them"} on Reconcile before filing, or tick "Include unconfirmed (preview)".`;
       body.append(warn);
     }
@@ -3713,6 +3723,18 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   }
 
   // --- filing ---
+  // Each GST registration files its own return: a combined one for every
+  // entity matches nobody's, so it is never offered as filed.
+  const registeredEntities = (state.ledger.entities?.entities ?? []).filter((e) => e.gstRegistered !== false);
+  if (entity === undefined && registeredEntities.length > 1) {
+    body.append(
+      note(
+        "These figures are for all entities together. Each GST registration files its own return: " +
+          "choose the entity at the top of the page to see its return and record it as filed.",
+      ),
+    );
+    return;
+  }
   if (filer === undefined && filers.length > 0) {
     // Nobody files the whole: each owner files their share, each said here.
     const said = filers.map((f) => {
@@ -3755,6 +3777,19 @@ function renderGstReturn(body: HTMLElement, year: number): void {
         result.boxes.outcome === "refund"
           ? `a refund of ${money(result.boxes.box15)}`
           : `${money(result.boxes.box15)} to pay`;
+      // Lines left out of the return are left out of the filed record too,
+      // and the GST lock then makes them hard to put in.
+      if (
+        excludedFromReturn > 0 &&
+        !(await askOnPage(
+          `${excludedFromReturn} line${excludedFromReturn === 1 ? " in this period is" : "s in this period are"} not confirmed, ` +
+            "so they are not in this return. Mark it as filed anyway?",
+          "Mark as filed anyway",
+          "Go back",
+        ))
+      ) {
+        return;
+      }
       if (
         !await askOnPage(
           `Record the return for ${result.period.from} to ${result.period.to} as filed, with ${owedText}? ` +
