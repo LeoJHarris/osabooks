@@ -1586,12 +1586,15 @@ export function renderEntities(): void {
       gst.append(option);
     }
     // Australia's GST-free and input taxed, each its own place on the BAS;
-    // New Zealand's zero-rated, for an exports account (Box 5 and Box 6).
+    // New Zealand's zero-rated, for an exports account (Box 5 and Box 6), and
+    // exempt, for residential rent and interest. Exempt is always offered: it
+    // used to appear only while an account already had it, so changing it
+    // once left no way back.
     const auExtra: readonly (readonly [string, string])[] =
       booksCountry().id === "au"
         ? [["zero-rated", "GST-free"], ["exempt", "Input taxed"]]
         : booksCountry().id === "nz"
-          ? [["zero-rated", "0% zero-rated"]]
+          ? [["zero-rated", "0% zero-rated"], ["exempt", "Exempt (residential rent, interest)"]]
           : [];
     for (const [value, words] of auExtra) {
       const option = document.createElement("option");

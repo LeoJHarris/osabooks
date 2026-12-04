@@ -390,6 +390,49 @@ const exampleAiSuggestions = [
   },
 ];
 
+// The two assets bought in the year: their cost must be in the books before
+// their depreciation is, or the balance sheet holds depreciation on assets it
+// does not hold. The director paid for both personally, so neither touches
+// the bank lines; each goes on the director's loan.
+const manualJournals = [
+  {
+    "id": "demo-mj-sealer",
+    "date": "2025-09-19",
+    "narration": "Packaging sealer (FA-0003) paid for by the director personally, added to the director's loan",
+    "lines": [
+      {
+        "code": "Office Equipment - 710KC",
+        "amount": 368000,
+        "description": "Packaging sealer",
+        "gst": "INPUT2"
+      },
+      {
+        "code": "Loan from Director - 910KC",
+        "amount": -368000,
+        "description": "Paid by the director"
+      }
+    ]
+  },
+  {
+    "id": "demo-mj-laptop",
+    "date": "2026-02-05",
+    "narration": "Office laptop (FA-0004) paid for by the director personally, added to the director's loan",
+    "lines": [
+      {
+        "code": "Computer Equipment - 720KC",
+        "amount": 276000,
+        "description": "Office laptop",
+        "gst": "INPUT2"
+      },
+      {
+        "code": "Loan from Director - 910KC",
+        "amount": -276000,
+        "description": "Paid by the director"
+      }
+    ]
+  }
+];
+
 const ledger = {
   version: 1,
   legitimateDuplicates: [],
@@ -402,6 +445,7 @@ const ledger = {
   chart: chart.accounts,
   openingBalances,
   assets: assets.assets,
+  manualJournals,
   // The company's: so each one sits in its own Accounts Receivable, 610KC.
   invoices: invoices.invoices.map((invoice) => ({ ...invoice, entityId: "kea-coffee-roasters-limited" })),
   taxExtras,

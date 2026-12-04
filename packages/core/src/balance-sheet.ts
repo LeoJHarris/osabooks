@@ -231,6 +231,13 @@ export function computeBalanceSheet(options: {
    */
   profitInRetainedEarnings?: boolean;
   /**
+   * The retained earnings account the profit is folded into. Left out, the
+   * first account of that type; `null`, none: the profit is a line of its
+   * own. Books of several entities shown together pass `null`, or the
+   * rentals' profit is put in the company's own retained earnings.
+   */
+  retainedEarningsAccount?: string | null | undefined;
+  /**
    * The first day of the financial year the sheet is drawn in, for setting
    * the profit out as Xero does: "Current year earnings" from this day, and
    * the profit of earlier years since the opening balances inside retained
@@ -414,7 +421,12 @@ export function computeBalanceSheet(options: {
   };
   const isRetained = (line: BalanceSheetLine): boolean =>
     byCode.get(line.code)?.type.trim().toLowerCase() === "retained earnings";
-  const retained = held.lines.find(isRetained);
+  const retained =
+    options.retainedEarningsAccount === null
+      ? undefined
+      : options.retainedEarningsAccount !== undefined
+        ? held.lines.find((line) => line.code.trim() === options.retainedEarningsAccount)
+        : held.lines.find(isRetained);
   // As Xero sets it out: this year's profit on a line of its own, and the
   // profit of earlier years since the opening balances in retained earnings.
   const xeroStyle = (): BalanceSheetLine[] => {

@@ -111,3 +111,23 @@ test("a credit note paid out in cash is settled, not overpaid", () => {
   assert.equal(balances.get("sales:CN-0154").remaining, 0);
   assert.equal(balances.get("sales:CN-0154").status, "credit note");
 });
+
+test("a credit note pointed at an invoice has nothing left of its own", () => {
+  // Kept on the note as well, the credit was counted twice in what the
+  // customer owed: 200 less a 50 credit read as 100 owing, not 150.
+  const balances = invoiceBalances(
+    [doc("INV-1016", 20000), doc("CN-1", -5000)],
+    [],
+    undefined,
+    { "CN-1": "INV-1016" },
+  );
+  assert.equal(balances.get("sales:INV-1016").remaining, 15000);
+  assert.equal(balances.get("sales:CN-1").remaining, 0, "used up by the invoice it credits");
+  const owed = [...balances.values()].reduce((sum, b) => sum + b.remaining, 0);
+  assert.equal(owed, 15000, "the customer owes 150");
+});
+
+test("a credit note pointed at nothing still shows its credit", () => {
+  const balances = invoiceBalances([doc("INV-1016", 20000), doc("CN-1", -5000)], []);
+  assert.equal(balances.get("sales:CN-1").remaining, -5000);
+});

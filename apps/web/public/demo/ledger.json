@@ -5865,6 +5865,44 @@
       "disposed": null
     }
   ],
+  "manualJournals": [
+    {
+      "id": "demo-mj-sealer",
+      "date": "2025-09-19",
+      "narration": "Packaging sealer (FA-0003) paid for by the director personally, added to the director's loan",
+      "lines": [
+        {
+          "code": "Office Equipment - 710KC",
+          "amount": 368000,
+          "description": "Packaging sealer",
+          "gst": "INPUT2"
+        },
+        {
+          "code": "Loan from Director - 910KC",
+          "amount": -368000,
+          "description": "Paid by the director"
+        }
+      ]
+    },
+    {
+      "id": "demo-mj-laptop",
+      "date": "2026-02-05",
+      "narration": "Office laptop (FA-0004) paid for by the director personally, added to the director's loan",
+      "lines": [
+        {
+          "code": "Computer Equipment - 720KC",
+          "amount": 276000,
+          "description": "Office laptop",
+          "gst": "INPUT2"
+        },
+        {
+          "code": "Loan from Director - 910KC",
+          "amount": -276000,
+          "description": "Paid by the director"
+        }
+      ]
+    }
+  ],
   "invoices": [
     {
       "number": "INV-1001",

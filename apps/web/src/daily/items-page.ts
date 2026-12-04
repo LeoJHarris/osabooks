@@ -319,6 +319,28 @@ function openAdjustModal(stocked: readonly Item[], tracked: ReturnType<typeof st
     };
     const before = state.ledger.stockAdjustments ?? [];
     const next = [...before, adj];
+    // A removal can take out only what is there: stock below nothing would
+    // post a negative Inventory balance and a cost for goods never held. It is
+    // checked on the whole history, so a removal back-dated before a later sale
+    // cannot leave that sale short either.
+    if (quantityDelta < 0) {
+      const lowest = (moves: readonly StockMove[] | undefined): number =>
+        Math.min(0, ...(moves ?? []).map((m) => m.onHand));
+      const was = lowest(stockTracked(before)?.history.get(adj.itemId));
+      const trial = stockTracked(next)?.history.get(adj.itemId);
+      if (lowest(trial) < was - 1e-9) {
+        const held = (stockTracked(before)?.history.get(adj.itemId) ?? [])
+          .filter((m) => m.date <= adj.date)
+          .at(-1)?.onHand ?? 0;
+        const later = (trial ?? []).find((m) => m.onHand < 0 && m.date > adj.date);
+        err.textContent =
+          `Only ${Math.max(0, held)} on hand on ${adj.date}, so ${-quantityDelta} cannot be removed.` +
+          (later !== undefined && held >= -quantityDelta
+            ? ` It would leave too few for what goes out on ${later.date}.`
+            : "");
+        return;
+      }
+    }
     state.ledger = { ...state.ledger, stockAdjustments: next };
     void savePart(state.ledger).then(async (persistent) => {
       state.persistent = persistent;

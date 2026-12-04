@@ -3,14 +3,14 @@ import { bankIdThenName, bankWithId } from "./balance-sheet-label.js";
 import { redraw, showPage } from "../app.js";
 import { XERO_TRIAL_BALANCE } from "../migrate/setup-wizard.js";
 import { feedStatus } from "../feed-route.js";
-import { accountsForEditing, bankLabel, ledgerAccountFor, ledgerFromStart, openingFromDocuments, postedJournals, record } from "../books.js";
+import { accountsForEditing, bankLabel, ledgerAccountFor, ledgerFromStart, openingFromDocuments, postedJournals, postedLineOwners, record } from "../books.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { chosenStartDate, sourceForTheseBooks, startOfFinancialYear } from "../migrate/onboarding-state.js";
 import { amountCell, nameCell, note } from "../ui.js";
 import { accountEntityKey, emptyEntityModel, financialYearBalances, historicalAccountIn, localToday, parseAmount, canonicalType } from "@nzosa/core";
-import type { Account, Cents, FinancialYearBalances, IsoDate, OpeningBalances } from "@nzosa/core";
+import type { Account, Cents, FinancialYearBalances, IsoDate, OpeningBalances, PostedJournal } from "@nzosa/core";
 import { asCsvText } from "../books.js";
 import { checkDailyBalances, dayAfter, daysBetween, formatAmount, openingBalancesFrom, parseTrialBalance, isQuickBooksTrialBalance, parseQuickBooksTrialBalance } from "@nzosa/core";
 import type { BalanceCheck } from "@nzosa/core";
@@ -44,13 +44,46 @@ function balancesByFinancialYear(): FinancialYearBalances[] {
   // The arithmetic is in core, where it is tested. This says only which parts
   // of the app's state answer its questions -- and asks for the journals once
   // rather than rebuilding them inside the loop, a year at a time.
+  const retainedFor = retainedForEntities();
   return financialYearBalances({
     ...(state.ledger.openingBalances ? { openingBalances: state.ledger.openingBalances } : {}),
     transactions: state.ledger.transactions,
     chart: state.chart,
     journals: postedJournals(),
     yearEnd: yearEnd(),
+    ...(retainedFor !== undefined ? { retainedFor, ownersOf: lineOwners() } : {}),
   });
+}
+
+/** Whose each journal line is, as the entity reports decide it: its owner, or its account's entity. */
+function lineOwners(): (journal: PostedJournal) => (string | undefined)[] {
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const owners = postedLineOwners();
+  return (journal) => {
+    const whose = owners(journal);
+    return journal.lines.map(
+      (l, i) => whose[i] ?? model.accounts[accountEntityKey({ code: l.accountCode, name: l.accountName })],
+    );
+  };
+}
+
+/**
+ * Each entity's profit to its own retained earnings, in books of several: the
+ * entity's account of that type, or a line in its name where it has none
+ * (a rental owned directly carries its profit in its owners' equity).
+ */
+function retainedForEntities(): ((entityId: string | undefined) => string | undefined) | undefined {
+  const model = state.ledger.entities;
+  if (model === undefined || model.entities.length < 2) return undefined;
+  return (entityId) => {
+    if (entityId === undefined) return undefined;
+    const own = state.chart.find(
+      (a) => canonicalType(a.type) === "retained earnings" && model.accounts[accountEntityKey(a)] === entityId,
+    );
+    if (own !== undefined) return own.code.trim();
+    const name = model.entities.find((e) => e.id === entityId)?.name ?? entityId;
+    return `Retained earnings — ${name}`;
+  };
 }
 
 export function renderOpeningBalances(): void {
