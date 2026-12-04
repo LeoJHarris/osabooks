@@ -5,7 +5,7 @@ import type { FinancialYearOptions, IsoDate } from "./dates.js";
 import type { Cents } from "./money.js";
 import type { PostedJournal } from "./posting.js";
 import type { Account } from "./chart.js";
-import { canonicalType } from "./account-types.js";
+import { canonicalType, isProfitAndLossType } from "./account-types.js";
 import type { Transaction } from "./types.js";
 
 /**
@@ -43,6 +43,18 @@ export interface FinancialYearBalancesOptions {
   journals: readonly PostedJournal[];
   /** The books' year end: 31 March, New Zealand's, where not given. */
   yearEnd?: FinancialYearOptions;
+  /**
+   * Where each entity's profit is closed to, for books of several entities:
+   * its own retained earnings. Without it, all of it goes to the chart's one
+   * retained earnings account, which puts the rentals' profit in the
+   * company's. `undefined` (a line with no entity) means that account.
+   */
+  retainedFor?: (entityId: string | undefined) => string | undefined;
+  /**
+   * Whose each line of a journal is, as the entity reports decide it. Without
+   * it, the entity the line was posted with.
+   */
+  ownersOf?: (journal: PostedJournal) => readonly (string | undefined)[];
 }
 
 /**
@@ -101,6 +113,26 @@ export function financialYearBalances(
   const openingYear = held ? yearOfBalanceDate(held.asAt, yearEnd) : null;
   const years = [...new Set(transactions.map((t) => financialYearOf(t.date, yearEnd)))].sort((a, b) => a - b);
 
+  // The profit each entity has made from the opening balances to a day, from
+  // the income and expense lines each journal line was posted to it with.
+  const typeOf = new Map(chart.map((a) => [a.code.trim(), a.type]));
+  const profitByEntity = (to: IsoDate): Map<string | undefined, Cents> => {
+    const out = new Map<string | undefined, Cents>();
+    for (const journal of journals) {
+      if (journal.date > to || (held !== undefined && journal.date < held.asAt)) continue;
+      const owners = options.ownersOf?.(journal);
+      for (const [i, line] of journal.lines.entries()) {
+        const type = typeOf.get(line.accountCode.trim());
+        if (type === undefined || !isProfitAndLossType(type)) continue;
+        const owner = owners !== undefined ? owners[i] : line.entityId;
+        // A profit is a credit balance, so it is the lines' sum turned over,
+        // as the balance sheet's own profit for the period is.
+        out.set(owner, (out.get(owner) ?? 0) - line.amount);
+      }
+    }
+    return out;
+  };
+
   for (const year of years) {
     if (openingYear !== null && year <= openingYear && result.has(year)) continue;
 
@@ -136,7 +168,18 @@ export function financialYearBalances(
         chart.find((a) => canonicalType(a.type) === "retained earnings")?.code.trim() ??
         chart.find((a) => canonicalType(a.type) === "equity" && /retained/i.test(a.name))?.code.trim() ??
         "960";
-      accounts[retained] = (accounts[retained] ?? 0) - sheet.profitForPeriod;
+      // Each entity's own share, where the books say where each goes and the
+      // shares add up to the whole; otherwise all of it in the one account.
+      const shares = options.retainedFor === undefined ? null : profitByEntity(asAt);
+      const whole = shares === null ? null : [...shares.values()].reduce((sum, v) => sum + v, 0);
+      if (shares !== null && whole === sheet.profitForPeriod) {
+        for (const [entityId, profit] of shares) {
+          const code = options.retainedFor?.(entityId) ?? retained;
+          accounts[code] = (accounts[code] ?? 0) - profit;
+        }
+      } else {
+        accounts[retained] = (accounts[retained] ?? 0) - sheet.profitForPeriod;
+      }
     }
 
     if (Object.keys(accounts).length > 0) {

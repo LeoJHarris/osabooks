@@ -134,3 +134,30 @@ test("the year's profit goes to the chart's own retained earnings, by its type",
   assert.equal(y2026.accounts["3010"], -60000);
   assert.equal(y2026.accounts["960"], undefined, "nothing sent to a code the chart does not hold");
 });
+
+test("with several entities, each one's profit goes to its own retained earnings", () => {
+  // All of it went to the chart's first retained earnings account, so the
+  // rentals' profit read as the company's.
+  const chart = [
+    { code: "090", name: "Bank", type: "Bank", taxCode: "No GST", description: "" },
+    { code: "200KC", name: "Sales", type: "Revenue", taxCode: "", description: "" },
+    { code: "200RL", name: "Rent received", type: "Revenue", taxCode: "", description: "" },
+    { code: "960KC", name: "Retained Earnings", type: "Retained Earnings", taxCode: "No GST", description: "" },
+  ];
+  const journal = {
+    transactionId: "j1", date: "2025-06-01", narration: "", source: "manual", taxBasis: "both",
+    lines: [
+      { accountCode: "090", accountName: "Bank", amount: 80000, taxType: "NONE", description: "" },
+      { accountCode: "200KC", accountName: "Sales", amount: -30000, taxType: "NONE", description: "", entityId: "kea" },
+      { accountCode: "200RL", accountName: "Rent", amount: -50000, taxType: "NONE", description: "", entityId: "rimu" },
+    ],
+  };
+  const years = financialYearBalances({
+    transactions: [txn("2025-06-01")], chart, journals: [journal],
+    openingBalances: { asAt: "2025-03-31", accounts: { "090": 10000, "960KC": -10000 } },
+    retainedFor: (entity) => (entity === "kea" ? "960KC" : entity === undefined ? undefined : `Retained earnings — ${entity}`),
+  });
+  const y2026 = years.find((y) => y.year === 2026);
+  assert.equal(y2026.accounts["960KC"], -40000, "the company's opening and its own profit");
+  assert.equal(y2026.accounts["Retained earnings — rimu"], -50000, "the rental's profit in its own name");
+});

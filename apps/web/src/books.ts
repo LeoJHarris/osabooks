@@ -20,6 +20,7 @@ import { filedByPeriod, filedKey, sameRegistration,
 } from "@nzosa/core";
 import type { CarriesGst, OpeningFromDocuments, PostLedgerOptions } from "@nzosa/core";
 import type { DocumentKey } from "@nzosa/core";
+import type { StockAdjustment } from "@nzosa/core";
 import { appendEvent, makeEvent } from "./events.js";
 import type { EventKind } from "./events.js";
 import { knownCodes, suggest, transferCandidates } from "./reconcile.js";
@@ -53,6 +54,7 @@ import {
   codingCounts,
   codingEngine,
   depreciationJournals as coreDepreciationJournals,
+  bestAccountMatch,
   disposalJournals as coreDisposalJournals,
   disposalAccountsNeeded as coreDisposalAccountsNeeded,
   codeEnding,
@@ -2762,7 +2764,9 @@ export function openingStockAccount(): { code: string; name: string } | undefine
 }
 
 /** Each stocked product's invoices and bills, as the stock tracking reads them. */
-export function stockTracked(): ReturnType<typeof trackStock> | null {
+export function stockTracked(
+  adjustments: readonly StockAdjustment[] = state.ledger.stockAdjustments ?? [],
+): ReturnType<typeof trackStock> | null {
   const items = state.ledger.items ?? [];
   if (!items.some((i) => isTrackedItem(i))) return null;
   const documents = invoicesInPlay()
@@ -2779,7 +2783,7 @@ export function stockTracked(): ReturnType<typeof trackStock> | null {
         description: l.description,
       })),
     }));
-  return trackStock(items, documents, state.ledger.stockCounts ?? [], state.ledger.stockAdjustments ?? []);
+  return trackStock(items, documents, state.ledger.stockCounts ?? [], adjustments);
 }
 
 /**
@@ -3710,6 +3714,93 @@ function depreciationTopUps(journals: readonly PostedJournal[], asAt: IsoDate): 
 function depreciationToPost(asAt: IsoDate): PostedJournal[] {
   const due = depreciationJournals().filter((j) => j.date <= asAt);
   return [...due, ...depreciationTopUps(due, asAt)];
+}
+
+/** Assets on the register whose cost the posted ledger does not hold, by fixed asset account. */
+export interface AssetCostGap {
+  /** The fixed asset account, or "" where no account matches the asset type. */
+  accountCode: string;
+  accountName: string;
+  /** What the register says these assets cost. */
+  register: Cents;
+  /** What the posted ledger holds in the account. */
+  ledger: Cents;
+  assets: string[];
+}
+
+/**
+ * Depreciation is posted from the register; the cost it wears down must be in
+ * the posted ledger first, or the balance sheet holds accumulated depreciation
+ * on assets it does not hold (Principle P7). Each asset's type names its fixed
+ * asset account, as the depreciation journals match theirs; only what is
+ * posted counts, not lines still waiting on Reconcile.
+ */
+export function assetCostsNotPosted(asAt: IsoDate): AssetCostGap[] {
+  const held = (state.ledger.assets ?? []).filter(
+    (a) => a.cost > 0 && a.purchased !== null && a.purchased <= asAt && (a.disposed === null || a.disposed > asAt),
+  );
+  if (held.length === 0) return [];
+  const costAccounts = state.chart.filter(
+    (a) =>
+      ["fixed asset", "non-current asset"].includes(canonicalType(a.type)) &&
+      !/accumulated|depreciation/i.test(a.name),
+  );
+  const accumulated = state.chart.filter((a) => /accumulated depreciation/i.test(a.name));
+  const ending = (code: string): string => code.trim().replace(/^[0-9]+/, "");
+  const accountFor = (type: string): Account | undefined => {
+    const words = type.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+    const score = (a: Account): number => words.reduce((sum, w) => (a.name.toLowerCase().includes(w) ? sum + w.length : sum), 0);
+    const best = Math.max(0, ...costAccounts.map(score));
+    if (best === 0) return undefined;
+    const top = costAccounts.filter((a) => score(a) === best);
+    // Where several entities hold an account of that name, the one beside the
+    // type's accumulated depreciation account (710KC beside 711KC).
+    const contra = bestAccountMatch(accumulated, type);
+    return (contra === undefined ? undefined : top.find((a) => ending(a.code) === ending(contra.code))) ?? top[0];
+  };
+  const groups = new Map<string, AssetCostGap>();
+  for (const asset of held) {
+    const account = accountFor(asset.type);
+    const key = account?.code.trim() ?? `type:${asset.type}`;
+    const group = groups.get(key) ?? {
+      accountCode: account?.code.trim() ?? "",
+      accountName: account?.name ?? `no fixed asset account for "${asset.type}"`,
+      register: 0,
+      ledger: 0,
+      assets: [],
+    };
+    group.register += asset.cost;
+    group.assets.push(`${asset.number} ${asset.name}`);
+    groups.set(key, group);
+  }
+  const opening = state.ledger.openingBalances;
+  const journals = postedJournals({ includeProvisional: false }).filter((j) => j.date <= asAt);
+  const out: AssetCostGap[] = [];
+  for (const group of groups.values()) {
+    if (group.accountCode !== "") {
+      const code = group.accountCode;
+      const fromOpening = opening !== undefined && opening.asAt <= asAt ? (opening.accounts[code] ?? 0) : 0;
+      const fromJournals = journals.reduce(
+        (sum, j) => sum + j.lines.reduce((s, l) => (l.accountCode.trim() === code ? s + l.amount : s), 0),
+        0,
+      );
+      group.ledger = fromOpening + fromJournals;
+    }
+    if (group.register > group.ledger) out.push(group);
+  }
+  return out;
+}
+
+/** The gaps in words, for a warning before depreciation is posted. */
+export function assetCostGapsSaid(gaps: readonly AssetCostGap[], money: (c: Cents) => string): string {
+  return gaps
+    .map((g) =>
+      g.accountCode === ""
+        ? `${g.assets.join(", ")}: ${money(g.register)} at cost, and ${g.accountName}.`
+        : `${g.accountCode} ${g.accountName}: the register has ${money(g.register)} at cost ` +
+          `(${g.assets.join(", ")}), the posted ledger ${money(g.ledger)}.`,
+    )
+    .join("\n");
 }
 
 export async function postDepreciationRun(asAt: IsoDate): Promise<PostingRunResult> {

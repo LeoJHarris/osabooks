@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, addDisposalAccounts, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { accountsForEditing, addDisposalAccounts, assetCostGapsSaid, assetCostsNotPosted, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
 import { booksCountry, booksMoney, booksCurrency } from "../country.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
@@ -688,6 +688,11 @@ export function renderAssetsPage(): void {
     post.addEventListener("click", () => {
       void (async () => {
         post.disabled = true;
+        const gaps = assetCostsNotPosted(today());
+        if (gaps.length > 0 && !(await askOnPage(costGapQuestion(gaps), "Post anyway", "Cancel"))) {
+          post.disabled = false;
+          return;
+        }
         let said: string;
         try {
           const res = await postDepreciationRun(today());
@@ -725,6 +730,19 @@ export function renderAssetsPage(): void {
       `Not posted yet: ${depreciationWaitingSaid(waiting, booksMoney)}. Until it is, ` +
       "the reports leave it out. Post it with the button above.";
     body.append(due);
+  }
+  const costGaps = state.ledger.posted?.migratedAt === undefined ? [] : assetCostsNotPosted(today());
+  if (costGaps.length > 0) {
+    const gap = document.createElement("div");
+    gap.className = "payout-banner";
+    gap.textContent =
+      "The register holds assets whose cost is not in the posted ledger, so the balance sheet shows " +
+      "depreciation on assets it does not hold:\n" +
+      assetCostGapsSaid(costGaps, booksMoney) +
+      "\nPost each purchase first: code its bank line to the asset account and confirm it on Reconcile, " +
+      "or add it to the opening balances if it was bought before the books start.";
+    gap.style.whiteSpace = "pre-line";
+    body.append(gap);
   }
 
   // This year's figures beside each asset: the latest year the books reach.
@@ -807,4 +825,14 @@ export function wireAssets(): void {
     if (file) void loadAssets(file);
     (e.target as HTMLInputElement).value = "";
   });
+}
+
+/** The question asked before posting depreciation on assets whose cost is not posted. */
+export function costGapQuestion(gaps: Parameters<typeof assetCostGapsSaid>[0]): string {
+  return (
+    "Some assets on the register have no cost in the posted ledger:\n\n" +
+    assetCostGapsSaid(gaps, booksMoney) +
+    "\n\nPosting depreciation on them puts accumulated depreciation on the balance sheet with no asset beside it. " +
+    "Post the purchases first, or post the depreciation anyway?"
+  );
 }

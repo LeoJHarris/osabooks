@@ -1526,6 +1526,24 @@ function currentAccountsGathered(): boolean | ((code: string) => boolean) {
  * accounts, and the opening balances likewise. Everything when no entity is
  * chosen. The P&L narrows the same way; the IR10 counted every entity's.
  */
+/**
+ * Which retained earnings account the profit of earlier years goes into. With
+ * several entities shown together, none: each entity's profit is its own, and
+ * folded into the first account of that type the rentals' profit read as the
+ * company's. One entity chosen, its own account, or a line of its own where it
+ * has none. Books of one entity, the account as before.
+ */
+function retainedEarningsAccount(): string | null | undefined {
+  const model = state.ledger.entities;
+  if (model === undefined || model.entities.length < 2) return undefined;
+  const entity = state.entityFilter;
+  if (entity === "") return null;
+  const own = state.chart.find(
+    (a) => a.type.trim().toLowerCase() === "retained earnings" && model.accounts[accountEntityKey(a)] === entity,
+  );
+  return own?.code.trim() ?? null;
+}
+
 function entityPart(
   journals: PostedJournal[],
   opening: OpeningBalances | undefined,
@@ -1806,6 +1824,7 @@ export function balanceSheetOn(date: string): ReturnType<typeof computeBalanceSh
   const { journals, opening } = entityPart(position.journals, state.ledger.openingBalances);
   const company = companyBooks();
   return computeBalanceSheet({
+    retainedEarningsAccount: retainedEarningsAccount(),
     asAt: date,
     ...(opening ? { openingBalances: opening } : {}),
     journals,
@@ -1836,6 +1855,7 @@ function balanceSheetFor(year: number) {
   const currentAccounts = gathered !== false;
   const sheetAt = (date: string) =>
     computeBalanceSheet({
+      retainedEarningsAccount: retainedEarningsAccount(),
       asAt: date,
       ...(opening ? { openingBalances: opening } : {}),
       journals,
@@ -6503,6 +6523,7 @@ function cashForecastFigures(today: string): { bank: number; buckets: ReturnType
   const bankCodes = new Set(state.chart.filter((a) => canonicalType(a.type) === "bank").map((a) => a.code.trim()));
   const opening = state.ledger.openingBalances;
   const sheet = computeBalanceSheet({
+    retainedEarningsAccount: retainedEarningsAccount(),
     asAt: today,
     ...(opening ? { openingBalances: opening } : {}),
     journals: postedJournals(),
@@ -6980,6 +7001,7 @@ function accountantPackage(year: number): { name: string; data: Uint8Array }[] {
     const opening = state.ledger.openingBalances;
     // Set out as the balance sheet report is.
     const sheet = computeBalanceSheet({
+      retainedEarningsAccount: retainedEarningsAccount(),
       asAt: to,
       ...(opening ? { openingBalances: opening } : {}),
       journals: reportPostings(),

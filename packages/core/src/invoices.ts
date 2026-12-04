@@ -762,12 +762,17 @@ export function invoiceBalances(
   // What each invoice has been credited, from the credit notes pointed at it.
   // A note and what it credits are of one kind: a sale's credit note credits a sale.
   const credited = new Map<DocumentKey, Cents>();
+  // A note pointed at an invoice is used up by it: what it credits is gone
+  // from the invoice, and so from the note. Kept as well on the note, a
+  // customer's balance counted the same credit twice (150 owed shown as 100).
+  const appliedNotes = new Map<DocumentKey, Cents>();
   for (const [noteRef, targetRef] of Object.entries(credits)) {
     const note = index.resolve(noteRef, isCreditNote);
     if (note === undefined || !isPosted(note) || targetRef === "") continue;
     const target = index.resolveKey(targetRef, (d) => d.kind === note.kind);
     if (target === undefined) continue;
     credited.set(target, (credited.get(target) ?? 0) + Math.abs(note.total));
+    appliedNotes.set(documentKey(note), Math.abs(note.total));
   }
   // Credit used from a note or an overpaid document, and where it went.
   const used = new Map<DocumentKey, Cents>();
@@ -790,7 +795,7 @@ export function invoiceBalances(
     const from = invoice.broughtForward ?? invoice.total;
     const spent = used.get(key) ?? 0;
     const remaining = isCreditNote(invoice)
-      ? from + paid + outside + spent
+      ? from + paid + outside + spent + (appliedNotes.get(key) ?? 0)
       : from - paid - off - outside + spent;
     const status: InvoiceStatus = isCreditNote(invoice)
       ? "credit note"

@@ -1,5 +1,5 @@
 import { redraw } from "../app.js";
-import { bankLabel, confirmedDerivedJournalsNow, depreciationWaiting, depreciationWaitingSaid, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready, yearEndWaiting } from "../books.js";
+import { assetCostsNotPosted, bankLabel, confirmedDerivedJournalsNow, depreciationWaiting, depreciationWaitingSaid, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready, yearEndWaiting } from "../books.js";
 import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
 import { taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
@@ -11,6 +11,7 @@ import { booksLocale, booksMoney, moneyPlaces, noSalesTax, sayTax } from "../cou
 import { firstOpenDay, formatJournalNumber, furthestLocks, localToday } from "@nzosa/core";
 import { numberPadSettings } from "../number-pad.js";
 import { stripeSettings } from "./stripe-ui.js";
+import { costGapQuestion } from "./assets.js";
 import type { IsoDate, LockDates, LockedChange, PostedJournal, Transaction } from "@nzosa/core";
 
 /**
@@ -374,9 +375,12 @@ function persistedGlPanel(): HTMLElement {
 
   const depBtn = document.createElement("button");
   depBtn.type = "button";
-  depBtn.textContent = `Post depreciation to ${today()}`;
+  // The same date as Fixed assets says: only month-ends before today are posted.
+  depBtn.textContent = `Post depreciation to ${dep?.through ?? today()}`;
   depBtn.addEventListener("click", () => {
     void (async () => {
+      const gaps = assetCostsNotPosted(today() as IsoDate);
+      if (gaps.length > 0 && !(await askOnPage(costGapQuestion(gaps), "Post anyway", "Cancel"))) return;
       await runAndSay(() => postDepreciationRun(today() as IsoDate), "depreciation", "No new depreciation to post.");
     })();
   });
