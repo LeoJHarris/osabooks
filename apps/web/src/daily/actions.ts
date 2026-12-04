@@ -838,15 +838,18 @@ export function renderActions(): void {
         item.go();
         // Focus to where the item led, not left on the page behind: the
         // control it named if it moved there, else the page's heading.
-        requestAnimationFrame(() => {
+        // After the page has drawn: some draw a moment after showing.
+        setTimeout(() => {
           const at = document.activeElement;
           if (at !== null && at !== document.body && at.isConnected && !list.contains(at)) return;
           const page = document.querySelector<HTMLElement>("main .page:not([hidden])");
-          const heading = page?.querySelector<HTMLElement>("h2, h3");
-          if (heading === null || heading === undefined) return;
-          heading.tabIndex = -1;
-          heading.focus();
-        });
+          // The first heading that is on screen: a hidden one cannot take focus.
+          const heading = [...(page?.querySelectorAll<HTMLElement>("h2, h3") ?? [])].find((h) => h.getClientRects().length > 0);
+          const target = heading ?? document.getElementById("main-content");
+          if (target === null) return;
+          if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        }, 300);
       });
       li.append(go, snoozeControl(item));
       list.append(li);

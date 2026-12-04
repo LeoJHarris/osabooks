@@ -327,7 +327,7 @@ export function renderOpeningBalances(): void {
       // chart's GST account typed "GST", another's "Current Liability".
       const tdType = document.createElement("td");
       tdType.className = "type-cell";
-      tdType.textContent = account !== undefined ? placeSaid(account.type) : labels.has(code) || onBank ? "Bank" : "—";
+      tdType.textContent = account !== undefined ? placeSaid(account.type) : labels.has(code) || onBank ? "Bank" : /^retained earnings/i.test(code) ? "Equity" : "—";
       if (account !== undefined) tdType.title = `Type in the chart: ${account.type || "none"}`;
       row.append(tdType);
 

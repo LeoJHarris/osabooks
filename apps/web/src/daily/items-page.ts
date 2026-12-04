@@ -390,13 +390,18 @@ function trades(a: { code: string; name: string }, chosen?: string): boolean {
   if (chosen !== undefined && a.code.trim() === chosen.trim()) return true;
   const model = state.ledger.entities ?? emptyEntityModel();
   const owner = model.entities.find((e) => e.id === model.accounts[accountEntityKey(a)]);
-  return owner === undefined || (owner.kind !== "residential" && owner.kind !== "personal");
+  return owner === undefined || (owner.kind !== "residential" && owner.kind !== "commercial" && owner.kind !== "personal");
 }
 
 /** Sales accounts: trading income, not depreciation recovered or a capital gain. */
 function incomeAccounts(chosen?: string): { code: string; name: string }[] {
   return state.chart
-    .filter((a) => isIncomeType(a.type) && (a.code.trim() === (chosen ?? "").trim() || (placeOfType(a.type)?.place === "trading" && trades(a))))
+    .filter(
+      (a) =>
+        isIncomeType(a.type) &&
+        (a.code.trim() === (chosen ?? "").trim() ||
+          (placeOfType(a.type)?.place === "trading" && trades(a) && !/interest|capital gain|depreciation recover|disposal/i.test(a.name))),
+    )
     .map((a) => ({ code: a.code.trim(), name: a.name }));
 }
 
