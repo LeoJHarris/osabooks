@@ -80,11 +80,19 @@ export function renderBetweenReport(body: HTMLElement, year: number): void {
     owedWrap.className = "table-scroll";
     owedWrap.append(owedTable);
     body.append(owedWrap);
+    // A shareholder owing a company has no bank account in these books to
+    // transfer from: said apart from two entities paying each other.
+    const entityNames = new Set(model.entities.map((e) => e.name));
+    const person = owed.some((one) => !entityNames.has(one.from) || !entityNames.has(one.to));
     body.append(
       note(
-        "Pay it by transferring the money from the bank account of the one that owes to the bank account of the one " +
-          "owed. Once that transfer is in the books, the balance falls by it. Owners' funds introduced and drawings are " +
-          "the owners' own money and are never owed back.",
+        "Between two entities, pay it by transferring the money from the bank account of the one that owes to the bank " +
+          "account of the one owed. Once that transfer is in the books, the balance falls by it. " +
+          (person
+            ? "An owner or shareholder who owes an entity can repay it into the entity's bank account, or clear it with a " +
+              "salary, a dividend or a journal: ask your accountant which. "
+            : "") +
+          "Owners' funds introduced and drawings are the owners' own money and are never owed back.",
       ),
     );
   }
@@ -142,7 +150,7 @@ export function renderBetweenReport(body: HTMLElement, year: number): void {
   people.textContent = "Between the people";
   body.append(people);
   if (owes.length === 0) {
-    body.append(note("Each person's money has paid only for their own share of things."));
+    body.append(note("No owner has paid more than their share of things."));
   } else {
     // Where it comes from: each person's net, entity by entity, to the year end.
     const people = [...new Set(byEntity.map((b) => b.person))].sort();

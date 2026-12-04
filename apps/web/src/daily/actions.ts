@@ -3,6 +3,7 @@ import { remindersCanSend, remindersDueCount } from "./reminders-ui.js";
 import { anyModuleOn, moduleOn, yearEndFigure } from "../modules.js";
 import { showPage } from "../app.js";
 import { showBetween } from "./between-report.js";
+import { openReport } from "../menu.js";
 import {
   invoiceBalanceMap,
   invoicesToMatch,
@@ -405,11 +406,13 @@ export function actionItems(): ActionItem[] {
 
   // A company (or trust, or society) owed money by an owner at the year just
   // finished: interest-free, that is a taxable benefit.
+  const overdrawnPeople = new Set<string>();
   {
     const finished = taxYearOf(localToday()) - 1;
     const { journals, accounts } = betweenEntities();
     const model = state.ledger.entities ?? emptyEntityModel();
     const overdrawn = overdrawnCurrentAccounts(journals, accounts, taxYearEnd(finished) as IsoDate);
+    for (const o of overdrawn) overdrawnPeople.add(o.person);
     if (overdrawn.length > 0) {
       const nameOf = (id: string): string => model.entities.find((e) => e.id === id)?.name ?? id;
       items.push({
@@ -430,7 +433,10 @@ export function actionItems(): ActionItem[] {
   {
     const { journals, accounts } = betweenEntities();
     const model = state.ledger.entities ?? emptyEntityModel();
-    const owed = owedBetween(journals, accounts, model, today());
+    // A shareholder's overdrawn current account is the item above, with its own
+    // advice; said again here, it was told to pay "between their bank
+    // accounts", which a shareholder does not have in these books.
+    const owed = owedBetween(journals, accounts, model, today()).filter((o) => !overdrawnPeople.has(o.from) && !overdrawnPeople.has(o.to));
     if (owed.length > 0) {
       const said = owed
         .slice(0, 3)
@@ -443,7 +449,7 @@ export function actionItems(): ActionItem[] {
         urgency: "amber",
         detail:
           `${said}${owed.length > 3 ? `, and ${owed.length - 3} more` : ""}. ` +
-          "Pay it with a transfer between their bank accounts.",
+          "Pay it into the bank account of the one owed, or clear it with a journal.",
         go: () => showBetween(),
       });
     }
@@ -621,8 +627,8 @@ export function actionItems(): ActionItem[] {
       what: "Invoices overdue",
       count: lateSales.length,
       urgency: "amber",
-      detail: `${dollars(lateSales.reduce((s, b) => s + owingInBooks(b.invoice, b.remaining), 0))} owed to you past its due date.`,
-      go: () => showPage("invoices"),
+      detail: `${dollars(lateSales.reduce((s, b) => s + owingInBooks(b.invoice, b.remaining), 0))} owed to you past its due date. Opens Aged receivables, each invoice by how late.`,
+      go: () => openReport("agedreceivables"),
     });
   }
   if (lateBills.length > 0) {
@@ -828,7 +834,20 @@ export function renderActions(): void {
       detail.className = "actions-detail";
       detail.textContent = item.detail;
       go.append(dot, what, detail);
-      go.addEventListener("click", item.go);
+      go.addEventListener("click", () => {
+        item.go();
+        // Focus to where the item led, not left on the page behind: the
+        // control it named if it moved there, else the page's heading.
+        requestAnimationFrame(() => {
+          const at = document.activeElement;
+          if (at !== null && at !== document.body && at.isConnected && !list.contains(at)) return;
+          const page = document.querySelector<HTMLElement>("main .page:not([hidden])");
+          const heading = page?.querySelector<HTMLElement>("h2, h3");
+          if (heading === null || heading === undefined) return;
+          heading.tabIndex = -1;
+          heading.focus();
+        });
+      });
       li.append(go, snoozeControl(item));
       list.append(li);
     }
@@ -956,7 +975,15 @@ function renderMilestonesSection(): HTMLElement {
     }
     table.append(tbody);
     tableWrap.append(table);
-    container.append(tableWrap);
+    if (compared.length === 0) {
+      const fold = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = `The ${milestones.length} year-end balance${milestones.length === 1 ? "" : "s"} in these books`;
+      fold.append(summary, tableWrap);
+      container.append(fold);
+    } else {
+      container.append(tableWrap);
+    }
   }
 
   return container;

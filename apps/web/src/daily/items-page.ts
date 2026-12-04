@@ -1,7 +1,7 @@
-import { isCostType, isIncomeType, canonicalType } from "@nzosa/core";
+import { accountEntityKey, emptyEntityModel, isCostType, isIncomeType, canonicalType, placeOfType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { openingStockAccount, postedJournals, reclassify, record, saveManualJournals, stockAccounts, stockTracked } from "../books.js";
-import { booksCountry, booksCurrency, booksMoney, noSalesTax } from "../country.js";
+import { booksCountry, booksCurrency, booksMoney, gstPercent, noSalesTax } from "../country.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { askOnPage, download, note, tellOnPage } from "../ui.js";
@@ -381,15 +381,28 @@ async function keep(next: Item[], what: string): Promise<void> {
   redraw("items");
 }
 
-function incomeAccounts(): { code: string; name: string }[] {
+/**
+ * Whether an account could be a trading one: not a rental's or a person's,
+ * whose rent, rates and interest were offered for a product. The account
+ * already chosen is always kept.
+ */
+function trades(a: { code: string; name: string }, chosen?: string): boolean {
+  if (chosen !== undefined && a.code.trim() === chosen.trim()) return true;
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const owner = model.entities.find((e) => e.id === model.accounts[accountEntityKey(a)]);
+  return owner === undefined || (owner.kind !== "residential" && owner.kind !== "personal");
+}
+
+/** Sales accounts: trading income, not depreciation recovered or a capital gain. */
+function incomeAccounts(chosen?: string): { code: string; name: string }[] {
   return state.chart
-    .filter((a) => isIncomeType(a.type))
+    .filter((a) => isIncomeType(a.type) && (a.code.trim() === (chosen ?? "").trim() || (placeOfType(a.type)?.place === "trading" && trades(a))))
     .map((a) => ({ code: a.code.trim(), name: a.name }));
 }
 
-function expenseAccounts(): { code: string; name: string }[] {
+function expenseAccounts(chosen?: string): { code: string; name: string }[] {
   return state.chart
-    .filter((a) => isCostType(a.type))
+    .filter((a) => isCostType(a.type) && trades(a, chosen))
     .map((a) => ({ code: a.code.trim(), name: a.name }));
 }
 
@@ -466,10 +479,10 @@ function form(existing: Item | null): HTMLElement {
   reorder.placeholder = "None";
   reorder.value = existing?.reorderAt === undefined ? "" : String(existing.reorderAt);
 
-  const account = accountSelect(incomeAccounts(), existing?.accountCode, "Not set");
-  const purchaseAccount = accountSelect(expenseAccounts(), existing?.purchaseAccountCode, "Not set");
+  const account = accountSelect(incomeAccounts(existing?.accountCode), existing?.accountCode, "Not set");
+  const purchaseAccount = accountSelect(expenseAccounts(existing?.purchaseAccountCode), existing?.purchaseAccountCode, "Not set");
   const invAccount = accountSelect(inventoryAssetAccounts(), existing?.inventoryAccountCode, "Default Inventory account");
-  const cogsAccount = accountSelect(expenseAccounts(), existing?.cogsAccountCode, "Default COGS account");
+  const cogsAccount = accountSelect(expenseAccounts(existing?.cogsAccountCode), existing?.cogsAccountCode, "Default COGS account");
 
   const trackedWrap = label("Track stock on hand (perpetual inventory & auto COGS)", trackedBox);
   const reorderWrap = label("Reorder when this many or fewer are on hand", reorder);
@@ -487,8 +500,35 @@ function form(existing: Item | null): HTMLElement {
     purchaseWrap.hidden = isTracked;
   };
   kind.addEventListener("change", syncVisibility);
-  trackedBox.addEventListener("change", syncVisibility);
+  // A new product with a cost a unit is kept in stock, as the page says:
+  // ticked for it, until the box is changed by hand.
+  let trackedTouched = existing !== null;
+  trackedBox.addEventListener("change", () => {
+    trackedTouched = true;
+    syncVisibility();
+  });
+  const trackIfCosted = (): void => {
+    if (trackedTouched || kind.value !== "product") return;
+    trackedBox.checked = cost.value.trim() !== "";
+    syncVisibility();
+  };
+  cost.addEventListener("input", trackIfCosted);
+  kind.addEventListener("change", trackIfCosted);
   syncVisibility();
+
+  // The price is with GST and the cost without: both said on one basis
+  // beside the price, so 46.00 against 20.00 is not read as the margin.
+  const priceBasis = document.createElement("small");
+  priceBasis.className = "field-hint";
+  const sayBasis = (): void => {
+    const cents = parseAmount(price.value.trim(), booksCurrency());
+    priceBasis.textContent =
+      noSalesTax() || cents === null || cents === 0
+        ? ""
+        : `${booksMoney(cents)} including GST is ${booksMoney(Math.round((cents * 100) / (100 + gstPercent())))} before GST.`;
+  };
+  price.addEventListener("input", sayBasis);
+  sayBasis();
 
   // United States sales tax is charged on a line only where it is taxable.
   const taxable = document.createElement("input");
@@ -577,6 +617,7 @@ function form(existing: Item | null): HTMLElement {
     trackedWrap,
     label("Line description", description),
     label(noSalesTax() ? "Usual price" : "Usual price, including GST", price),
+    priceBasis,
     label("Sale coded to", account),
     ...(booksCountry().id === "us" ? [label("Charged sales tax", taxable)] : []),
     label(noSalesTax() ? "Default purchase / unit cost" : "Default purchase / unit cost (before GST)", cost),
@@ -739,7 +780,7 @@ function stockSection(body: HTMLElement): void {
       stockDate = asAt.value === "" || asAt.value >= now ? null : asAt.value;
       redraw("items");
     });
-    asAtWrap.append(Object.assign(document.createElement("span"), { textContent: "Stock on hand as at" }), asAt);
+    asAtWrap.append(Object.assign(document.createElement("span"), { textContent: "Stock on hand as at " }), asAt);
     body.append(asAtWrap);
 
     const shown = stockDate === null ? tracked.onHand : stockAsAt(tracked.history, stockDate);
