@@ -840,6 +840,7 @@ function journalEditor(draft: JournalDraft): HTMLElement {
   date.type = "date";
   date.value = draft.date;
   date.title = "Date of the journal";
+  date.setAttribute("aria-label", "Date of the journal");
   date.addEventListener("input", () => {
     draft.date = date.value;
     refresh();
@@ -848,6 +849,7 @@ function journalEditor(draft: JournalDraft): HTMLElement {
   narration.type = "text";
   narration.placeholder =
     "Why this journal is needed, e.g. year-end GST correction";
+  narration.setAttribute("aria-label", "Why this journal is needed");
   narration.value = draft.narration;
   narration.addEventListener("input", () => {
     draft.narration = narration.value;
@@ -924,6 +926,29 @@ function journalEditor(draft: JournalDraft): HTMLElement {
     if (problems.length > 0) return;
     const slip = dateLooksWrong(journal.date, localToday());
     if (slip !== null && !(await askOnPage(`${slip}\n\nSave the journal with this date?`))) return;
+    // Across two entities the books post companion lines the journal does not
+    // show -- through the owners' or the between-entity accounts -- so that is
+    // said before it is saved, and another route can be chosen.
+    const model = state.ledger.entities ?? emptyEntityModel();
+    const owners = new Set(
+      journal.lines
+        .map((line) => model.accounts[accountEntityKey(splitAccountLabel(line.code))])
+        .filter((id): id is string => id !== undefined),
+    );
+    if (owners.size > 1) {
+      const names = [...owners].map((id) => model.entities.find((e) => e.id === id)?.name ?? id);
+      const moved = journal.lines.filter((l) => l.amount > 0).reduce((sum, l) => sum + l.amount, 0);
+      if (
+        !(await askOnPage(
+          `This journal moves ${booksMoney(moved)} between ${names.join(" and ")}. The books post matching lines in each ` +
+            "entity through the owners' or the between-entity accounts, so each entity still balances. Save it?",
+          "Save journal",
+          "Go back",
+        ))
+      ) {
+        return;
+      }
+    }
     journalDraft = null;
     const told = journalSaved;
     journalSaved = null;
@@ -1059,6 +1084,9 @@ function journalEditor(draft: JournalDraft): HTMLElement {
       readers.push(() => {
         line.code = account.value;
       });
+      // Each control named for its line: column headings are not labels.
+      const n = index + 1;
+      account.element.querySelector("input")?.setAttribute("aria-label", `Line ${n} account`);
 
       const amountInput = (value: string, placeholder: string, set: (v: string) => void) => {
         const input = document.createElement("input");
@@ -1076,13 +1104,16 @@ function journalEditor(draft: JournalDraft): HTMLElement {
       const debit = amountInput(line.debit, "0.00", (v) => {
         line.debit = v;
       });
+      debit.setAttribute("aria-label", `Line ${n} debit`);
       const credit = amountInput(line.credit, "0.00", (v) => {
         line.credit = v;
       });
+      credit.setAttribute("aria-label", `Line ${n} credit`);
 
       const gst = document.createElement("select");
       gst.className = "journal-gst";
       gst.title = sayTax("GST on this line. Almost always No GST on a journal.");
+      gst.setAttribute("aria-label", sayTax(`Line ${n} GST`));
       for (const [value, label] of [
         ["", taxTypeLabel("No GST")],
         ["INPUT2", taxTypeLabel("15% GST on expenses")],
@@ -1102,6 +1133,7 @@ function journalEditor(draft: JournalDraft): HTMLElement {
       const description = document.createElement("input");
       description.type = "text";
       description.value = line.description;
+      description.setAttribute("aria-label", `Line ${n} description`);
       description.addEventListener("input", () => {
         line.description = description.value;
       });
@@ -1111,6 +1143,7 @@ function journalEditor(draft: JournalDraft): HTMLElement {
       drop.className = "link-button";
       drop.textContent = "✕";
       drop.title = "Remove this line";
+      drop.setAttribute("aria-label", `Remove line ${n}`);
       drop.disabled = draft.lines.length <= 2;
       drop.addEventListener("click", () => {
         readRows();

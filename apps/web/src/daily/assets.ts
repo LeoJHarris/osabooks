@@ -361,6 +361,8 @@ function assetFromDraft(draft: AssetDraft): { asset: FixedAsset; proceeds: Cents
   const existing = (state.ledger.assets ?? []).find((a) => a.number === draft.replacing);
   const disposed = draft.disposing ? date(draft.disposed) : null;
   if (draft.disposing && disposed === null) problems.push("give the date it was disposed of");
+  const typedCost = parseAmount(draft.cost.trim(), booksCurrency());
+  if (typedCost !== null && typedCost < 0) problems.push("purchase price: it must be more than 0");
   const asset: FixedAsset = {
     number: draft.number.trim(),
     name: draft.name.trim(),
@@ -397,6 +399,39 @@ function assetTypes(): string[] {
     .filter((a) => canonicalType(a.type) === "fixed asset" && !/accumulated/i.test(a.name))
     .map((a) => a.name);
   return [...new Set([...fromRegister, ...fromChart])].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * What saving will mean, said under the form: for a disposal, the book value,
+ * depreciation recovered and any capital gain or loss; for a new asset, a
+ * purchase date still to come or a cost low enough to expense instead.
+ */
+function assetNotes(asset: FixedAsset, proceeds: Cents | null, disposing: boolean): string {
+  if (disposing && asset.disposed !== null) {
+    const others = (state.ledger.assets ?? []).filter((a) => a.number !== asset.number);
+    const year = taxYearOf(asset.disposed);
+    const row = depreciationSchedule([...others, asset], { from: taxYearStart(year), to: taxYearEnd(year) }, depreciationRules())
+      .rows.find((r) => r.asset.number === asset.number);
+    if (row === undefined) return "";
+    const book = row.bookValueAtDisposal;
+    const sold = proceeds ?? 0;
+    if (sold === 0) return ` No proceeds: written off, a loss of ${booksMoney(book)} (its book value).`;
+    const recovered = Math.max(0, Math.min(sold, asset.cost) - book);
+    const gain = Math.max(0, sold - asset.cost);
+    const loss = Math.max(0, book - sold);
+    return (
+      ` Book value at disposal ${booksMoney(book)}.` +
+      (recovered > 0 ? ` Depreciation recovered ${booksMoney(recovered)} (taxable).` : "") +
+      (gain > 0 ? ` Capital gain ${booksMoney(gain)} (not taxable).` : "") +
+      (loss > 0 ? ` Loss on sale ${booksMoney(loss)}.` : "")
+    );
+  }
+  const notes: string[] = [];
+  if (asset.purchased !== null && asset.purchased > localToday()) notes.push(`The purchase date, ${asset.purchased}, is still to come.`);
+  if (booksCountry().id === "nz" && asset.cost > 0 && asset.cost < 100_000) {
+    notes.push("Under $1,000, it can be claimed as an expense straight away instead of depreciated: code it to an expense account.");
+  }
+  return notes.length === 0 ? "" : ` ${notes.join(" ")}`;
 }
 
 function assetEditor(draft: AssetDraft): HTMLElement {
@@ -457,13 +492,27 @@ function assetEditor(draft: AssetDraft): HTMLElement {
     typePicker.element,
     "Assets are grouped by type on the schedule, and depreciation is posted to the fixed asset account whose name matches it best.",
   );
-  field("Purchase date", input(draft.purchased, (v) => { draft.purchased = v; }, "date"));
+  // The depreciation start follows the purchase date until it is set apart
+  // from it: back-dating a purchase left the start at today, and the form
+  // then said depreciation could not start before the asset was bought.
+  let startFollows = draft.depreciationFrom === "" || draft.depreciationFrom === draft.purchased || draft.depreciationFrom === localToday();
+  const startInput = input(draft.depreciationFrom, (v) => {
+    draft.depreciationFrom = v;
+    startFollows = v === draft.purchased;
+  }, "date");
+  field("Purchase date", input(draft.purchased, (v) => {
+    draft.purchased = v;
+    if (startFollows) {
+      draft.depreciationFrom = v;
+      startInput.value = v;
+    }
+  }, "date"));
   field(
     "Purchase price",
     money(draft.cost, (v) => { draft.cost = v; }),
     "What it cost, excluding GST if the books are registered for GST.",
   );
-  field("Depreciation start date", input(draft.depreciationFrom, (v) => { draft.depreciationFrom = v; }, "date"));
+  field("Depreciation start date", startInput);
   const method = document.createElement("select");
   for (const option of DEPRECIATION_METHODS) {
     const element = document.createElement("option");
@@ -512,6 +561,11 @@ function assetEditor(draft: AssetDraft): HTMLElement {
   );
 
   if (draft.disposing) {
+    // Read-only while disposing: changing the cost or the rate here would
+    // change depreciation already worked out for past years.
+    for (const control of fields.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")) {
+      control.disabled = true;
+    }
     field("Disposal date", input(draft.disposed, (v) => { draft.disposed = v; }, "date"));
     field(
       "Sale proceeds",
@@ -544,8 +598,8 @@ function assetEditor(draft: AssetDraft): HTMLElement {
     const none = isNoDepreciation(draft.method);
     rate.disabled = none;
     if (none) rate.value = "";
-    const { problems } = assetFromDraft(draft);
-    status.textContent = problems.length === 0 ? "Ready to save." : `Still to do: ${problems.join("; ")}.`;
+    const { asset, proceeds, problems } = assetFromDraft(draft);
+    status.textContent = problems.length === 0 ? `Ready to save.${assetNotes(asset, proceeds, draft.disposing)}` : `Still to do: ${problems.join("; ")}.`;
     status.className = problems.length === 0 ? "split-balance ok" : "split-balance off";
     save.disabled = problems.length > 0;
   }
@@ -603,8 +657,10 @@ async function removeAsset(asset: FixedAsset): Promise<void> {
   const reach = yearsChangedBy({ ...state.ledger, assets }).filter((year) => year < taxYearOf(localToday()));
   if (
     !await askOnPage(
-      `Remove ${asset.number} ${asset.name} from the register? Its depreciation goes with it` +
-        (reach.length > 0 ? `, which changes the figures for ${yearsSaid(reach)}.` : "."),
+      `Remove ${asset.number} ${asset.name} from the register?\n\n` +
+        "Remove is for an asset entered by mistake. If it was sold or scrapped, use Dispose instead, so the sale is recorded.\n\n" +
+        "Depreciation already posted for it stays in the ledger until you next post depreciation, which reverses it" +
+        (reach.length > 0 ? `; that changes the figures for ${yearsSaid(reach)}.` : "."),
     )
   ) {
     return;

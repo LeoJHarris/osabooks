@@ -338,11 +338,16 @@ function renderContact(container: HTMLElement, payroll: PayrollData): void {
 }
 
 /** Where pay runs post. Nothing posts until the three that must be there are chosen. */
+/** The entity whose accounts the payroll lists offer; null until worked out. */
+let payrollEntity: string | null = null;
+
 function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
   const details = document.createElement("details");
   details.className = "fold-section payroll-accounts";
   const ready = payrollAccounts() !== null;
-  details.open = true;
+  // Open until the accounts are chosen; then one line, so it does not push
+  // each tab's own content down the page.
+  details.open = !ready;
   const summary = document.createElement("summary");
   summary.textContent = ready
     ? "Pay runs post to the books. The accounts they use"
@@ -350,6 +355,51 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
   details.append(summary);
 
   const chosen = payroll.accounts ?? {};
+  // The employing entity first, and each list then only its accounts of the
+  // right kind: every account in every entity was offered -- sales, debtors,
+  // a rental's tenant bonds -- for the wages expense.
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const employers = model.entities.filter((e) => e.kind !== "personal");
+  const ownerOf = (code: string): string | undefined => {
+    const account = state.chart.find((a) => a.code === code);
+    return account === undefined ? undefined : model.accounts[accountEntityKey(account)];
+  };
+  if (payrollEntity === null || !employers.some((e) => e.id === payrollEntity)) {
+    const fromChosen = Object.values(chosen).map((c) => (c === undefined || c === "" ? undefined : ownerOf(c))).find((id) => id !== undefined);
+    payrollEntity = fromChosen ?? employers[0]?.id ?? "";
+  }
+  const entity = document.createElement("select");
+  entity.id = "payroll-entity";
+  for (const e of employers) {
+    const option = document.createElement("option");
+    option.value = e.id;
+    option.textContent = e.name;
+    option.selected = e.id === payrollEntity;
+    entity.append(option);
+  }
+  entity.addEventListener("change", () => {
+    payrollEntity = entity.value;
+    const host = details.parentElement;
+    if (host !== null) {
+      const next = document.createElement("div");
+      renderAccounts(next, payroll);
+      const fresh = next.firstElementChild;
+      if (fresh instanceof HTMLDetailsElement) {
+        fresh.open = true;
+        details.replaceWith(fresh);
+        fresh.querySelector<HTMLSelectElement>("#payroll-entity")?.focus();
+      }
+    }
+  });
+  if (employers.length > 1) {
+    const field = document.createElement("div");
+    field.className = "payroll-form-field";
+    const label = document.createElement("label");
+    label.htmlFor = entity.id;
+    label.textContent = "Employing entity";
+    field.append(label, entity);
+    details.append(field);
+  }
   const grid = document.createElement("div");
   grid.className = "payroll-form-grid";
   for (const spec of PAYROLL_ACCOUNTS) {
@@ -368,7 +418,14 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
         ? "None: use the wages account"
         : "None: use PAYE payable";
     pick.append(none);
-    for (const account of state.chart.filter((a) => a.code !== "")) {
+    const rightKind = (a: Account): boolean => (spec.make.type === "Expense" ? isCostType(a.type) : isLiabilityType(a.type));
+    const inEntity = (a: Account): boolean => {
+      const owner = model.accounts[accountEntityKey(a)];
+      return payrollEntity === "" || owner === undefined || owner === payrollEntity;
+    };
+    for (const account of state.chart.filter(
+      (a) => a.code !== "" && (a.code === (chosen[spec.key] ?? "") || (a.inactive !== true && rightKind(a) && inEntity(a))),
+    )) {
       const option = document.createElement("option");
       option.value = account.code;
       option.textContent = `${account.code} ${account.name}`;
@@ -377,7 +434,7 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
     }
     // A likely account, offered rather than chosen.
     if ((chosen[spec.key] ?? "") === "") {
-      const guess = state.chart.find((a) => suits(spec, a));
+      const guess = state.chart.find((a) => suits(spec, a) && inEntity(a));
       if (guess !== undefined) label.textContent += ` (perhaps ${guess.code} ${guess.name})`;
     }
     pick.addEventListener("change", () => {
@@ -391,18 +448,8 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
 
   const missing = PAYROLL_ACCOUNTS.filter((spec) => (chosen[spec.key] ?? "") === "");
   if (missing.length > 0) {
-    const model = state.ledger.entities ?? emptyEntityModel();
-    const employers = model.entities.filter((e) => e.kind !== "personal");
     const row = document.createElement("div");
     row.className = "payroll-form-actions";
-    const entity = document.createElement("select");
-    entity.setAttribute("aria-label", "Entity");
-    for (const e of employers) {
-      const option = document.createElement("option");
-      option.value = e.id;
-      option.textContent = e.name;
-      entity.append(option);
-    }
     const add = document.createElement("button");
     add.type = "button";
     // The chart's own account is used where it has one; only the rest are added.
@@ -411,7 +458,6 @@ function renderAccounts(container: HTMLElement, payroll: PayrollData): void {
       add.disabled = true;
       void addPayrollAccounts(payroll, entity.value);
     });
-    if (employers.length > 0) row.append("For ", entity, " ");
     row.append(add);
     details.append(row);
   }
@@ -459,6 +505,13 @@ function renderEmployeeEditor(container: HTMLElement): void {
     field.className = `payroll-form-field${colSpan > 1 ? ` span-${colSpan}` : ""}`;
     const lbl = document.createElement("label");
     lbl.textContent = labelText;
+    const control = element.matches("input, select, textarea")
+      ? element
+      : element.querySelector<HTMLElement>("input, select, textarea");
+    if (control !== null) {
+      if (control.id === "") control.id = `payroll-field-${++payrollFieldIds}`;
+      lbl.htmlFor = control.id;
+    }
     field.append(lbl, element);
     if (hintText) {
       const hint = document.createElement("small");
@@ -605,7 +658,18 @@ function renderEmployeeEditor(container: HTMLElement): void {
   hoursInput.type = "number";
   hoursInput.step = "0.5";
   hoursInput.placeholder = "e.g. 40";
-  hoursInput.value = String(existing?.standardHours ?? 40);
+  // A full-time week of 40 hours, in the pay period chosen: 40 for a new
+  // fortnightly employee paid half of a full-timer's fortnight.
+  const hoursFor = (frequency: string): number =>
+    frequency === "weekly" ? 40 : frequency === "fortnightly" ? 80 : frequency === "four-weekly" ? 160 : 173.33;
+  hoursInput.value = String(existing?.standardHours ?? hoursFor(freqSelect.value));
+  let hoursTouched = existing?.standardHours !== undefined;
+  hoursInput.addEventListener("input", () => {
+    hoursTouched = true;
+  });
+  freqSelect.addEventListener("change", () => {
+    if (!hoursTouched) hoursInput.value = String(hoursFor(freqSelect.value));
+  });
 
   // Annual Salary
   const salaryInput = document.createElement("input");
@@ -790,6 +854,7 @@ function renderEmployeeEditor(container: HTMLElement): void {
   // Error message container
   const errorMsg = document.createElement("p");
   errorMsg.className = "payroll-form-error";
+  errorMsg.setAttribute("role", "alert");
   errorMsg.hidden = true;
   card.append(errorMsg);
 
@@ -812,8 +877,9 @@ function renderEmployeeEditor(container: HTMLElement): void {
       return;
     }
     if (ird !== "" && !isValidIrdNumber(ird)) {
-      errorMsg.textContent = "That IRD number does not pass IR's check digit. Leave it empty if they have not given one.";
+      errorMsg.textContent = "Fix the IRD number to save: it does not pass IR's check digit. Leave it empty if they have not given one.";
       errorMsg.hidden = false;
+      irdInput.focus();
       return;
     }
     const taxRate =
@@ -1185,6 +1251,14 @@ function renderPayRunCreator(container: HTMLElement): void {
   head.className = "payroll-creator-head";
   head.innerHTML = "<h3>New Pay Run &amp; Payday Filing</h3>";
   card.append(head);
+  // Said when the pay run opens, not only at Save after it is all worked out.
+  if (!isValidIrdNumber(payroll.employerIrd ?? "")) {
+    const warn = document.createElement("p");
+    warn.className = "payroll-form-error";
+    warn.setAttribute("role", "alert");
+    warn.textContent = "The employer IRD number at the top of the page is still to enter: the pay run cannot be saved without it.";
+    card.append(warn);
+  }
 
   // Default dates: the period after the last pay run, paid as it was --
   // the next pay period, as a payroll's pay frequencies give it.
@@ -1414,7 +1488,7 @@ function renderPayRunCreator(container: HTMLElement): void {
 
     // Totals row
     totalsRow.innerHTML = `
-      <td colspan="4"><strong>Totals (${activeEmployees.length} employees)</strong></td>
+      <td colspan="4"><strong>Totals (${activeEmployees.length} employee${activeEmployees.length === 1 ? "" : "s"})</strong></td>
       <td style="text-align: right;"><strong>${formatAmount(previewRun.totalGross)}</strong></td>
       <td style="text-align: right;"><strong>${formatAmount(previewRun.totalPaye)}</strong></td>
       <td style="text-align: right;"><strong>${formatAmount(previewRun.totalKiwiSaverEmployee)}</strong></td>
@@ -1422,6 +1496,19 @@ function renderPayRunCreator(container: HTMLElement): void {
       <td style="text-align: right;"><strong>${formatAmount(previewRun.totalNetPay)}</strong></td>
     `;
     tbody.append(totalsRow);
+    // What the employer pays on top, which posts to the books too: the
+    // employer's KiwiSaver, of which ESCT goes to Inland Revenue.
+    const employerKs = previewRun.totalKiwiSaverEmployer;
+    const esct = previewRun.lines.reduce((sum, l) => sum + l.esct, 0);
+    const costRow = document.createElement("tr");
+    costRow.className = "payroll-extras-row";
+    const costCell = document.createElement("td");
+    costCell.colSpan = 9;
+    costCell.textContent =
+      `Employer KiwiSaver ${formatAmount(employerKs)} (ESCT ${formatAmount(esct)} of it, to Inland Revenue). ` +
+      `Total cost of this pay run: ${formatAmount(previewRun.totalGross + employerKs)}.`;
+    costRow.append(costCell);
+    tbody.append(costRow);
   };
 
   recalculateAndRenderRows();
@@ -1733,6 +1820,9 @@ function renderPayRunsList(container: HTMLElement): void {
 }
 
 /** Main Page Renderer */
+/** Ids for the employee form's fields, so each label names its input. */
+let payrollFieldIds = 0;
+
 export function renderPayrollPage(): void {
   committed = JSON.stringify(getPayroll());
   const editorHost = $("payroll-editor");

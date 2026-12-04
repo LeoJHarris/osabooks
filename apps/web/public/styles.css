@@ -5082,3 +5082,8 @@ tr.row-found td { background: color-mix(in srgb, var(--accent) 18%, transparent)
 .needs-attention ul { margin: 0.5rem 0 0; padding-left: 1.25rem; }
 .needs-attention li { margin: 0.35rem 0; }
 .needs-attention-add { display: inline-flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }
+
+/* A journal's account options wrap rather than cut off the code that tells
+   one entity's account from another's ("General Expenses - 429KC"). */
+.journal-row .combo-list { min-width: min(22rem, 90vw); }
+.journal-row .combo-option { white-space: normal; overflow-wrap: anywhere; }
