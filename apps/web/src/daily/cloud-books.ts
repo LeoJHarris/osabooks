@@ -20,7 +20,8 @@ import { booksWaitingForCode, codeAskedFor, twoFactorSettings } from "./two-fact
 import { myRoles, rpc } from "../cloud.js";
 import { state } from "../state.js";
 import { copyToCloudBook, openCloudBook, openCloudBookId } from "../store.js";
-import { askOnPage, askTextOnPage, note, pageSection } from "../ui.js";
+import { askOnPage, askTextOnPage, note, pageSection, tellOnPage } from "../ui.js";
+import { redraw } from "../app.js";
 
 /**
  * Books kept on a server, and the way in to them.
@@ -431,6 +432,59 @@ async function booksList(body: HTMLElement, email: string): Promise<void> {
         box.select();
       });
       if (owner) actions.append(" ", rename);
+
+      // A copy to try things on -- an upgrade, a year end, an import -- so the
+      // real books never have to be the test. Of the set open now, whose rules,
+      // history and figures are the ones on screen; any other is opened first.
+      if (book.id === open) {
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.textContent = "Make a copy…";
+        copy.addEventListener("click", () => {
+          void (async () => {
+            const wanted = (
+              await askTextOnPage(
+                `Name for the copy of ${book.name}.
+
+It becomes a set of books of its own on the server: ` +
+                  "changing one never changes the other. Nobody you have invited to these books can see the copy.",
+                `${book.name} copy`,
+                "Make the copy",
+                "Cancel",
+              )
+            )?.trim();
+            if (wanted === undefined || wanted === "") return;
+            if (books.some((b) => b.name.trim().toLowerCase() === wanted.toLowerCase())) {
+              say(said, `There is already a set called "${wanted}". Choose another name.`, true);
+              return;
+            }
+            copy.disabled = true;
+            say(said, `Copying ${book.name}…`);
+            const made = await createBook(wanted);
+            if (made === null) {
+              copy.disabled = false;
+              say(said, couldNotStart(), true);
+              return;
+            }
+            const backup = await buildBackup();
+            const result = await copyToCloudBook(made.id, backup.ledger, {
+              rules: backup.rules,
+              rulesarchive: backup.rulesArchive,
+              events: backup.events,
+            });
+            if (!result.ok) {
+              copy.disabled = false;
+              say(said, `${result.why} The set "${made.name}" was started and may be partly filled; ${book.name} is unchanged.`, true);
+              return;
+            }
+            // Drawn again so the copy is in the list, then said, since the
+            // redraw takes the line above with it.
+            redraw("books");
+            await tellOnPage(`Copied to "${made.name}". ${book.name} is still the one open; open the copy from the list to work in it.`);
+          })();
+        });
+        actions.append(" ", copy);
+      }
 
       // Deleting hides the set from everybody and keeps everything in it; an
       // owner can restore it below. Typing the name is the guard against the
