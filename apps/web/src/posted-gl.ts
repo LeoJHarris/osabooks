@@ -166,8 +166,15 @@ export function syncSourceToPosted(
     // reversed on their own (not with their whole group), and only the new
     // drafts are posted.
     const change = entriesToChange(active, drafts);
-    const newGroup = change.post.length > 1 ? groupId : undefined;
-    const res = reverseAndRepost(posted, change.reverse.map((e) => e.id), change.post, {
+    // A new entry joins the group of the entries kept beside it -- a primary
+    // with its between-entity companion -- so the record still reverses as one
+    // (P3, P9). Posted on its own, the edited primary had a group of its own,
+    // or none, and a reversal by group would take the companion without it.
+    // Joining adds an entry to the group; no posted entry is changed.
+    const keptGroup = change.keep.find((e) => e.groupId !== undefined)?.groupId;
+    const post = keptGroup !== undefined ? change.post.map((d) => ({ ...d, groupId: keptGroup })) : change.post;
+    const newGroup = keptGroup ?? (change.post.length > 1 ? groupId : undefined);
+    const res = reverseAndRepost(posted, change.reverse.map((e) => e.id), post, {
       postedAt,
       ...(postedBy !== "" ? { postedBy } : {}),
       reason: options.reason ?? `Updated ${sourceRef}`,
