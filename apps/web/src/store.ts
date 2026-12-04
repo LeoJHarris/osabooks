@@ -1817,7 +1817,25 @@ export async function copyToCloudBook(
   ];
   for (const [part, value] of writes) {
     if (value === undefined) continue;
-    const outcome = await saveCloudPart(bookId, part, value, held[part]?.version ?? 0);
+    let version = held[part]?.version ?? 0;
+    // Saving overrides/transfers/manualJournals and lockDates in the same initial
+    // decisions INSERT triggers lock_watch_note() (42501). Write decisions without
+    // lockDates first, then apply lockDates in a second write.
+    if (part === "decisions" && value !== null && typeof value === "object") {
+      const dec = value as Record<string, unknown>;
+      const locks = dec["lockDates"] as { year?: string; gst?: string } | undefined;
+      if (locks !== undefined && (Boolean(locks.year) || Boolean(locks.gst))) {
+        const unlocked = await saveCloudPart(bookId, part, { ...dec, lockDates: {} }, version);
+        if (unlocked.kind !== "saved") {
+          return {
+            ok: false,
+            why: `The ${part} could not be saved to the server: ${unlocked.kind === "conflict" ? "the set is not empty" : unlocked.why}.`,
+          };
+        }
+        version = unlocked.version;
+      }
+    }
+    const outcome = await saveCloudPart(bookId, part, value, version);
     if (outcome.kind !== "saved") {
       return {
         ok: false,

@@ -3612,8 +3612,8 @@ async function postRunOnce(journals: readonly PostedJournal[], reason: string, w
   // another's on the same account and date -- and are posted together.
   const byRef = new Map<string, PostedJournal[]>();
   for (const journal of journals) {
-    if (already.has(postingSaid(journal))) continue;
     const ref = canonicalSourceRef(journal);
+    if (!ref.includes(":topup:") && already.has(postingSaid(journal))) continue;
     byRef.set(ref, [...(byRef.get(ref) ?? []), journal]);
   }
   let current = start;
@@ -3664,21 +3664,30 @@ function depreciationTopUps(journals: readonly PostedJournal[], asAt: IsoDate): 
     const ref = canonicalSourceRef(journal);
     wanted.set(ref, [...(wanted.get(ref) ?? []), journal]);
   }
+  const lockYear = state.ledger.lockDates?.year;
   const active = activeEntries(posted);
-  // A date posted for an asset since removed is caught up too, to nothing.
+  // A date posted for an asset since removed is caught up too, to nothing --
+  // except mid-year monthly entries in a finished financial year that has
+  // rolled over to a single year-end journal (or is year-locked).
   for (const entry of active) {
     if (entry.source === "depreciation" && entry.sourceRef.startsWith("depreciation:") && !isTopUp(entry.sourceRef) && entry.date <= asAt) {
-      if (!wanted.has(entry.sourceRef)) wanted.set(entry.sourceRef, []);
+      if (wanted.has(entry.sourceRef)) continue;
+      const fyEnd = taxYearEnd(taxYearOf(entry.date));
+      const code = entry.sourceRef.split(":")[1] ?? "";
+      if (entry.date < fyEnd && (wanted.has(`depreciation:${code}:${fyEnd}`) || (lockYear !== undefined && fyEnd <= lockYear))) {
+        continue;
+      }
+      wanted.set(entry.sourceRef, []);
     }
   }
-  const lockYear = state.ledger.lockDates?.year;
   const open = firstOpenDay(state.ledger.lockDates);
   const everUsed = new Set(Object.values(posted.entries).map((e) => e.sourceRef));
   const out: PostedJournal[] = [];
   for (const [ref, group] of wanted) {
+    // Not currently posted under its own name (including after a cross-date
+    // reversal): the run posts the primary journal whole rather than topping up.
+    if (entriesForSource(posted, ref).length === 0) continue;
     const mine = active.filter((e) => e.sourceRef === ref || e.sourceRef.startsWith(`${ref}:topup:`));
-    // Not posted under its own name yet: the run posts it whole.
-    if (!mine.some((e) => e.sourceRef === ref)) continue;
     const names = new Map<string, string>();
     const sums = new Map<string, number>();
     for (const journal of group) {
@@ -3945,12 +3954,14 @@ function waitingOf(
   if (posted?.migratedAt === undefined) return null;
   const already = new Set(activeEntries(posted).map((e) => postingSaid(e)));
   const lockYear = state.ledger.lockDates?.year;
-  const left = journals.filter(
-    (j) =>
-      !already.has(postingSaid(j)) &&
-      entriesForSource(posted, canonicalSourceRef(j)).length === 0 &&
-      (lockYear === undefined || j.date > lockYear),
-  );
+  const left = journals.filter((j) => {
+    const ref = canonicalSourceRef(j);
+    return (
+      (ref.includes(":topup:") || !already.has(postingSaid(j))) &&
+      entriesForSource(posted, ref).length === 0 &&
+      (lockYear === undefined || j.date > lockYear)
+    );
+  });
   if (left.length === 0) return null;
   return {
     count: left.length,
