@@ -1,4 +1,4 @@
-import { isCostType, isIncomeType, isOperatingExpenseType } from "@nzosa/core";
+import { isCostType, isIncomeType, isOperatingExpenseType, isValidIrdNumber } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { attachmentsControl } from "./attachments-ui.js";
 import { invoiceBalanceMap, record } from "../books.js";
@@ -413,17 +413,19 @@ async function draftLateFee(customer: string, pastDue: number): Promise<void> {
  * in History.
  */
 async function writeOffSmall(): Promise<void> {
+  // The account first: asking for the limit and then saying it cannot be done
+  // wasted the answer.
+  const expense = state.chart.filter((a) => isOperatingExpenseType(a.type));
+  const account = expense.find((a) => /bad debt|write.?off|uncollect/i.test(a.name));
+  if (account === undefined) {
+    await tellOnPage("Add an expense account for bad debts on Entities & accounts first, such as Bad debts.");
+    return;
+  }
   const said = await askTextOnPage("Write off what customers still owe on an invoice when it is no more than:", "5.00");
   if (said === null) return;
   const limit = parseAmount(said, booksCurrency());
   if (limit === null || limit <= 0) {
     await tellOnPage("An amount, such as 5.00.");
-    return;
-  }
-  const expense = state.chart.filter((a) => isOperatingExpenseType(a.type));
-  const account = expense.find((a) => /bad debt|write.?off|uncollect/i.test(a.name));
-  if (account === undefined) {
-    await tellOnPage("Add an expense account for bad debts on Entities & accounts first, such as Bad debts.");
     return;
   }
   const small = [...invoiceBalanceMap().values()].filter(
@@ -504,6 +506,15 @@ function form(existing: Contact | null): HTMLElement {
   address.value = existing?.address ?? "";
   const terms = input(existing?.terms);
   terms.placeholder = "Net 30";
+  // The usual terms offered as typed; anything else can still be written.
+  const termsList = document.createElement("datalist");
+  termsList.id = "contact-terms-choices";
+  for (const value of ["Net 7", "Net 14", "Net 20", "Net 30", "20th of the following month", "Due on receipt"]) {
+    const option = document.createElement("option");
+    option.value = value;
+    termsList.append(option);
+  }
+  terms.setAttribute("list", termsList.id);
   const taxId = input(existing?.taxId);
   const w9 = input(undefined, "checkbox");
   w9.checked = existing?.w9 === true;
@@ -579,6 +590,35 @@ function form(existing: Contact | null): HTMLElement {
     if (alike !== undefined && !(await askOnPage(`${alike.name} is already here, and looks like the same ${alike.kind === "vendor" ? "supplier" : "customer"}. Keep ${said} as well?`, `Keep ${said}`))) {
       return;
     }
+    // What is typed is checked as far as it can be: an email needs an @ and a
+    // domain, and a New Zealand IRD or GST number has a check digit.
+    const mail = email.value.trim();
+    if (mail !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+      problem.textContent = `"${mail}" is not an email address.`;
+      email.focus();
+      return;
+    }
+    const tax = taxId.value.trim();
+    // Asked rather than refused: an overseas customer's tax number is not an
+    // IRD number, and is still worth keeping.
+    if (
+      tax !== "" &&
+      booksCountry().id === "nz" &&
+      !isValidIrdNumber(tax) &&
+      !(await askOnPage(`${tax} is not a valid New Zealand IRD or GST number: its check digit does not match. Save it as it is?`, "Save it"))
+    ) {
+      taxId.focus();
+      return;
+    }
+    const term = terms.value.trim();
+    if (
+      term !== "" &&
+      !/\d/.test(term) &&
+      !/receipt|immediate|cash|eom|end of (the )?month/i.test(term) &&
+      !(await askOnPage(`"${term}" does not say a number of days or a day of the month. Save it as it is?`, "Save it"))
+    ) {
+      return;
+    }
     // A mistyped account number is paid into nobody's, or somebody else's.
     const doubt = nzAccountDoubt(bank.value);
     if (doubt !== null && !(await askOnPage(`${doubt}\n\nSave it as it is?`, "Save it"))) return;
@@ -621,6 +661,7 @@ function form(existing: Contact | null): HTMLElement {
   });
 
   box.append(
+    termsList,
     field("Name", name),
     field("Customer or vendor", kind),
     field("Company", company),
@@ -721,6 +762,43 @@ export function renderContacts(): void {
   body.append(controls);
 
   if (editing === "new") body.append(form(null));
+
+  // The customers and suppliers invoices and bills already name, offered in
+  // one go: the list started empty while six customers were on invoices.
+  const listed = new Set(held().map((c) => contactKey(c.name)));
+  const named = new Map<string, { name: string; kinds: Set<ContactKind> }>();
+  for (const doc of state.ledger.invoices ?? []) {
+    const name = doc.contact.trim();
+    if (name === "" || listed.has(contactKey(name))) continue;
+    const key = contactKey(name);
+    const entry = named.get(key) ?? { name, kinds: new Set<ContactKind>() };
+    entry.kinds.add(doc.kind === "purchase" ? "vendor" : "customer");
+    named.set(key, entry);
+  }
+  if (named.size > 0 && editing !== "new") {
+    const offer = document.createElement("p");
+    offer.className = "payout-banner";
+    const what = [...named.values()].map((n) => n.name);
+    offer.append(
+      document.createTextNode(
+        `Your invoices and bills name ${named.size} ${named.size === 1 ? "customer or supplier" : "customers and suppliers"} ` +
+          `not listed here: ${what.slice(0, 6).join(", ")}${what.length > 6 ? ` and ${what.length - 6} more` : ""}. `,
+      ),
+    );
+    const addAll = document.createElement("button");
+    addAll.type = "button";
+    addAll.className = "small primary";
+    addAll.textContent = `Add ${named.size === 1 ? "it" : `the ${named.size}`}`;
+    addAll.addEventListener("click", () => {
+      const incoming = [...named.values()].map((n) => ({
+        name: n.name,
+        kind: (n.kinds.size > 1 ? "both" : [...n.kinds][0] ?? "customer") as ContactKind,
+      }));
+      void keep(mergeContacts(held(), incoming), `Added ${incoming.length} contact${incoming.length === 1 ? "" : "s"} named on invoices and bills`);
+    });
+    offer.append(addAll);
+    body.append(offer);
+  }
 
   if (all.length === 0 && editing !== "new") {
     body.append(

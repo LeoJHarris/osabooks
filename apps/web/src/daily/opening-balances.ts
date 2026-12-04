@@ -9,13 +9,13 @@ import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { chosenStartDate, sourceForTheseBooks, startOfFinancialYear } from "../migrate/onboarding-state.js";
 import { amountCell, nameCell, note } from "../ui.js";
-import { accountEntityKey, emptyEntityModel, financialYearBalances, historicalAccountIn, localToday, parseAmount, canonicalType } from "@nzosa/core";
+import { accountEntityKey, emptyEntityModel, financialYearBalances, historicalAccountIn, localToday, parseAmount, canonicalType, placeOfType } from "@nzosa/core";
 import type { Account, Cents, FinancialYearBalances, IsoDate, OpeningBalances, PostedJournal } from "@nzosa/core";
 import { asCsvText } from "../books.js";
 import { checkDailyBalances, dayAfter, daysBetween, formatAmount, openingBalancesFrom, parseTrialBalance, isQuickBooksTrialBalance, parseQuickBooksTrialBalance } from "@nzosa/core";
 import type { BalanceCheck } from "@nzosa/core";
 import { diagnoseAccountDailyBalances, journalLinesFor, openBankReconcileReport } from "./balance-diagnostics.js";
-import { taxYearEndSaid, taxYearEndShort, taxYearOf, taxYearStart, yearEnd } from "../tax-year.js";
+import { taxYearEnd, taxYearEndSaid, taxYearEndShort, taxYearOf, taxYearStart, yearEnd } from "../tax-year.js";
 import { booksCountry, booksLocale, moneyPlaces, booksMoney, noSalesTax, booksCurrency, signedMoney } from "../country.js";
 
 /**
@@ -86,6 +86,26 @@ function retainedForEntities(): ((entityId: string | undefined) => string | unde
   };
 }
 
+/** Where an account of this type sits, in words: the same for every chart's name for it. */
+function placeSaid(type: string): string {
+  const place = placeOfType(type);
+  if (place === null) return type || "—";
+  const words: Record<string, string> = {
+    bank: "Bank",
+    gst: "Current liability (GST)",
+    "current-asset": "Current asset",
+    "non-current-asset": "Non-current asset",
+    "current-liability": "Current liability",
+    "non-current-liability": "Non-current liability",
+    equity: "Equity",
+    trading: "Income",
+    otherIncome: "Other income",
+    costOfSales: "Cost of sales",
+    operatingExpenses: "Expense",
+  };
+  return words[place.place] ?? type;
+}
+
 export function renderOpeningBalances(): void {
   const body = $("opening-body");
   body.textContent = "";
@@ -118,9 +138,11 @@ export function renderOpeningBalances(): void {
     status.className = "journal-balanced";
     const count = Object.keys(held.accounts).length;
     status.textContent =
-      `${count} opening balance${count === 1 ? "" : "s"} loaded as at ${held.asAt}` +
+      `${count} opening balance${count === 1 ? "" : "s"} loaded: the opening position at ${held.asAt}` +
       (held.source ? `, from ${held.source}` : "") +
-      ". The figures below start from these.";
+      // The same figures head the table under the year end the day before:
+      // closing on the 31st is opening on the 1st.
+      ". The table below shows them as the closing balances of the year before, and starts from them.";
   }
   body.append(status);
 
@@ -215,7 +237,8 @@ export function renderOpeningBalances(): void {
   for (const y of descYears) {
     const opt = document.createElement("option");
     opt.value = String(y.year);
-    opt.textContent = `FY${y.year} (as at ${taxYearEndShort(y.year)})`;
+    // A year still running is to date, not as at a day still to come.
+    opt.textContent = taxYearEnd(y.year) > localToday() ? `FY${y.year} (to date; ends ${taxYearEndShort(y.year)})` : `FY${y.year} (as at ${taxYearEndShort(y.year)})`;
     yearSelect.append(opt);
   }
 
@@ -287,7 +310,7 @@ export function renderOpeningBalances(): void {
 
     for (const y of years) {
       const th = document.createElement("th");
-      th.innerHTML = `FY${y.year}<span class="opening-col-sub">${taxYearEndShort(y.year)}</span>`;
+      th.innerHTML = `FY${y.year}<span class="opening-col-sub">${taxYearEnd(y.year) > localToday() ? "To date" : taxYearEndShort(y.year)}</span>`;
       headRow.append(th);
     }
     thead.append(headRow);
@@ -297,11 +320,15 @@ export function renderOpeningBalances(): void {
       const row = document.createElement("tr");
       const account = byCode.get(code);
       const bank = labels.get(code);
-      row.append(nameCell(account ? `${code} ${account.name}` : (bank ?? code)));
+      const onBank = account === undefined && state.ledger.transactions.some((t) => t.account === code);
+      row.append(nameCell(account ? `${code} ${account.name}` : (bank ?? (onBank ? bankLabel(code) : code))));
 
+      // Where the account sits, said the same way for every entity: one
+      // chart's GST account typed "GST", another's "Current Liability".
       const tdType = document.createElement("td");
       tdType.className = "type-cell";
-      tdType.textContent = account?.type ?? (labels.has(code) ? "Bank" : "—");
+      tdType.textContent = account !== undefined ? placeSaid(account.type) : labels.has(code) || onBank ? "Bank" : /^retained earnings/i.test(code) ? "Equity" : "—";
+      if (account !== undefined) tdType.title = `Type in the chart: ${account.type || "none"}`;
       row.append(tdType);
 
       for (const y of years) {
@@ -1962,7 +1989,7 @@ function openingEditor(draft: OpeningDraft): HTMLElement {
     const { accounts, problems } = readOpeningDraft(draft);
     const debits = Object.values(accounts).reduce((s, c) => s + (c > 0 ? c : 0), 0);
     const credits = Object.values(accounts).reduce((s, c) => s + (c < 0 ? -c : 0), 0);
-    const said = `Debits ${formatAmount(debits)} · Credits ${formatAmount(credits)}`;
+    const said = `Debits ${booksMoney(debits)} · Credits ${booksMoney(credits)}`;
     status.textContent = problems.length === 0 ? `${said} · balanced` : `${said}. Still to do: ${problems.join("; ")}.`;
     status.className = problems.length === 0 ? "split-balance ok" : "split-balance off";
     save.disabled = problems.length > 0;

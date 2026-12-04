@@ -658,7 +658,14 @@ export function reconcileRows(): { all: Suggestion[]; shown: Suggestion[] } {
     if (state.reconcileFilter === "gstdiff" && !gstDiffers(one)) return false;
     // A line with no code is one no rule matched. Confirming it means deciding
     // what it is, rather than agreeing with a suggestion.
-    if (state.reconcileFilter === "nocode" && !nothingHasAnswered(one)) return false;
+    // A line the list of known businesses or the model has proposed something
+    // for is not "nothing suggested": it shows under the suggested-by-the-model
+    // filter, and Actions required counts it the same way.
+    if (
+      state.reconcileFilter === "nocode" &&
+      (!nothingHasAnswered(one) || aiSuggestionFor(one.transaction.id) !== undefined)
+    )
+      return false;
     // The mirror of "no code suggested", and the one that makes accepting in
     // bulk work. Suggestions are scattered through thousands of lines, so
     // "accept everything on screen" met screen after screen with nothing on it
@@ -693,7 +700,11 @@ export function reconcileRows(): { all: Suggestion[]; shown: Suggestion[] } {
       formatAmount(one.transaction.amount),
       one.code ?? "",
     ].join(" ");
-    return collapse(hay).includes(needle);
+    // An amount typed as people write it, "1,265", finds the line too: the
+    // row prints the bare figure, so the separators are taken off the search.
+    const bare = /^-?[\d,]+(\.\d*)?$/.test(needle) ? needle.replace(/,/g, "") : needle;
+    const text = collapse(hay);
+    return text.includes(needle) || text.includes(bare);
   });
 
   // By date, oldest first unless asked otherwise, so the lines are worked

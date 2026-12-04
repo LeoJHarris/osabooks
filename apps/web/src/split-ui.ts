@@ -230,6 +230,7 @@ export function splitEditor(options: SplitEditorOptions): HTMLElement {
       amount.type = "text";
       amount.className = "split-amount";
       amount.value = draft.amount;
+      amount.setAttribute("aria-label", `Part ${index + 1} amount`);
       amount.addEventListener("input", () => {
         draft.amount = amount.value;
         refresh();
@@ -303,6 +304,7 @@ export function splitEditor(options: SplitEditorOptions): HTMLElement {
           gst.append(option);
         }
       }
+      gst.setAttribute("aria-label", `Part ${index + 1} GST`);
       gst.addEventListener("change", () => {
         draft.rate = gst.value as GstRate;
         refresh();
@@ -311,6 +313,7 @@ export function splitEditor(options: SplitEditorOptions): HTMLElement {
       const note = document.createElement("input");
       note.type = "text";
       note.placeholder = "What this part is";
+      note.setAttribute("aria-label", `Part ${index + 1}: what this part is`);
       note.value = draft.note;
       note.addEventListener("input", () => {
         draft.note = note.value;
@@ -322,6 +325,7 @@ export function splitEditor(options: SplitEditorOptions): HTMLElement {
       });
       drop.className = "split-drop";
       drop.title = "Remove this part";
+      drop.setAttribute("aria-label", `Remove part ${index + 1}`);
       drop.disabled = drafts.length < 2;
 
       row.append(amount, code.element, gst, note, drop);
@@ -348,7 +352,10 @@ export function splitEditor(options: SplitEditorOptions): HTMLElement {
       difference === 0
         ? `Parts total ${formatAmount(sum)} — matches the bank line`
         : `Parts total ${formatAmount(sum)} against ${formatAmount(transaction.amount)}: ` +
-          `${formatAmount(difference)} still to allocate`;
+          // Past the line's amount is over, not still to allocate.
+          (Math.sign(difference) !== Math.sign(transaction.amount)
+            ? `${formatAmount(Math.abs(difference))} over`
+            : `${formatAmount(difference)} still to allocate`);
   }
 
   footer.append(addButton, restButton, halveButton, entertainmentButton, saveButton, removeButton, balance);

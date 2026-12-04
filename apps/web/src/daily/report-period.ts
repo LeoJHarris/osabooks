@@ -51,6 +51,19 @@ export function reportRange(year: number): DateRange {
   return periodRange(fullYear(year), periodChoiceFrom(select.value, { from, to }), today());
 }
 
+/**
+ * Chosen dates that run backwards, the end before the start. They were
+ * quietly ignored, so a custom choice showed the whole year's figure under it.
+ */
+export function customRangeBackwards(): { from: string; to: string } | null {
+  if (!PERIOD_REPORTS.has(kindNow())) return null;
+  const select = document.getElementById("report-period");
+  if (!(select instanceof HTMLSelectElement) || select.value !== "custom") return null;
+  const from = (document.getElementById("report-from") as HTMLInputElement | null)?.value ?? "";
+  const to = (document.getElementById("report-to") as HTMLInputElement | null)?.value ?? "";
+  return from !== "" && to !== "" && to < from ? { from, to } : null;
+}
+
 /** Whether the period is the whole year. */
 export function wholeYear(year: number): boolean {
   const range = reportRange(year);

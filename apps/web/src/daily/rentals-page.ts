@@ -95,6 +95,7 @@ function editor(draft: Tenancy, entities: Entity[]): HTMLElement {
   for (const [value, caption] of [
     ["weekly", "Weekly"],
     ["fortnightly", "Fortnightly"],
+    ["four-weekly", "Every 4 weeks"],
     ["monthly", "Monthly"],
   ] as const) {
     const option = document.createElement("option");
@@ -334,7 +335,7 @@ function toldBehind(t: Tenancy, asAt: IsoDate): HTMLElement {
   return wrap;
 }
 
-const PERIOD_WORD: Record<RentFrequency, string> = { weekly: "week", fortnightly: "fortnight", monthly: "month" };
+const PERIOD_WORD: Record<RentFrequency, string> = { weekly: "week", fortnightly: "fortnight", "four-weekly": "four-week period", monthly: "month" };
 
 /** The day rent is counted to: today, or the latest bank line or property manager statement if earlier. */
 function rentCountedTo(today: IsoDate): IsoDate {
@@ -372,7 +373,11 @@ function card(t: Tenancy, entities: Entity[], asAt: IsoDate): HTMLElement {
       ? `Behind by $${money(b)} — about ${position.periodsBehind} ${position.periodsBehind === 1 ? `${word}'s` : `${word}s'`} rent.`
       : b < 0
         ? `In advance by $${money(-b)} — about ${-position.periodsBehind} ${word}${position.periodsBehind === -1 ? "" : "s"}.`
-        : "Up to date.";
+        : // Judged at the last bank line: said so in the verdict itself, so a
+          // feed that stopped months ago is not read as rent paid to today.
+          counted < asAt
+          ? `Up to date to ${counted}, the last bank line; nothing since.`
+          : "Up to date.";
   if (position.paidTo !== null) verdict.textContent += ` Paid to ${position.paidTo}.`;
   box.append(verdict);
   if (counted < asAt) box.append(note(`As at ${counted}, the latest bank line or statement in the books.`));

@@ -295,12 +295,20 @@ export function renderIr4Page(): void {
   costTable.className = "report-table";
   costTable.innerHTML = "<thead><tr><th>Account</th><th>For the year</th><th>It is</th></tr></thead>";
   const cbody = document.createElement("tbody");
+  // Box 19E ring-fences a deduction against residential rental income, so it
+  // is offered only where the company has some: chosen by mistake on an
+  // ordinary cost, it would take the deduction off the business profit.
+  const hasResidential =
+    income.some((a) => /\brent/i.test(a.name)) ||
+    (inputs.otherResidential ?? 0) !== 0 ||
+    Object.values(inputs.placements).includes("residential");
   for (const a of expenses) {
     const tr = document.createElement("tr");
     const select = document.createElement("select");
     select.setAttribute("aria-label", `What ${a.code} ${a.name} is`);
     const held = inputs.placements[a.code] ?? defaultIr4ExpensePlacement(a);
     for (const [value, label] of IR4_EXPENSE_PLACEMENTS) {
+      if (value === "residential" && !hasResidential && held !== "residential") continue;
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;
@@ -362,7 +370,12 @@ export function renderIr4Page(): void {
     field("Losses from or to other group companies $", "lossOffsets", "group losses", "As the form has it: minus where the company received losses."),
     field("Subvention payments $", "subvention", "subvention payments", "As the form has it: minus where the company made a payment."),
     field("Foreign investor tax credit $", "foreignInvestorCredit", "foreign investor tax credit"),
-    field("Provisional tax paid for the year $", "provisionalPaid", "provisional tax paid"),
+    field(
+      "Provisional tax paid for the year $",
+      "provisionalPaid",
+      "provisional tax paid",
+      "The provisional tax instalments paid to Inland Revenue for this year, as your myIR income tax account shows them. Leave empty for none.",
+    ),
   );
 
   // 5. Shareholders
@@ -399,7 +412,7 @@ export function renderIr4Page(): void {
       const mine = inputs.shareholders?.[h.name];
       tr.append(
         nameCell(h.name),
-        nameCell(entity.holderIrd?.[h.name] ?? "—"),
+        nameCell(entity.holderIrd?.[h.name] ?? "Not recorded"),
         cell(dollarsBox(mine?.remuneration, (v) => set("remuneration", v))),
         cell(dollarsBox(mine?.aimCredits, (v) => set("aimCredits", v))),
         cell(dollarsBox(mine?.loans, (v) => set("loans", v))),
@@ -408,6 +421,17 @@ export function renderIr4Page(): void {
     }
     t.append(tb);
     body.append(wrapTable(t));
+    // The return needs each shareholder's IRD number: said where it is
+    // missing, with where to add it.
+    const missing = holders.filter((h) => (entity.holderIrd?.[h.name] ?? "").trim() === "").map((h) => h.name);
+    if (missing.length > 0) {
+      const say = note(
+        `The return needs each shareholder's IRD number, and none is recorded for ${missing.join(" and ")}. ` +
+          `Add ${missing.length === 1 ? "it" : "them"} in ${entity.name}'s Settings, on Entities & accounts.`,
+      );
+      say.classList.add("journal-out");
+      body.append(say);
+    }
   }
 
   // 6. The return
@@ -415,7 +439,14 @@ export function renderIr4Page(): void {
   const rows = ir4Rows(sheet).filter((r) => r.amount !== 0 || ["23", "25", "29", "30B", "30J", "30L"].includes(r.box));
   body.append(rowsTable(rows, ["23", "25", "29", "30B", "30J", "30L"]));
   for (const text of sheet.notes) body.append(note(text));
-  if (sheet.lossCarriedForward > 0) body.append(note(`Net losses of $${money(sheet.lossCarriedForward)} are carried forward to next year.`));
+  if (sheet.lossCarriedForward > 0) {
+    body.append(
+      note(
+        `Net losses of $${money(sheet.lossCarriedForward)} are carried forward to next year. ` +
+          "A company keeps them only while at least 49% of its shareholding stays the same (or the business continuity test is met).",
+      ),
+    );
+  }
   if (sheet.box.residentialCarried > 0) body.append(note(`Residential deductions of $${money(sheet.box.residentialCarried)} could not be used and are carried forward (box 19I).`));
   const p = sheet.provisionalNext;
   if (p.basis !== "not due") {
@@ -427,7 +458,9 @@ export function renderIr4Page(): void {
       ),
     );
   } else {
-    body.append(note(`No provisional tax is due next year: ${p.why}`));
+    body.append(note(p.why.startsWith("Residual income tax of $5,000 or less")
+      ? "No provisional tax is due next year, because residual income tax is $5,000 or less."
+      : `No provisional tax is due next year. ${p.why}`));
   }
 
   // 7. The imputation credit account

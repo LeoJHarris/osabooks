@@ -69,12 +69,35 @@ export function bestAccountMatch(
   return chosen;
 }
 
+/**
+ * The years depreciation is posted for: every year from the first the bank
+ * lines reach through the year today falls in.
+ *
+ * Only the years the lines themselves reached were posted before, so a year
+ * with no lines imported yet -- the start of a year, a quiet company, books
+ * brought up to date late -- had no depreciation at all, and nothing said it
+ * was missing. Years before the books begin are still left out: the opening
+ * balances carry what was charged then.
+ */
+export function depreciationYears(
+  transactions: readonly Transaction[],
+  today: string | undefined,
+  yearEnd: FinancialYearOptions = {},
+): Set<number> {
+  const years = new Set(transactions.map((t) => financialYearOf(t.date, yearEnd)));
+  if (years.size === 0) return years;
+  const first = Math.min(...years);
+  const last = today === undefined ? Math.max(...years) : Math.max(financialYearOf(today as never, yearEnd), ...years);
+  for (let year = first; year <= last; year++) years.add(year);
+  return years;
+}
+
 export function depreciationJournals(options: DepreciationJournalsOptions): PostedJournal[] {
   const { assets, transactions, chart } = options;
   if (assets.length === 0) return [];
 
   const yearEnd = options.yearEnd ?? {};
-  const years = [...new Set(transactions.map((t) => financialYearOf(t.date, yearEnd)))];
+  const years = [...depreciationYears(transactions, options.today, yearEnd)].sort((a, b) => a - b);
   const accumulated = chart.filter((a) => /accumulated depreciation/i.test(a.name));
   const named = chart.filter((a) => /^depreciation$/i.test(a.name.trim()));
   const ending = (code: string): string => code.replace(/^[0-9]+/, "");
@@ -178,7 +201,7 @@ export function depreciationStillToPost(
   if (assets.length === 0 || to < options.today) return none;
   if (options.from !== undefined && options.from > span.to) return none;
   const posting =
-    options.transactions === undefined || options.transactions.some((t) => financialYearOf(t.date, yearEnd) === year);
+    options.transactions === undefined || depreciationYears(options.transactions, options.today, yearEnd).has(year);
   // Where the posting stops: the last month end before today, as above.
   let postedTo: string | null = null;
   for (const end of monthEndsOfYear(span.from)) {

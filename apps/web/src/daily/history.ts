@@ -5,7 +5,7 @@ import type { DepositHeld, LedgerEvent } from "../events.js";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
 import { save, saveEvents } from "../store.js";
-import { note, tellOnPage, download } from "../ui.js";
+import { askOnPage, note, tellOnPage, download } from "../ui.js";
 import { currentSession } from "../cloud.js";
 import type { Account, Attachment, Invoice, RuleSet } from "@nzosa/core";
 import { depositUses, isPosted, spreadsheetCell } from "@nzosa/core";
@@ -35,6 +35,18 @@ export async function undo(event: LedgerEvent): Promise<void> {
   const allowed = canReverse(state.events, event);
   if (!allowed.ok) {
     await tellOnPage(allowed.why);
+    return;
+  }
+  // Undoing a document or a journal posts to the ledger (or reverses what was
+  // posted), so it is asked once; the smaller undos happen at once as before.
+  if (
+    (event.kind === "manualJournal" || event.kind === "invoice" || event.kind === "openingBalance" || event.kind === "disposal") &&
+    !(await askOnPage(`Undo this change?
+
+${event.summary}
+
+This changes what is posted to the ledger.`, "Undo it", "Cancel"))
+  ) {
     return;
   }
   // Moved lines come back only while each is as the move left it: a line
@@ -258,7 +270,8 @@ export function renderHistory(): void {
     const when = localStamp(event.at);
     for (const [text, cls] of [
       [when, "report-name"],
-      [event.who, "report-name"],
+      // Nobody's name typed in "You are": said as such, not as a code word.
+      [event.who === "unattributed" ? "(no name given)" : event.who, "report-name"],
       [labelOf(kindOf(event)), "report-name"],
       [event.summary, "report-name"],
     ] as const) {
@@ -277,13 +290,22 @@ export function renderHistory(): void {
       label.textContent = "undone";
       actions.append(label);
     } else {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "Undo";
-      button.disabled = !allowed.ok;
-      if (!allowed.ok) button.title = allowed.why;
-      button.addEventListener("click", () => void undo(event));
-      actions.append(button);
+      if (allowed.ok) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Undo";
+        button.addEventListener("click", () => void undo(event));
+        actions.append(button);
+      } else {
+        // Why it cannot be undone, on the row itself: a disabled "Undo" with
+        // the reason only in a tooltip reads as if it could be pressed, and
+        // keyboard and touch users never see the tooltip.
+        const blocked = document.createElement("span");
+        blocked.className = "event-undone";
+        blocked.textContent = "Undo the later change first";
+        blocked.title = allowed.why;
+        actions.append(blocked);
+      }
     }
     tr.append(actions);
     tbody.append(tr);
@@ -328,12 +350,14 @@ function todaySection(body: HTMLElement): void {
   const work = daysWork({
     events: state.events,
     transactions: state.ledger.transactions,
-    journals: postedJournals(),
+    // Only what is posted: an unconfirmed line's live preview is not
+    // something today's decisions posted.
+    journals: postedJournals({ includeProvisional: false }),
     on: today,
     offsetMinutes: -new Date().getTimezoneOffset(),
     transfers: state.ledger.transfers ?? {},
   });
-  if (work.events.length === 0) return;
+  if (!state.events.some((e) => localDay(e.at, -new Date().getTimezoneOffset()) === today)) return;
 
   // Folded by default: the change log below is what this page is opened for,
   // and a day's journals in full pushed it off the screen. The summary stays
@@ -347,17 +371,32 @@ function todaySection(body: HTMLElement): void {
   fold.append(heading);
   body.append(fold);
 
-  const decisions = work.events.length;
-  const lines = work.transactions.length;
+  // Counted from the posted ledger itself: what was committed today, each
+  // reversal included, so the figure cannot lag behind the change that made
+  // it or count only some kinds of change. Every change listed below counts.
+  const offsetMinutes = -new Date().getTimezoneOffset();
+  const changes = state.events.filter((e) => localDay(e.at, offsetMinutes) === today).length;
+  const postedToday = Object.values(state.ledger.posted?.entries ?? {}).filter(
+    (e) => localDay(e.postedAt, offsetMinutes) === today,
+  );
+  const reversals = postedToday.filter((e) => e.reversesId !== undefined).length;
+  let debits = 0;
+  let credits = 0;
+  for (const entry of postedToday) {
+    for (const line of entry.lines) {
+      if (line.amount > 0) debits += line.amount;
+      else credits -= line.amount;
+    }
+  }
   heading.append(
     document.createTextNode(
-      `${decisions} decision${decisions === 1 ? "" : "s"} today, about ${lines} bank ` +
-        `line${lines === 1 ? "" : "s"}, posting ${work.journals.length} ` +
-        `journal${work.journals.length === 1 ? "" : "s"}: ` +
-        `${formatAmount(work.debits)} of debits and ${formatAmount(work.credits)} of credits.` +
-        (work.debits !== work.credits
-          ? " These should agree; report this as a fault."
-          : "") +
+      `${changes} change${changes === 1 ? "" : "s"} today` +
+        (postedToday.length === 0
+          ? ", posting nothing to the ledger."
+          : `, posting ${postedToday.length} journal${postedToday.length === 1 ? "" : "s"}` +
+            (reversals > 0 ? ` (${reversals} of them reversal${reversals === 1 ? "" : "s"})` : "") +
+            `: ${formatAmount(debits)} of debits and ${formatAmount(credits)} of credits.`) +
+        (debits !== credits ? " These should agree; report this as a fault." : "") +
         (work.missing.length > 0
           ? ` ${work.missing.length} decision${work.missing.length === 1 ? " names a line" : "s name lines"}` +
             " no longer in the books, usually because they were cleared and reloaded."

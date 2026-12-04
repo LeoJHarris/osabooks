@@ -334,6 +334,7 @@ function bankTable(model: EntityModel): HTMLElement {
     const cell = document.createElement("td");
     const pick = document.createElement("select");
     pick.title = "Whose money this account holds. Lines on it can still be coded to any entity.";
+    pick.setAttribute("aria-label", `${bankLabel(account)} belongs to`);
     const none = document.createElement("option");
     none.value = "";
     none.textContent = "— nobody yet —";
@@ -409,6 +410,7 @@ function bankTable(model: EntityModel): HTMLElement {
   }
   bankTable.append(bankHead, bankBody);
   wrap.append(bankTable);
+  wrap.append(note("Tick \"A loan\" for money owed, such as a home loan or a business loan: it is then not counted as cash in the cash flow statement."));
   return wrap;
 }
 
@@ -1622,7 +1624,30 @@ export function renderEntities(): void {
       gst.className = "gst-from-chart";
       gst.title = `From the chart: ${account.taxCode}`;
     }
-    gst.addEventListener("change", () => setTreatment(label, gst.value));
+    let gstWas = gst.value;
+    gst.addEventListener("change", () => {
+      const ownerId = model.accounts[accountEntityKey(account)];
+      const owner = model.entities.find((e) => e.id === ownerId);
+      const charges = gst.value !== "" && gst.value !== "0" && gst.value !== "exempt" && gst.value !== "zero-rated";
+      if (owner?.gstRegistered === false && charges) {
+        void askOnPage(
+          `${owner.name} is not ${sayTax("GST")} registered, so ${accountSaid} would not normally carry ${sayTax("GST")}. ` +
+            `Set it to ${gst.selectedOptions[0]?.textContent ?? gst.value} anyway?`,
+          "Set it",
+          "Keep it as it was",
+        ).then((yes) => {
+          if (yes) {
+            gstWas = gst.value;
+            setTreatment(label, gst.value);
+          } else {
+            gst.value = gstWas;
+          }
+        });
+        return;
+      }
+      gstWas = gst.value;
+      setTreatment(label, gst.value);
+    });
     gstCell.append(gst);
     tr.append(gstCell);
     }
@@ -2215,9 +2240,20 @@ function removalCell(account: Account, label: string): HTMLTableCellElement {
   button.textContent = "Remove";
   if (coded > 0) {
     button.disabled = true;
-    button.title =
-      `${coded} transaction${coded === 1 ? " is" : "s are"} coded to this account. ` +
-      "Recode them before deleting it.";
+    // Every posted line on it -- invoices, bills and journals as well as bank
+    // lines -- and said as text: a title on a disabled button reaches no
+    // keyboard or touch user.
+    const posted = postedLineCounts().get(account.code.trim() !== "" ? `c:${account.code.trim()}` : `n:${account.name.trim()}`) ?? 0;
+    const reason =
+      posted > coded
+        ? `In use: ${coded} bank line${coded === 1 ? "" : "s"}, ${posted} posted line${posted === 1 ? "" : "s"} in all. Recode them to remove it.`
+        : `In use: ${coded} line${coded === 1 ? "" : "s"} coded to it. Recode them to remove it.`;
+    button.title = reason;
+    const why = document.createElement("span");
+    why.className = "cell-said-elsewhere";
+    why.textContent = reason;
+    cell.append(button, " ", why);
+    return cell;
   } else {
     button.title = "Take this account out of the chart.";
     button.addEventListener("click", async () => {
@@ -2227,6 +2263,22 @@ function removalCell(account: Account, label: string): HTMLTableCellElement {
   }
   cell.append(button);
   return cell;
+}
+
+/** Posted lines on each account, by code (or name, where it has no code), worked out once per ledger. */
+let postedCountsFor: { ledger: unknown; counts: Map<string, number> } | null = null;
+function postedLineCounts(): Map<string, number> {
+  if (postedCountsFor !== null && postedCountsFor.ledger === state.ledger) return postedCountsFor.counts;
+  const counts = new Map<string, number>();
+  for (const journal of postedJournals()) {
+    for (const line of journal.lines) {
+      if (line.amount === 0) continue;
+      const key = line.accountCode.trim() !== "" ? `c:${line.accountCode.trim()}` : `n:${line.accountName.trim()}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  postedCountsFor = { ledger: state.ledger, counts };
+  return counts;
 }
 
 function codedToEach(): Map<string, number> {

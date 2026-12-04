@@ -5082,3 +5082,32 @@ tr.row-found td { background: color-mix(in srgb, var(--accent) 18%, transparent)
 .needs-attention ul { margin: 0.5rem 0 0; padding-left: 1.25rem; }
 .needs-attention li { margin: 0.35rem 0; }
 .needs-attention-add { display: inline-flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }
+
+/* A journal's account options wrap rather than cut off the code that tells
+   one entity's account from another's ("General Expenses - 429KC"). */
+.journal-row .combo-list { min-width: min(22rem, 90vw); }
+.journal-row .combo-option { white-space: normal; overflow-wrap: anywhere; }
+
+/* Past the sidebar to the page, for the keyboard: hidden until focused. */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 1000;
+  padding: 8px 14px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 6px;
+  text-decoration: none;
+  font-weight: 600;
+}
+.skip-link:focus { top: 8px; }
+main:focus { outline: none; }
+
+/* Every focusable thing outlined as clearly as inputs and buttons. */
+a:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

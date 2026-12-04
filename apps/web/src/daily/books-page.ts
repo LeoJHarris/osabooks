@@ -399,11 +399,17 @@ export async function renderOpenBooks(): Promise<void> {
   const button = $("ledger-open");
   button.hidden = false;
   const name = $("ledger-open-name");
+  // Named as one thing, not "Books Log in" from its two hidden parts run together.
+  const labelIt = (): void => {
+    const said = name.textContent ?? "";
+    button.setAttribute("aria-label", said === "Log in" ? "Log in" : `Books: ${said}`);
+  };
 
   if (backendKind() === "cloud") {
     // Signed out, or signed in without a set open: the page is where both are
     // answered, so it says what to do rather than naming nothing.
     name.textContent = ledgerName() || "Choose a set";
+    labelIt();
     return;
   }
   if (!writesToFolder()) {
@@ -414,11 +420,13 @@ export async function renderOpenBooks(): Promise<void> {
       : signedIn()
         ? "Choose a set"
         : "Log in";
+    labelIt();
     return;
   }
   const [all, current] = await Promise.all([ledgers(), currentLedger()]);
   const open = all.find((one) => one.id === current);
   name.textContent = open?.name ?? current;
+  labelIt();
 }
 
 /** Clearing these books and starting again. */

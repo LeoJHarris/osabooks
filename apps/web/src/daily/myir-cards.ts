@@ -45,7 +45,7 @@ interface MyirFile {
 
 /** Said with every transaction report: one year at a time leaves the others missing. */
 const ALL_DATES = " Choose all dates, back from today, so every year is in it.";
-const RETURN_LETTER =
+export const RETURN_LETTER =
   "Income Tax → Returns and transactions → Returns → View or amend return → " +
   "Download or print return → Print Letter";
 
@@ -285,6 +285,9 @@ export function myirCard(id: MyirFileId, ctx: MyirContext, years: readonly numbe
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".xlsx,.csv";
+    // Named for its card: five pickers each announced as "Choose file" told a
+    // screen reader nothing.
+    input.setAttribute("aria-label", `Choose the ${file.title} file`);
     const entities = (state.ledger.entities ?? emptyEntityModel()).entities;
     const fixed = ctx.entityId ?? (ctx.owner !== undefined ? ownEntity(ctx.owner) : undefined);
     const whom = document.createElement("select");

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-NZ">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -15,6 +15,7 @@
     />
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
     <div id="app-loading" class="app-loading" role="status" aria-live="polite">
       <div class="loading-card">
         <div class="loading-brand">
@@ -81,7 +82,8 @@
         <nav class="sidebar-nav" aria-label="Sections">
           <div class="menu-search">
             <input id="menu-search" type="search" placeholder="Search (Ctrl+K)" autocomplete="off"
-              aria-label="Search pages and reports" />
+              role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="menu-search-results"
+              aria-label="Search pages, accounts and records" />
             <div id="menu-search-results" class="menu-search-results" role="listbox" hidden></div>
           </div>
           <div class="sidebar-group" data-group="today">
@@ -346,7 +348,7 @@
               </button>
               <div class="sidebar-sublinks" id="sidebar-rules-sublinks" hidden>
                 <a href="#rules-body" class="sidebar-sublink">Coding rules</a>
-                <a href="#rules-between" class="sidebar-sublink">Money between entities</a>
+                <a href="#rules-between" class="sidebar-sublink">Rules for money between entities</a>
               </div>
               <button type="button" data-page="apps">
                 <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="3" width="5" height="5" rx="1"/><rect x="3" y="12" width="5" height="5" rx="1"/><rect x="12" y="12" width="5" height="5" rx="1"/></svg>
@@ -412,7 +414,7 @@
         </header>
         <p id="startup-status" class="startup-status" hidden></p>
 
-        <main>
+        <main id="main-content" tabindex="-1">
       <section id="page-actions" class="page" hidden>
         <div id="actions-body"></div>
       </section>
@@ -627,7 +629,7 @@
           </div>
         </div>
         <p class="page-hint">
-          Every change, most recent first, and how to undo it. Changes are recorded with the name entered; names are not verified. The history stays on this computer and is not included in exports.
+          Every change, most recent first, and how to undo it. Changes are recorded with the name entered; names are not verified. The history goes into a backup, but not into CSV or Excel exports.
         </p>
         <div id="history-body"></div>
       </section>
@@ -1039,8 +1041,10 @@
         <p class="page-hint">
           Record assets to calculate depreciation, and gains or losses on disposal.
         </p>
+        <div id="assets-body"></div>
+        <details id="assets-load" class="fold-section">
+        <summary>Load a register from a file</summary>
         <div id="assets-drop" class="dropzone dropzone-slim">
-          <p class="dropzone-title">Load a register from a file</p>
           <p class="dropzone-sub">
             The template below filled in on a sheet, or a register exported from here<span data-module="xero">, or from Xero:
             <strong>Accounting &rarr; Fixed assets</strong>, then <strong>Export</strong></span>. A
@@ -1050,7 +1054,7 @@
           <button id="assets-pick2" type="button">Choose file</button>
           <input id="assets-input" type="file" accept=".csv,text/csv" hidden />
         </div>
-        <div id="assets-body"></div>
+        </details>
       </section>
 
       <section id="page-books" class="page" hidden>

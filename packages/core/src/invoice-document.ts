@@ -135,12 +135,12 @@ function written(iso: string, style: "dmy" | "mdy" | "ymd" = "dmy"): string {
   return `${day}/${month}/${year}`;
 }
 
-function lineRow(line: InvoiceLine, noTax = false): string {
+function lineRow(line: InvoiceLine, noTax = false, showQty = true): string {
   const quantity = line.quantity === undefined ? "" : String(line.quantity);
   return (
     "<tr>" +
     `<td>${escapeHtml(line.description)}</td>` +
-    `<td class="n">${escapeHtml(quantity)}</td>` +
+    (showQty ? `<td class="n">${escapeHtml(quantity)}</td>` : "") +
     `<td class="n">${formatAmount(line.net)}</td>` +
     (noTax ? "" : `<td class="n">${formatAmount(line.tax)}</td>`) +
     // Sales tax is added to the invoice, not to each line, where there is no GST.
@@ -223,8 +223,11 @@ export function invoiceDocument(
   const taxed = !noTax && (registered || invoice.tax !== 0);
   const receipt = invoice.receipt === true;
   const title = options.title ?? (receipt ? (taxed ? "Tax invoice and receipt" : "Receipt") : taxed ? "Tax invoice" : "Invoice");
-  // Columns before the total: description, quantity, amount, and GST where there is any.
-  const span = noTax ? 3 : 4;
+  // Columns before the total: description, quantity, amount, and GST where
+  // there is any. The quantity column only when a line has a quantity: an
+  // empty column headed "Qty" is noise on an ordinary invoice.
+  const showQty = invoice.lines.some((line) => line.quantity !== undefined);
+  const span = (noTax ? 3 : 4) - (showQty ? 0 : 1);
   const logo = cleanLogo(supplier.logo);
 
   const net = invoice.lines.reduce((sum: Cents, line) => sum + line.net, 0);
@@ -275,13 +278,13 @@ export function invoiceDocument(
   <table>
     <thead>
       <tr>
-        <th>Description</th><th class="n">Qty</th>
+        <th>Description</th>${showQty ? '<th class="n">Qty</th>' : ""}
         <th class="n">Amount</th>${noTax ? "" : '<th class="n">GST</th>'}
         <th class="n">Total ${escapeHtml(invoice.currency)}</th>
       </tr>
     </thead>
     <tbody>
-      ${invoice.lines.map((line) => lineRow(line, noTax)).join("\n      ")}
+      ${invoice.lines.map((line) => lineRow(line, noTax, showQty)).join("\n      ")}
     </tbody>
     <tfoot>
       ${
@@ -290,8 +293,8 @@ export function invoiceDocument(
             ? ""
             : `<tr><td colspan="${span}" class="n">Subtotal</td><td class="n">${formatAmount(net)}</td></tr>
       <tr><td colspan="${span}" class="n">${escapeHtml(options.salesTaxLabel ?? "Sales tax")}</td><td class="n">${formatAmount(invoice.tax)}</td></tr>`
-          : `<tr><td colspan="4" class="n">Subtotal</td><td class="n">${formatAmount(net)}</td></tr>
-      <tr><td colspan="4" class="n">GST</td><td class="n">${formatAmount(invoice.tax)}</td></tr>`
+          : `<tr><td colspan="${span}" class="n">Subtotal</td><td class="n">${formatAmount(net)}</td></tr>
+      <tr><td colspan="${span}" class="n">GST</td><td class="n">${formatAmount(invoice.tax)}</td></tr>`
       }
       ${totals}
     </tfoot>

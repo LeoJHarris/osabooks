@@ -139,3 +139,9 @@ test("a payment matching two lines is counted once", async () => {
   const twice = { ...weekly, sources: [{ accounts: ["2110"], mentioning: "smith" }, { accounts: ["2110"], mentioning: "rent" }] };
   assert.deepEqual(rentReceipts(twice, [receipt("2026-01-05", 30_000, "SMITH J RENT")]).map((r) => r.amount), [30_000]);
 });
+
+test("rent every four weeks falls due every 28 days, thirteen times a year", async () => {
+  const { rentDueDate } = await import("../dist/index.js");
+  assert.equal(rentDueDate("2025-04-04", "four-weekly", 1), "2025-05-02");
+  assert.equal(rentDueDate("2025-04-04", "four-weekly", 13), "2026-04-03");
+});

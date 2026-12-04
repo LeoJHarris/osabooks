@@ -1511,6 +1511,8 @@ export function renderStatus(): void {
 
   for (const filter of ["all", "review", "duplicate"] as const) {
     $(`filter-${filter}`).classList.toggle("active", state.filter === filter);
+    // Said to a screen reader too, not only by the class's colour.
+    $(`filter-${filter}`).setAttribute("aria-pressed", String(state.filter === filter));
   }
   $("filter-review").textContent = `Needs review (${counts.review})`;
   $("filter-duplicate").textContent = `Duplicates (${counts.duplicate})`;
@@ -1543,7 +1545,9 @@ function renderReports(): void {
       const problems =
         report.problems.length === 0
           ? ""
-          : `<details><summary>${report.problems.length} row(s) skipped</summary><ul>${report.problems
+          : // Open when there are only a few, so which row and why is seen
+            // without a click; the count is said in the singular for one.
+            `<details${report.problems.length <= 3 ? " open" : ""}><summary>${report.problems.length} row${report.problems.length === 1 ? "" : "s"} skipped</summary><ul>${report.problems
               .map(
                 (problem) =>
                   `<li><code>line ${problem.line}</code> ${escapeHtml(problem.message)}</li>`,
@@ -1625,7 +1629,13 @@ export function renderTable(): void {
     body.innerHTML = `<tr><td colspan="7" class="empty">${
       state.ledger.transactions.length === 0
         ? "No transactions yet. Drop a bank export above to get started."
-        : "Nothing matches this filter."
+        : state.search !== ""
+          ? "No lines match the search."
+          : state.filter === "review"
+            ? "Nothing needs review."
+            : state.filter === "duplicate"
+              ? "No duplicates held."
+              : "Nothing matches this filter."
     }</td></tr>`;
     return;
   }

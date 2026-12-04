@@ -134,6 +134,13 @@ export function combobox(
       const empty = document.createElement("div");
       empty.className = "combo-empty";
       empty.textContent = "No account matches";
+      // A transfer to a bank account these books do not hold has no account
+      // to pick: said where it is looked for.
+      if (/transf|bank|saving|\d{2}-\d{4}/i.test(query)) {
+        empty.textContent +=
+          ". A transfer to a bank account not in these books: load that account's bank file and the two lines pair " +
+          "on their own; or, for an owner's own account, code it to their drawings or funds introduced.";
+      }
       list.append(empty);
     }
     matches.forEach((option, index) => {

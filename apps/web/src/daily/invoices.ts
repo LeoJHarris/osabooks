@@ -144,6 +144,18 @@ let refusedDraft: { key: DocumentKey | ""; built: Invoice } | null = null;
 let editorOn: "invoices" | "bills" = "invoices";
 /** The document a new one is being copied from, or null for a blank one. */
 let copyingFrom: Invoice | null = null;
+/** The invoice a new credit note is being raised against, from its row's "credit". */
+let creditingFrom: Invoice | null = null;
+
+/** The next credit note number: CN- and one more than the highest used. */
+function nextCreditNumber(): string {
+  let high = 0;
+  for (const one of state.ledger.invoices ?? []) {
+    const m = /^CN-?(\d+)$/i.exec(one.number.trim());
+    if (m !== null) high = Math.max(high, Number(m[1]));
+  }
+  return `CN-${high + 1}`;
+}
 /** A new document is a sales receipt: paid at the counter as it is made. */
 let newReceipt = false;
 
@@ -391,11 +403,16 @@ export function renderInvoiceEditor(): void {
     ? { ...kept, lines: kept.lines.map((l) => ({ ...l })) }
     : existing
       ? { ...existing, lines: existing.lines.map((l) => ({ ...l })) }
-      : copyingFrom !== null
-        ? copyOf(copyingFrom)
-        : blankInvoice();
+      : creditingFrom !== null
+        ? // Its lines as positive amounts, typed as a credit: saving turns them round.
+          { ...copyOf(creditingFrom), number: nextCreditNumber(), reference: creditingFrom.number, due: null }
+        : copyingFrom !== null
+          ? copyOf(copyingFrom)
+          : blankInvoice();
   const copiedFrom = existing === undefined ? copyingFrom : null;
   copyingFrom = null;
+  const creditFor = existing === undefined ? creditingFrom : null;
+  creditingFrom = null;
   // A sale paid as it is made: no due date, nothing owing, the money in a
   // cash or till account until it is banked.
   const asReceipt = !asBill && (existing !== undefined ? existing.receipt === true : newReceipt || copiedFrom?.receipt === true);
@@ -407,7 +424,9 @@ export function renderInvoiceEditor(): void {
   const heading = document.createElement("h3");
   heading.textContent = existing
     ? `Edit ${existing.number}${asReceipt ? ", a sales receipt" : ""}`
-    : `${asBill ? "New bill" : asReceipt ? "New sales receipt" : "New invoice"}${copiedFrom !== null ? `, copied from ${copiedFrom.number}` : ""}`;
+    : creditFor !== null
+      ? `New credit note for ${creditFor.number}`
+      : `${asBill ? "New bill" : asReceipt ? "New sales receipt" : "New invoice"}${copiedFrom !== null ? `, copied from ${copiedFrom.number}` : ""}`;
   box.append(heading);
 
   const grid = document.createElement("div");
@@ -445,12 +464,21 @@ export function renderInvoiceEditor(): void {
   const kind = document.createElement("select");
   for (const [value, label] of [
     ["sales", "Sales invoice (money in)"],
+    // Said as what it is: amounts typed positive, saved as a credit. A credit
+    // note was otherwise whatever had a negative total, and typing the credit
+    // as positive amounts posted a second sale.
+    ["credit", "Credit note (money back to a customer)"],
     ["purchase", "Bill (money out)"],
   ] as const) {
     const option = document.createElement("option");
     option.value = value;
     option.textContent = label;
-    option.selected = draft.kind === value;
+    option.selected =
+      value === "credit"
+        ? draft.kind === "sales" && (creditFor !== null || draft.total < 0)
+        : value === "sales"
+          ? draft.kind === "sales" && creditFor === null && draft.total >= 0
+          : draft.kind === value;
     kind.append(option);
   }
   // A bill written on the Bills page is a bill; the choice is only offered
@@ -464,7 +492,7 @@ export function renderInvoiceEditor(): void {
   let offered = number.value;
   kind.addEventListener("change", () => {
     if (existing !== undefined || number.value !== offered) return;
-    offered = suggestInvoiceNumber(kind.value as InvoiceKind);
+    offered = kind.value === "credit" ? nextCreditNumber() : suggestInvoiceNumber(kind.value as InvoiceKind);
     number.value = offered;
   });
 
@@ -721,6 +749,17 @@ export function renderInvoiceEditor(): void {
         ? "Voided"
         : "Awaiting Payment";
   const statusText = text(draft.status);
+  // The usual statuses offered as it is typed, so a typo is not saved as a
+  // status nothing recognises; anything else can still be typed.
+  const statusList = document.createElement("datalist");
+  statusList.id = "invoice-status-choices";
+  for (const value of ["Awaiting Payment", "Draft", "Voided"]) {
+    const option = document.createElement("option");
+    option.value = value;
+    statusList.append(option);
+  }
+  statusText.setAttribute("list", statusList.id);
+  box.append(statusList);
   const status = asBill ? statusChoice : statusText;
   field("Status", status).hidden = asReceipt;
 
@@ -844,7 +883,7 @@ export function renderInvoiceEditor(): void {
     "Owed in a liability account of its own for each authority you file with.",
   );
 
-  const salesTaxOn = (): boolean => usTax && kind.value === "sales";
+  const salesTaxOn = (): boolean => usTax && (kind.value === "sales" || kind.value === "credit");
   const chosenRate = (): SalesTaxRate | null =>
     salesTaxOn() ? (rates().find((r) => r.id === taxRate.value) ?? null) : null;
   function showTax(): void {
@@ -870,7 +909,8 @@ export function renderInvoiceEditor(): void {
 
   // --- lines ---------------------------------------------------------------
   const linesHead = document.createElement("h4");
-  linesHead.textContent = "Lines";
+  // Said where the amounts are typed: they include GST.
+  linesHead.textContent = !usTax && !noSalesTax() ? "Lines (amounts include GST)" : "Lines";
   box.append(linesHead);
 
   const lineHost = document.createElement("div");
@@ -931,13 +971,22 @@ export function renderInvoiceEditor(): void {
     const total = lines.reduce((sum, l) => sum + l.gross, 0);
     const tax = lines.reduce((sum, l) => sum + l.tax, 0);
     const rate = usTax ? chosenRate() : null;
+    // With thousands separators, as the lists show the same figures.
     totals.textContent =
       rate !== null
-        ? `Subtotal ${formatAmount(total - tax)} · Sales tax ${formatAmount(tax)} (${rate.name} ${rate.percent}%) · ` +
-          `Total ${formatAmount(total)}`
+        ? `Subtotal ${booksMoney(total - tax)} · Sales tax ${booksMoney(tax)} (${rate.name} ${rate.percent}%) · ` +
+          `Total ${booksMoney(total)}`
         : noSalesTax()
-          ? `Total ${formatAmount(total)}`
-          : sayTax(`Total ${formatAmount(total)} · GST ${formatAmount(tax)} · excluding GST ${formatAmount(total - tax)}`);
+          ? `Total ${booksMoney(total)}`
+          : sayTax(`Total ${booksMoney(total)} · GST ${booksMoney(tax)} · excluding GST ${booksMoney(total - tax)}`);
+    // In books with several entities, whose invoice it is, as the accounts
+    // chosen say: the bill editor asks, and the invoice's follows its accounts.
+    if (!asBill && (state.ledger.entities?.entities.length ?? 0) > 1) {
+      const whose = lines.some((l) => l.accountCode.trim() !== "")
+        ? supplierFor({ ...draft, lines })?.name
+        : undefined;
+      totals.textContent += whose === undefined ? " · Entity: chosen by the accounts on the lines" : ` · For ${whose}`;
+    }
 
     // Non-blocking warning when a sales invoice sells more tracked stock than is currently on hand.
     if (!asBill && !isCreditNote(draft) && stockedItems.length > 0) {
@@ -1134,6 +1183,20 @@ export function renderInvoiceEditor(): void {
       }
       extras.push(jobSel);
     }
+    // Each control named for its line, so a screen reader hears "Line 2
+    // amount" and not "edit text"; and the amount says it includes GST, since
+    // 100 typed here is 100 with the GST inside it, not 100 plus GST.
+    const nth = lineHost.children.length + 1;
+    description.setAttribute("aria-label", `Line ${nth} description`);
+    qty.setAttribute("aria-label", `Line ${nth} quantity`);
+    tax.setAttribute("aria-label", `Line ${nth} ${usTax ? "sales tax" : "GST"}`);
+    const inclusive = !usTax && !noSalesTax();
+    gross.setAttribute("aria-label", `Line ${nth} amount${inclusive ? ", including GST" : ""}`);
+    if (inclusive) {
+      gross.placeholder = "incl. GST";
+      gross.title = "The amount including GST";
+    }
+    drop.setAttribute("aria-label", `Remove line ${nth}`);
     row.append(description, qty, account.element, tax, gross, ...extras, drop);
     lineHost.append(row);
     // A name or SKU that is an item's fills in what is still empty: its account,
@@ -1227,7 +1290,9 @@ export function renderInvoiceEditor(): void {
     const keepMessage = document.createElement("button");
     keepMessage.type = "button";
     keepMessage.className = "small";
-    keepMessage.textContent = "Save this message";
+    // Not "Save": it keeps the words for later invoices, and sat where it read
+    // as one of the invoice's own save buttons.
+    keepMessage.textContent = "Keep this message for later";
     keepMessage.addEventListener("click", async () => {
       const text = message.value.trim();
       if (text === "") {
@@ -1279,7 +1344,7 @@ export function renderInvoiceEditor(): void {
     return {
       ...rest,
       number: number.value.trim(),
-      kind: asBill ? "purchase" : (kind.value as InvoiceKind),
+      kind: asBill ? "purchase" : kind.value === "credit" ? "sales" : (kind.value as InvoiceKind),
       contact: contact.value.trim(),
       reference: reference.value.trim(),
       issued: issued.value,
@@ -1334,8 +1399,14 @@ export function renderInvoiceEditor(): void {
   };
 
   // Saved, then given to its job: a document refused by a check gets no job.
-  const saveWithJob = async (built: Invoice): Promise<void> => {
+  const saveWithJob = async (given: Invoice): Promise<void> => {
+    // A credit note typed with positive amounts is turned round here, once.
+    const built = !asBill && kind.value === "credit" && given.total > 0 ? negatedDocument(given) : given;
     await saveInvoice(built, existing);
+    // Raised from an invoice's row: applied to that invoice straight away.
+    if (creditFor !== null && (state.ledger.invoices ?? []).includes(built)) {
+      await saveCreditNote(built, documentKey(creditFor));
+    }
     if (jobPick.options.length === 0 || !(state.ledger.invoices ?? []).includes(built)) return;
     await giveDocument(built, jobPick.value, existing);
   };
@@ -1362,6 +1433,19 @@ export function renderInvoiceEditor(): void {
       return;
     }
     const built = build(asBill ? statusChoice.value : statusText.value.trim());
+    // A sale with no due date is never overdue and never ages, so it is
+    // asked about once; Settings can give new invoices one.
+    if (!asBill && built.due === null && built.total > 0 && kind.value !== "credit" && !looksLikeCreditTypedAsSale(built)) {
+      void askOnPage(
+        `${built.number || "This invoice"} has no due date, so it will never show as overdue. ` +
+          "Settings can give new invoices a due date of their own. Save it without one?",
+        "Save without",
+        "Go back",
+      ).then((yes) => {
+        if (yes) void saveWithJob(built);
+      });
+      return;
+    }
     if (!looksLikeCreditTypedAsSale(built)) {
       void saveWithJob(built);
       return;
@@ -1751,6 +1835,22 @@ async function deleteInvoice(invoice: Invoice): Promise<void> {
  * ledger. With one entity there is nothing to work out, and with none the
  * books have no name to put at the top -- which is what the button says.
  */
+/** Whether the entity an invoice is from is registered for GST. */
+function supplierRegisteredForGst(invoice: Invoice): boolean {
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const counts = new Map<string, number>();
+  for (const line of invoice.lines) {
+    const account = state.chart.find((a) => a.code.trim() === line.accountCode.trim());
+    const id = account === undefined ? undefined : model.accounts[accountEntityKey(account)];
+    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const best = [...counts].sort((a, b) => b[1] - a[1])[0];
+  const entity =
+    (best === undefined ? undefined : model.entities.find((e) => e.id === best[0])) ??
+    (model.entities.length === 1 ? model.entities[0] : undefined);
+  return entity !== undefined && entity.gstRegistered !== false;
+}
+
 export function supplierFor(invoice: Invoice): InvoiceSupplier | null {
   const model = state.ledger.entities ?? emptyEntityModel();
   if (model.entities.length === 0) return null;
@@ -1790,6 +1890,8 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
   const edit = document.createElement("button");
   edit.type = "button";
   edit.textContent = "edit";
+  // Named for the invoice, so a screen reader does not hear "edit" fifteen times.
+  edit.setAttribute("aria-label", `Edit ${invoice.number || "invoice"} for ${invoice.contact}`);
   edit.addEventListener("click", () => {
     editorOn = "invoices";
     editingInvoice = documentKey(invoice);
@@ -1816,6 +1918,7 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
     send.type = "button";
     send.className = "invoice-send";
     send.textContent = "document";
+    send.setAttribute("aria-label", `Document for ${invoice.number || "invoice"} to ${invoice.contact}`);
     const supplier = supplierFor(invoice);
     if (supplier === null) {
       send.disabled = true;
@@ -1826,15 +1929,56 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
       send.title =
         `A tax invoice for ${invoice.contact}, as an HTML file: open it to print ` +
         "or save as PDF, or open it in Word to change the wording.";
-      send.addEventListener("click", () => {
+      send.addEventListener("click", async () => {
+        // A New Zealand tax invoice over $200 must carry the supplier's GST
+        // number. Said before it is made, with where to add it.
+        if (
+          booksCountry().id === "nz" &&
+          !isEstimate(invoice) &&
+          supplier.gstNumber === undefined &&
+          invoice.total > 20_000 &&
+          supplierRegisteredForGst(invoice)
+        ) {
+          const goOn = await askOnPage(
+            `${invoice.number || "This invoice"} is over $200, so as a tax invoice it must show your GST number, ` +
+              "and none is recorded for this entity. Add it on Entities & accounts.",
+            "Make it anyway",
+            "Cancel",
+          );
+          if (!goOn) return;
+        }
         download(
-          invoiceDocument(invoice, supplier, { ...documentOptions(), ...salesTaxWords(invoice), ...(isEstimate(invoice) ? { title: quoteWord(), dueLabel: "Valid until" } : {}) }),
+          invoiceDocument(invoice, supplier, {
+            ...documentOptions(),
+            ...salesTaxWords(invoice),
+            ...(isEstimate(invoice) ? { title: quoteWord(), dueLabel: "Valid until" } : {}),
+            ...(isCreditNote(invoice) ? { title: "Credit note" } : {}),
+          }),
           `${invoice.number || "invoice"}.html`,
           "text/html;charset=utf-8",
         );
       });
     }
     td.append(send);
+
+    // A credit against this invoice, filled in from it: the customer, its
+    // lines, and applied to it when saved.
+    if (!isEstimate(invoice) && !isCreditNote(invoice) && isPosted(invoice)) {
+      const credit = document.createElement("button");
+      credit.type = "button";
+      credit.className = "invoice-send";
+      credit.textContent = "credit";
+      credit.title = `Raise a credit note against ${invoice.number}, filled in from it`;
+      credit.setAttribute("aria-label", `Credit note for ${invoice.number || "invoice"}`);
+      credit.addEventListener("click", () => {
+        editorOn = "invoices";
+        creditingFrom = invoice;
+        editingInvoice = "";
+        redraw("invoiceEditor");
+        $("invoice-editor").scrollIntoView({ block: "nearest" });
+      });
+      td.append(credit);
+    }
 
     if (isEstimate(invoice)) {
       const make = document.createElement("button");
@@ -1867,6 +2011,7 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
     mail.type = "button";
     mail.className = "invoice-send";
     mail.textContent = "email";
+    mail.setAttribute("aria-label", `Email ${invoice.number || "invoice"} to ${invoice.contact}`);
     if (supplier === null) {
       mail.disabled = true;
       mail.title = send.title;
@@ -2670,7 +2815,7 @@ export function creditNoteSection(
   const head = document.createElement("thead");
   head.innerHTML =
     "<tr><th>Credit note</th><th>Date</th><th>Contact</th><th>Amount</th>" +
-    `<th>Reference</th><th>${bills ? "Bill it credits" : "Credits"}</th></tr>`;
+    `<th>Reference</th><th>${bills ? "Bill it credits" : "Credits"}</th><th></th></tr>`;
   const tbody = document.createElement("tbody");
 
   // Newest first; each credit note's own list then keeps only those that can
@@ -2699,7 +2844,7 @@ export function creditNoteSection(
     pick.className = "bank-link";
     const none = document.createElement("option");
     none.value = "";
-    none.textContent = "not yet said";
+    none.textContent = "Not applied yet";
     pick.append(none);
     // Its own kind only -- a supplier's credit never reduces a customer's
     // invoice -- and the same contact's first, which is nearly always where
@@ -2733,6 +2878,20 @@ export function creditNoteSection(
     }
     pick.value = linkedKey;
     pick.addEventListener("change", () => {
+      // Another contact's: it would reduce a different customer's debt, so asked.
+      const chosen = theirs.find((b) => documentKey(b.invoice) === pick.value);
+      if (chosen !== undefined && chosen.invoice.contact.trim().toLowerCase() !== contact) {
+        void askOnPage(
+          `${cn.number} is ${cn.contact}'s, and ${chosen.invoice.number} is ${chosen.invoice.contact}'s. ` +
+            `Applying it there reduces what ${chosen.invoice.contact} owes. Apply it anyway?`,
+          "Apply it",
+          "Cancel",
+        ).then((yes) => {
+          if (yes) void saveCreditNote(cn, pick.value);
+          else pick.value = linkedKey;
+        });
+        return;
+      }
       void saveCreditNote(cn, pick.value);
     });
     // Used in part under Credit on account: applying it whole as well would
@@ -2740,6 +2899,9 @@ export function creditNoteSection(
     if (usedInPart(cn) && linked === "") cell.append("Used in part, under Credit on account");
     else cell.append(pick);
     tr.append(cell);
+    // Edit, print and email it as an invoice is: a customer needs the
+    // document, and a mistake in it has to be correctable here.
+    tr.append(cn.kind === "sales" ? editInvoiceCell(cn) : document.createElement("td"));
     tbody.append(tr);
   }
 

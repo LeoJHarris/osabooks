@@ -396,7 +396,10 @@ export function canReverse(
     const one = newer[newer.length - 1];
     return {
       ok: false,
-      why: `Changed again since, by ${one?.who ?? "someone"}. Undo that first.`,
+      why:
+        one?.who !== undefined && one.who !== "unattributed"
+          ? `Changed again since, by ${one.who}. Undo that first.`
+          : "Changed again since. Undo that first.",
     };
   }
   return { ok: true };

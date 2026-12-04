@@ -400,3 +400,19 @@ test("daily repeats in one Xero account transactions export are not asked about"
   const other = { ...tuesday, id: "other", source: { ...xero, file: "Account_Transactions (2).xlsx" } };
   assert.equal(dedupe([monday, other]).stats.review, 1);
 });
+
+test("the same row twice in one file is kept, and the second is asked about", () => {
+  const { transactions } = importFile(sample("bnz-account.csv"), { file: "july.csv" });
+  const one = transactions[0];
+  const twin = { ...one, id: `${one.id}-2`, occurrence: one.occurrence + 1, source: { ...one.source, line: one.source.line + 1 } };
+  const result = dedupe([one, twin]);
+  assert.equal(result.kept.length, 2, "both kept: two of the same can be real");
+  assert.equal(result.entries[1].status, "review");
+  assert.match(result.entries[1].reason, /same as row/);
+  // Answered "keep both", it is no longer asked about.
+  const answered = dedupe([one, twin], { legitimateDuplicates: [dedupeKey(twin)] });
+  assert.equal(answered.entries[1].status, "unique");
+  // Loaded again from another export, both are held as duplicates.
+  const again = dedupe([one, twin, { ...one, source: { ...one.source, file: "again.csv" } }, { ...twin, source: { ...twin.source, file: "again.csv" } }]);
+  assert.equal(again.stats.duplicate, 2);
+});

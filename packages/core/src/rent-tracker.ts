@@ -12,7 +12,12 @@ import type { PostedJournal } from "./posting.js";
  * each period's rent falls due on its first day.
  */
 
-export type RentFrequency = "weekly" | "fortnightly" | "monthly";
+/**
+ * How often rent falls due. Four-weekly is its own: rent set by the week and
+ * paid every 28 days is thirteen payments a year, not twelve, so calling it
+ * monthly shows the tenant ahead or behind when they are neither.
+ */
+export type RentFrequency = "weekly" | "fortnightly" | "four-weekly" | "monthly";
 
 export interface RentChange {
   /** The first day the amount applies. */
@@ -136,6 +141,7 @@ function daysBetween(a: IsoDate, b: IsoDate): number {
 export function rentDueDate(start: IsoDate, frequency: RentFrequency, n: number): IsoDate {
   if (frequency === "weekly") return addDays(start, 7 * n);
   if (frequency === "fortnightly") return addDays(start, 14 * n);
+  if (frequency === "four-weekly") return addDays(start, 28 * n);
   const [y, m, d] = parts(start);
   const month = m - 1 + n;
   const year = y + Math.floor(month / 12);
