@@ -160,7 +160,19 @@ export function renderBills(): void {
       ),
     );
   } else if (shown.length === 0) {
-    body.append(note("Nothing here under this filter."));
+    // Said where the bills are, so a bill just voided or paid is not read as
+    // gone: it is under another choice of Show.
+    const elsewhere = FILTERS.filter((f) => f.value !== "all" && f.value !== filter.value)
+      .map((f) => ({ label: f.label, count: rows.filter((r) => f.keep(r.status)).length }))
+      .filter((f) => f.count > 0 && f.label !== "To pay")
+      .map((f) => `${f.count} ${f.label.toLowerCase()}`);
+    body.append(
+      note(
+        elsewhere.length === 0
+          ? "Nothing here under this filter."
+          : `Nothing here under this filter. Choose another under Show: ${elsewhere.join(", ")}.`,
+      ),
+    );
   } else {
     const several = billEntities().length > 1 && state.entityFilter === "";
     const table = document.createElement("table");
@@ -188,7 +200,10 @@ export function renderBills(): void {
       tr.append(amountCell(documentMoney(bill, bill.total)));
       const owing = amountCell(status === "Draft" || status === "Voided" ? "" : documentMoney(bill, balance.remaining));
       tr.append(owing);
-      const statusCell = nameCell(status);
+      // Part paid and late both said: "Overdue" alone hid that some was paid.
+      const statusCell = nameCell(
+        status === "Overdue" && balance.remaining !== bill.total && balance.remaining > 0 ? "Part paid · overdue" : status,
+      );
       statusCell.className = `report-name bill-status bill-status-${status.toLowerCase().replace(/\s+/g, "-")}`;
       tr.append(statusCell);
       tr.append(actionsCell(bill, balance, status));
@@ -516,7 +531,7 @@ async function recordOutside(bill: Invoice, payment: OutsidePayment): Promise<vo
 async function removeOutside(bill: Invoice, index: number): Promise<void> {
   const payment = bill.paidOutside?.[index];
   if (payment === undefined) return;
-  if (!await askOnPage(`Remove the ${formatAmount(payment.amount)} payment of ${bill.number} on ${payment.date}?`)) return;
+  if (!await askOnPage(`Remove the ${booksMoney(payment.amount)} payment of ${bill.number} on ${payment.date}?`)) return;
   const rest = (bill.paidOutside ?? []).filter((_, i) => i !== index);
   const { paidOutside: _was, ...without } = bill;
   await replaceBill(
