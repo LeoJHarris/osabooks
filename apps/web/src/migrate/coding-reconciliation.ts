@@ -1505,12 +1505,17 @@ export function renderCheck(): void {
     if (explained.accounted.length > 0) body.append(accountedFor(explained.accounted));
 
     if (unignoredMissing.length > 0) {
+      // A heading of its own: under the closed "Accounted for another way"
+      // fold, these rows read as part of it, though none of them is.
+      const listHeading = document.createElement("h4");
+      listHeading.textContent = `Not found in your bank lines (${unignoredMissing.length})`;
+      body.append(listHeading);
       const table = document.createElement("table");
       table.className = "report-table owner-table";
       const head = document.createElement("thead");
       head.innerHTML =
         "<tr><th>Date</th><th>Amount</th><th>Coded to</th><th>On their account</th>" +
-        "<th>In these books</th><th>Details</th><th></th></tr>";
+        "<th>Its account here</th><th>Details</th><th></th></tr>";
       const tbody = document.createElement("tbody");
       // Grouped by their account, because the commonest cause by far is a whole
       // account nobody imported, and a list sorted by date hides that.
@@ -1523,7 +1528,7 @@ export function renderCheck(): void {
         tr.append(amountCell(formatAmount(line.amount)));
         tr.append(nameCell(line.label));
         tr.append(nameCell(onAccount(line)));
-        tr.append(nameCell(explained.probably.get(line) ?? fileAccountSaid(onAccount(line))));
+        tr.append(nameCell(explained.probably.get(line) ?? lineAccountSaid(onAccount(line))));
         const details = [
           line.contact,
           line.invoiceNumber ? `Inv: ${line.invoiceNumber}` : "",
@@ -2590,6 +2595,20 @@ function accountedFor(lines: MissingExplained["accounted"]): HTMLElement {
   table.append(head, tbody);
   fold.append(table);
   return fold;
+}
+
+/**
+ * For one line nothing matched: whether its account was imported, said so
+ * that "imported" is not read as the line itself being in these books.
+ */
+function lineAccountSaid(name: string): string {
+  if (name === "") return "";
+  const here = fileAccountHere(name);
+  return here.kind === "here"
+    ? `${bankLabel(here.account)} is imported, but has no line like this`
+    : here.kind === "missing"
+      ? "Account not imported"
+      : "Cannot tell which account";
 }
 
 function fileAccountSaid(name: string): string {
