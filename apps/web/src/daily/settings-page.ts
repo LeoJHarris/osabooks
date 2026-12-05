@@ -24,7 +24,7 @@ type Where = { page: string; label: string; module?: ModuleId };
 type Row = { name: string; what: string; where?: Where[]; status?: "here" | "missing" | "elsewhere" };
 
 export { bookSettings } from "../book-settings.js";
-import { bookSettings } from "../book-settings.js";
+import { bookSettings, DEFAULT_INVOICE_DUE_DAYS } from "../book-settings.js";
 
 async function saveSettings(next: BookSettings, what: string): Promise<void> {
   const before = bookSettings();
@@ -301,14 +301,16 @@ function hereControls(name: string): HTMLElement | null {
       days.min = "0";
       days.max = "365";
       days.className = "payroll-tiny-input";
-      days.placeholder = "—";
+      // Invoices fall due a week after their date unless the books say otherwise.
+      days.placeholder = key === "invoiceDueDays" ? String(DEFAULT_INVOICE_DUE_DAYS) : "—";
       days.value = settings[key] === undefined ? "" : String(settings[key]);
       days.addEventListener("change", () => {
         const n = days.value.trim() === "" ? undefined : Math.max(0, Math.min(365, Math.round(Number(days.value))));
         const next: BookSettings = { ...bookSettings() };
         if (n === undefined || Number.isNaN(n)) delete next[key];
         else next[key] = n;
-        void saveSettings(next, n === undefined ? `${label}: no default` : `${label} ${n} days after the date`);
+        const unset = key === "invoiceDueDays" ? `${label} ${DEFAULT_INVOICE_DUE_DAYS} days after the date (the default)` : `${label}: no default`;
+        void saveSettings(next, n === undefined ? unset : `${label} ${n} days after the date`);
       });
       wrap.append(days, " days after the date");
       box.append(wrap);
@@ -331,7 +333,7 @@ function hereControls(name: string): HTMLElement | null {
     });
     quote.append(quoteDays, " days");
     box.append(quote);
-    box.append(note("Left empty, a new one has no due date until you give it one."));
+    box.append(note(`Left empty, a new invoice falls due ${DEFAULT_INVOICE_DUE_DAYS} days after its date, and a new bill has no due date until you give it one.`));
     return box;
   }
   if (name === "Numbering") {

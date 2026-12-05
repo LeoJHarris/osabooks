@@ -15,3 +15,15 @@ export function numberingFor(kind: InvoiceKind): Numbering | undefined {
   if (prefix === undefined && next === undefined) return undefined;
   return { ...(prefix !== undefined ? { prefix } : {}), ...(next !== undefined ? { next } : {}) };
 }
+
+/**
+ * Days after its date that an invoice falls due, when the books have not
+ * chosen: a week. Left unset, new books asked "no due date ... Save it
+ * without one?" on every first invoice.
+ */
+export const DEFAULT_INVOICE_DUE_DAYS = 7;
+
+/** Days after its date that a new invoice falls due. */
+export function invoiceDueDays(): number {
+  return bookSettings().invoiceDueDays ?? DEFAULT_INVOICE_DUE_DAYS;
+}
