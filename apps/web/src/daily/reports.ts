@@ -2725,6 +2725,11 @@ let showAuditReversals = false;
 
 function renderJournal(body: HTMLElement, year: number): void {
   const { from, to, view, journals, balance, listed } = trialBalanceFor(year);
+  // Declared before the audit-reversals table, which uses it: declared below
+  // it, ticking "Show audit reversals" threw before initialisation and left
+  // the report blank.
+  const money = (cents: number): string =>
+    booksMoney(cents);
 
   const heading = document.createElement("h3");
   heading.textContent = `Journal and trial balance, ${periodHeading(year)}`;
@@ -2814,8 +2819,6 @@ function renderJournal(body: HTMLElement, year: number): void {
   // On the basis the books' returns are on: invoices and bills when issued on
   // the invoice basis (always in Korea), as they are paid otherwise.
   const tax = taxSummary(journals, { basis: gstBasis() === "accruals" ? "invoice" : "payments" });
-  const money = (cents: number): string =>
-    booksMoney(cents);
 
   // The imbalance is the whole point: a single-entry ledger cannot tell you it
   // is complete, and this one can.
