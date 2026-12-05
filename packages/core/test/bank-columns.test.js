@@ -63,6 +63,21 @@ test("Chase's export: the Description column is the description, not Details (CR
   ]);
 });
 
+test("ANZ's everyday export: Reference is the reference, not Code", () => {
+  const text = [
+    "Type,Details,Particulars,Code,Reference,Amount,Date,ForeignCurrencyAmount,ConversionCharge",
+    "Direct Credit,KAURI LODGE,Tour,Apr,INV1,1725.00,15/04/2026,,",
+    "Eft-Pos,Z ENERGY 4021,4835****,,,-115.00,18/04/2026,,",
+  ].join("\n");
+  const { layout } = guessBankLayout(text);
+  assert.deepEqual([layout.date, layout.description, layout.reference, layout.amount], [6, 1, 4, 5]);
+  assert.equal(layout.dayFirst, true);
+  assert.deepEqual(read(text, layout).transactions.map((t) => [t.date, t.amount, t.otherParty, t.reference]), [
+    ["2026-04-15", 172500, "KAURI LODGE", "INV1"],
+    ["2026-04-18", -11500, "Z ENERGY 4021", ""],
+  ]);
+});
+
 test("money out in brackets, and a total line that is not a transaction", () => {
   const { layout } = guessBankLayout(BRACKETS);
   assert.equal(layout.reference, 2);

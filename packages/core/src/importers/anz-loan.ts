@@ -34,8 +34,20 @@ export const anzLoan: Importer = {
     const result = scoreColumns(records, REQUIRED, DISTINCTIVE, ID, LABEL);
     if (result.score === 0) return result;
 
-    // `Details` plus no `Payee` is what distinguishes ANZ from the BNZ feeds.
+    // Date, Details and Amount alone are any ANZ export's: the everyday
+    // account's (Type, Details, Particulars, Code, Reference, Amount, Date,
+    // ForeignCurrencyAmount, ConversionCharge) was read as a loan, put on an
+    // "anz-loan" account with its particulars, code and reference dropped. A
+    // loan export has the principal balance and none of those columns.
+    if (result.score === 1) {
+      return { importer: ID, score: 0, reason: "no principal balance: not a loan statement" };
+    }
     const header = findHeaderRow(records, REQUIRED);
+    if (header && ["particulars", "code", "reference"].some((column) => header.columns.has(column))) {
+      return { importer: ID, score: 0, reason: "has Particulars, Code or Reference: an everyday account export" };
+    }
+
+    // `Details` plus no `Payee` is what distinguishes ANZ from the BNZ feeds.
     if (header?.columns.has("payee")) {
       return { importer: ID, score: 0, reason: "has Payee: a BNZ-style export" };
     }

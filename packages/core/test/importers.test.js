@@ -33,6 +33,21 @@ test("does not take an ASB export for a BNZ card export", () => {
   assert.equal(detect(asb), undefined);
 });
 
+test("does not take an ANZ everyday account export for an ANZ loan", () => {
+  // Date, Details and Amount are every ANZ export's. The everyday account's
+  // was read as a loan, on an "anz-loan" account, its particulars, code and
+  // reference dropped.
+  const anz =
+    "Type,Details,Particulars,Code,Reference,Amount,Date,ForeignCurrencyAmount,ConversionCharge\r\n" +
+    "Direct Credit,KAURI LODGE,Tour,Apr,INV1,1725.00,15/04/2026,,\r\n" +
+    "Eft-Pos,Z ENERGY 4021,4835****,,,-115.00,18/04/2026,,\r\n";
+  assert.equal(detect(anz), undefined);
+  // The same columns with a balance are still not a loan.
+  assert.equal(detect(anz.replace("ConversionCharge", "Balance")), undefined);
+  // A loan statement still is.
+  assert.equal(detect(sample("anz-loan.csv")).importer, "anz-loan");
+});
+
 test("refuses a file no importer recognises", () => {
   assert.throws(
     () => importFile("name,colour\nrose,red\n"),

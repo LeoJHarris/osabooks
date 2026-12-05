@@ -148,7 +148,13 @@ export function guessBankLayout(text: string): BankLayoutGuess {
     description = pick([word]);
     if (description >= 0) break;
   }
-  const reference = pick(REFERENCE_WORDS);
+  // In their order too: ANZ's everyday export has Code before Reference, and
+  // the reference ("INV1", what an invoice is matched by) was lost to the code.
+  let reference = -1;
+  for (const word of REFERENCE_WORDS) {
+    reference = pick([word]);
+    if (reference >= 0) break;
+  }
   // With no headings to go by, the contents say. A running balance is the
   // money column that moves by each line's amount; what each line was is the
   // column of words.
