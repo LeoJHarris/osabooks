@@ -1717,14 +1717,21 @@ async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promi
     return;
   }
 
-  // The same number under a different prefix -- CN-0155 beside INV-0155 -- is
+  // The same number under a different prefix -- INV-0155 beside SI-0155 -- is
   // two documents that sound like one. Worth stopping to check, not worth
   // forbidding, so it asks. Within one kind: a supplier's bill numbered like
-  // one of our sales is not a second document that sounds like it.
+  // one of our sales is not a second document that sounds like it. And within
+  // one series: credit notes are numbered on their own (CN-1, CN-2), so the
+  // app's own CN-1 beside INV-0001 was warned about as soon as it was made.
   const mine = splitInvoiceNumber(built.number);
+  const creditSeries = (number: string): boolean => /^CN-?\d+$/i.test(number.trim());
   if (mine !== null) {
     const twin = invoices.find(
-      (i) => i !== existing && i.kind === built.kind && splitInvoiceNumber(i.number)?.value === mine.value,
+      (i) =>
+        i !== existing &&
+        i.kind === built.kind &&
+        creditSeries(i.number) === creditSeries(built.number) &&
+        splitInvoiceNumber(i.number)?.value === mine.value,
     );
     if (
       twin !== undefined &&
