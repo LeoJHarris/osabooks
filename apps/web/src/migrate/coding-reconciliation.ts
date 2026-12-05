@@ -346,9 +346,13 @@ export async function acceptAllShown(): Promise<void> {
       reasons.length === 1
         ? `This is because ${total === 1 ? (reasons[0]?.[2] ?? "").replace(/^go /, "it goes ").replace(/^have /, "it has ").replace(/^could /, "it could ").replace(/^may /, "it may ") : reasons[0]?.[1]}.`
         : `This is because ${reasons.map(([n, , some]) => `${n} ${some}`).join(", and ")}.`;
+    // A line that may pay an invoice is matched, not ✓'d: ✓ takes the
+    // suggestion, which is the double count Accept all held it back from.
+    const action =
+      mayPay.size === total ? "matched to its invoice or bill with Match, or coded, one at a time" : "✓ manually";
     await askOnPage(
       (reasons.length > 0
-        ? `Nothing accepted: ${these} to be ✓ manually. ${because}`
+        ? `Nothing accepted: ${these} to be ${action}. ${because}`
         : "Nothing to accept: every line shown is already settled or has no suggestion.") +
         (unfinished > 0
           ? `\n\n${unfinished} ${unfinished === 1 ? "has" : "have"} a split with a part that has no account ` +
