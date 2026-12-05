@@ -355,7 +355,7 @@ export interface SetupStep {
  * itself.
  */
 export const XERO_ACCOUNT_TRANSACTIONS =
-  "Xero: Reporting → Account Transactions, select all columns, set grouping to None";
+  "Xero: Reporting → All Reports → Account Transactions, select all columns, set grouping to None";
 
 /**
  * How to export the trial balance the opening balances come from. All
@@ -366,7 +366,7 @@ export const XERO_ACCOUNT_TRANSACTIONS =
  * and when a file is refused.
  */
 export const XERO_TRIAL_BALANCE =
-  "Reporting → Trial Balance, dated the year end before the books start. Select all columns, and set Compare with to 4 years.";
+  "Reporting → All Reports → Trial Balance, dated the year end before the books start. Select all columns, and set Compare with to 4 years.";
 
 /**
  * Which chart bank accounts have been tied to an account in this ledger.
@@ -584,7 +584,7 @@ export function xeroMigrationFiles(): SourceFile[] {
     },
     {
       what: "Account transactions",
-      where: "Reporting → Account Transactions, select all columns, set grouping to None",
+      where: "Reporting → All Reports → Account Transactions, select all columns, set grouping to None",
       why: "Teaches coding rules from existing work",
       have: state.reference.length > 0,
       page: "check",
@@ -598,14 +598,14 @@ export function xeroMigrationFiles(): SourceFile[] {
     },
     {
       what: "Invoices",
-      where: "Business → Invoices → All → Export, from the date of the oldest invoice still unpaid when the books start",
+      where: "Sales → Invoices → All → Export, from the date of the oldest invoice still unpaid when the books start (all dates when they start with the business)",
       why: "Accrual income & receipt allocations",
       have: (led.invoices ?? []).some((i) => i.kind === "sales"),
       page: "invoices",
     },
     {
       what: "Bills",
-      where: "Business → Bills to pay → All → Export, from the date of the oldest bill still unpaid when the books start",
+      where: "Purchases → Bills → All → Export, from the date of the oldest bill still unpaid when the books start (all dates when they start with the business)",
       why: "Accrual expenses, and what each supplier payment paid",
       have: (led.invoices ?? []).some((i) => i.kind === "purchase"),
       page: "invoices",
@@ -613,7 +613,7 @@ export function xeroMigrationFiles(): SourceFile[] {
     {
       what: "Aged receivables and payables",
       where:
-        "Reporting → Aged Receivables Detail, and Aged Payables Detail, each as at the day before the books start → Export",
+        "Reporting → All Reports → Aged Receivables Detail, and Aged Payables Detail, each as at the day before the books start → Export",
       why: "Which earlier invoices and bills were still open",
       have: (led.openingDocuments ?? []).length > 0,
       page: "invoices",
@@ -627,14 +627,14 @@ export function xeroMigrationFiles(): SourceFile[] {
     },
     {
       what: "Bank account list",
-      where: "Accounting → Bank accounts → Uncoded statement lines → Export (all bank accounts)",
+      where: "Accounting → Bank accounts → Uncoded statement lines → Export (all bank accounts; any dates will do, only the account numbers are read)",
       why: "Links each bank account to its feed by number",
       have: Object.keys(led.xeroBankNumbers ?? {}).length > 0,
       page: "entities",
     },
     {
       what: "Journal report",
-      where: "Reporting → Journal Report (all columns)",
+      where: "Reporting → All Reports → Journal Report, from the day the books start to today, all columns",
       why: "Accountant year-end journals",
       have: (led.journals ?? []).length > 0,
       page: "reports",
@@ -642,8 +642,8 @@ export function xeroMigrationFiles(): SourceFile[] {
     {
       what: "History and notes",
       where:
-        "Settings → History and notes, all dates, types Manual journal, Tax Return, Financial settings, History event, " +
-        "Account, Bill, Bill credit note and Sales credit note (not Asset: its depreciation runs fill Xero's 1,000-row " +
+        "Accounting → History and notes, all dates, types Account, Bill, Bill credit note, Financial settings, History event, " +
+        "Manual journal, Sales credit note and Tax Return (not Asset: its depreciation runs fill Xero's 1,000-row " +
         "limit, and the register has the rest) → Export",
       why: "What was changed after the fact: journals edited or voided, GST boxes changed, lock dates moved, bills credited",
       have: (led.xeroHistory ?? []).length > 0,
@@ -655,7 +655,7 @@ export function xeroMigrationFiles(): SourceFile[] {
       ? [
           {
             what: "Filed GST reports",
-            where: "Reporting → GST → For each prior return, export Excel",
+            where: "Reporting → All Reports → GST → open each prior return, and the current one, and export each to Excel",
             why: "Filed return audit history",
             have: state.filed.length > 0,
             page: "returns",
@@ -1261,7 +1261,7 @@ export function setupSteps(
             `${(led.invoices ?? []).filter((i) => i.kind === "purchase").length} bills, ` +
             `${(led.allocations ?? []).length} allocations`
           : xero
-            ? "Xero: Business → Invoices → Export, and Business → Bills to pay → Export"
+            ? "Xero: Sales → Invoices → Export, and Purchases → Bills → Export"
             : "Your invoices, with what each one was for and when it was paid",
       unlocks: "Accrual income, and matching receipts to what they settled",
       page: "invoices",
@@ -1290,7 +1290,7 @@ export function setupSteps(
           ? `${(led.journals ?? []).length} journals`
           : fromNew
             ? "Not needed when starting fresh."
-            : "Xero: Reporting → Journal Report, all columns, exported as " +
+            : "Xero: Reporting → All Reports → Journal Report, all columns, exported as " +
             "CSV or Excel. Load it on the Reports page.",
       unlocks: "Accrual reports that reproduce a signed set of accounts exactly",
       page: "reports",

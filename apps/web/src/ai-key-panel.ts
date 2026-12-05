@@ -217,6 +217,11 @@ export function aiKeyPanel(options: KeyPanelOptions): HTMLElement {
     row.className = "migration-actions";
     row.append(remove);
     inner.append(row);
+    const other = document.createElement("details");
+    const otherSummary = document.createElement("summary");
+    otherSummary.textContent = "Use a different key";
+    other.append(otherSummary, note("The new key is checked first, and replaces this one only if its provider accepts it."), keyEntry(options.page, "Check it and use it instead"));
+    inner.append(other);
     return box;
   }
 
@@ -231,6 +236,16 @@ export function aiKeyPanel(options: KeyPanelOptions): HTMLElement {
     note(keyProtection()),
   );
 
+  inner.append(keyEntry(options.page, "Check it and keep it"));
+  return box;
+}
+
+/**
+ * The box a key is pasted into, checked with its provider, and kept. Also
+ * offered beside a key already set: one the provider later refuses (expired,
+ * out of credit) could otherwise only be removed first, and nothing said so.
+ */
+function keyEntry(page: PageName, label: string): HTMLElement {
   const input = document.createElement("input");
   input.type = "password";
   input.autocomplete = "off";
@@ -243,7 +258,7 @@ export function aiKeyPanel(options: KeyPanelOptions): HTMLElement {
   const save = document.createElement("button");
   save.type = "button";
   save.className = "primary";
-  save.textContent = "Check it and keep it";
+  save.textContent = label;
   save.addEventListener("click", () => {
     const key = input.value.trim();
     if (key === "") return;
@@ -257,13 +272,14 @@ export function aiKeyPanel(options: KeyPanelOptions): HTMLElement {
       }
       // Out of this page the moment it is somewhere better.
       input.value = "";
-      void refreshAiStatus(options.page);
+      void refreshAiStatus(page);
     });
   });
 
   const row = document.createElement("div");
   row.className = "migration-actions";
   row.append(input, save);
-  inner.append(row, trouble);
-  return box;
+  const wrap = document.createElement("div");
+  wrap.append(row, trouble);
+  return wrap;
 }

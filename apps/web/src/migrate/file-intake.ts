@@ -554,7 +554,7 @@ export async function loadJournals(file: File): Promise<string | undefined> {
   if (parsed.journals.length === 0) {
     await tellOnPage(
       `${file.name} holds no journals. Export one from Xero as ` +
-        "Accounting > Reports > Journal Report.",
+        "Reporting > All Reports > Journal Report.",
     );
     return undefined;
   }
@@ -717,8 +717,8 @@ export async function loadInvoices(file: File): Promise<string> {
   const parsed = parseXeroInvoices(await readXeroText(file), booksCurrency());
   if (parsed.invoices.length === 0) {
     const none =
-      `${file.name} holds no invoices or bills. Export them from Xero as Business > Invoices > Export, ` +
-      "or Business > Bills to pay > Export.";
+      `${file.name} holds no invoices or bills. Export them from Xero as Sales > Invoices > Export, ` +
+      "or Purchases > Bills > Export.";
     await tellOnPage(none);
     return none;
   }

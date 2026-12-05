@@ -446,15 +446,23 @@ function summary(step: Step, held: Onboarding): HTMLElement {
  * the box above the choices is easy to read past, and after this the country
  * is fixed. "Change country" goes back to the box.
  */
+/** A year end in words: "31st March", not "31/3", which reads either way round. */
+function yearEndWords(day: number, month: number): string {
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const tens = day % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][day % 10] ?? "th");
+  return `${day}${suffix} ${months[month - 1] ?? String(month)}`;
+}
+
 async function countryIsRight(): Promise<boolean> {
   if (countryLocked()) return true;
   const here = booksCountry();
   const the = here.id === "us" ? "the " : "";
   const right = await askOnPage(
     `Keep these books in ${the}${here.name}?\n\n` +
-      `Year to ${here.yearEnd.endDay}/${here.yearEnd.endMonth}, ${here.currency}` +
-      (here.salesTax === null ? ", no national sales tax." : `, ${here.salesTax.name} ${Math.round(here.salesTax.rate * 100)}%.`) +
-      " Once anything is in the books the country is fixed.",
+      `Year to ${yearEndWords(here.yearEnd.endDay, here.yearEnd.endMonth)}, ${here.currency}` +
+      (here.salesTax === null ? ", no national sales tax." : `, ${here.salesTax.name} ${Math.round(here.salesTax.rate * 100)}% (if registered).`) +
+      "\n\nOnce anything is in the books the country is fixed.",
     `Yes, ${here.name}`,
     "Change country",
   );
@@ -1781,8 +1789,9 @@ function bankQuestion(number: number, held: Onboarding): HTMLElement {
 
   inner.append(
     actions(
+      // No way off to the whole Bank import page from here: everything this step
+      // needs is on it, and the button was an easy misclick out of Start here.
       button("Continue", () => answer({ at: nextAfter(held, "bank") }), many > 0),
-      button("The whole Bank import page", () => showPage("import")),
     ),
   );
   return box;

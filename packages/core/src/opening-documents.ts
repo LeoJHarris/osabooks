@@ -60,9 +60,13 @@ function asAtFrom(text: string): IsoDate | null {
   return month === undefined ? null : (`${m[3]}-${month}-${(m[1] ?? "").padStart(2, "0")}` as IsoDate);
 }
 
-/** Whether text is Xero's Aged Receivables or Aged Payables Detail. */
+/**
+ * Whether text is Xero's Aged Receivables or Aged Payables Detail. By its
+ * title alone: one with nothing owing -- books started with the business --
+ * has no columns at all, and was "not recognised".
+ */
 export function isAgedDetail(text: string): boolean {
-  return /^\s*"?Aged (Receivables|Payables) Detail/i.test(text) && /Invoice Number|Bill Number|Reference/i.test(text);
+  return /^\s*"?Aged (Receivables|Payables) Detail/i.test(text);
 }
 
 /**
@@ -86,7 +90,12 @@ export function readAgedDetail(csv: string): { record: OpeningDocuments | null; 
   const headerAt = rows.findIndex((r) =>
     r.some((c) => /^(invoice|bill) (number|reference)$/i.test(c) || /^(number|reference)$/i.test(c)),
   );
-  if (headerAt < 0) return { record: null, problem: "The report has no invoice number column." };
+  // No columns at all: nothing was owing on the day. Said so, not refused.
+  if (headerAt < 0) {
+    const anyAmount = rows.slice(1).some((r) => r.some((c) => /^-?\$?[\d,]+\.\d\d$/.test(c)));
+    if (anyAmount) return { record: null, problem: "The report has no invoice number column." };
+    return { record: { kind, asAt, items: [] } };
+  }
   const header = (rows[headerAt] ?? []).map((h) => h.toLowerCase());
   const col = (...names: string[]) => header.findIndex((h) => names.includes(h));
   const at = {

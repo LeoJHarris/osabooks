@@ -267,3 +267,13 @@ test("a numbered bill on the same day as an open numberless one is not taken for
   const out = documentsInPlay([bill("M000471", 22_000), bill("MCO Cleaning Services/2026-10-10", 17_050)], "2026-10-18", opening);
   assert.deepEqual(out.map((b) => [b.number, b.broughtForward]), [["MCO Cleaning Services/2026-10-10", 17_050]]);
 });
+
+test("an aged report with nothing owing is recognised, and read as nothing open", () => {
+  const empty = ["Aged Payables Detail", "Arrow Rock Trading Limited", "As at 31 March 2024", "Ageing by due date", ""].join("\n");
+  assert.ok(isAgedDetail(empty));
+  const { record, problem } = readAgedDetail(empty);
+  assert.equal(problem, undefined);
+  assert.equal(record?.kind, "purchase");
+  assert.equal(record?.asAt, "2024-03-31");
+  assert.deepEqual(record?.items, []);
+});

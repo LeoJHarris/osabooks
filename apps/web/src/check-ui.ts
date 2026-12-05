@@ -268,7 +268,7 @@ export async function loadReference(
         if (found.length === 0) {
           problems.push(
             `${file.name}: not an Account Transactions export and no reconciled sheet found. ` +
-              "Export it from Xero as Reporting > Account Transactions with grouping set to None.",
+              "Export it from Xero as Reporting > All Reports > Account Transactions with grouping set to None.",
           );
         }
         lines.push(...found);
