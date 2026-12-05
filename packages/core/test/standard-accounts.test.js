@@ -181,3 +181,16 @@ test("a Korean partnership has an account each for its partners, in the equity r
   const codes = chart.map((a) => a.code);
   assert.equal(new Set(codes).size, codes.length, "no code twice");
 });
+
+test("a New Zealand company gets Share Capital and a shareholder current account", async () => {
+  const { standardAccounts } = await import("../dist/index.js");
+  const company = standardAccounts("business", { structure: "company", country: "nz" });
+  const capital = company.find((a) => a.code === "950");
+  assert.equal(capital?.name, "Share Capital");
+  assert.equal(capital?.type, "Equity");
+  assert.equal(company.find((a) => a.code === "910")?.name, "Shareholder Current Account");
+  // Not for a sole trader, whose 910 is the owner's loan.
+  const sole = standardAccounts("business", { structure: "sole-trader", country: "nz" });
+  assert.equal(sole.some((a) => a.code === "950"), false);
+  assert.equal(sole.find((a) => a.code === "910")?.name, "Loan from owner");
+});

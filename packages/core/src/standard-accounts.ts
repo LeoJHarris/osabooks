@@ -266,6 +266,25 @@ const STRUCTURE: Readonly<Record<string, StructureCodes>> = {
   },
 };
 
+/**
+ * A New Zealand company's own equity: the shares issued, and the
+ * shareholders' current account in place of the director's loan. The starter
+ * chart had only "Owner Funds Introduced" and "Owner Drawings", so a
+ * shareholder's $100 subscription had nowhere to go (E16). 950 is clear of
+ * the partners' accounts (951 and up), which a company never has.
+ */
+const NZ_SHARE_CAPITAL: Account = {
+  code: "950",
+  name: "Share Capital",
+  type: "Equity",
+  taxCode: "No GST",
+  description: "The shares the company has issued, at what was paid for them",
+};
+const NZ_SHAREHOLDER_CURRENT = {
+  name: "Shareholder Current Account",
+  description: "Money a shareholder has put into or taken out of the company, other than for shares: owed to them when in credit",
+} as const;
+
 const LOAN_FROM = {
   partnership: { name: "Loans from partners", description: "Money lent to the partnership by a partner, beyond their capital" },
   "sole-trader": { name: "Loan from owner", description: "Money the owner has lent to the business" },
@@ -346,8 +365,14 @@ export function standardAccounts(
       .filter((a) => !unincorporated || !codes.companyOnly.has(a.code))
       .map((a) => (unincorporated && a.code === codes.ownerLoan ? { ...a, ...LOAN_FROM[options.structure === "partnership" ? "partnership" : "sole-trader"] } : a))
       .filter((a) => options.structure !== "partnership" || !codes.ownerEquity.has(a.code));
-    const extra = options.structure === "partnership" ? partnerAccounts(options.partners ?? [], codes) : [];
-    return [...base, ...extra].map((a) => withSuffix(registered ? a : { ...a, taxCode: "No GST" }));
+    const nzCompany = options.structure === "company" && (options.country ?? "nz") === "nz";
+    const extra =
+      options.structure === "partnership"
+        ? partnerAccounts(options.partners ?? [], codes)
+        : nzCompany && !base.some((a) => a.code === NZ_SHARE_CAPITAL.code)
+          ? [NZ_SHARE_CAPITAL]
+          : [];
+    return [...base.map((a) => (nzCompany && a.code === codes.ownerLoan ? { ...a, ...NZ_SHAREHOLDER_CURRENT } : a)), ...extra].map((a) => withSuffix(registered ? a : { ...a, taxCode: "No GST" }));
   }
   const rows = kind === "residential" && options.country === "au" ? AU_RESIDENTIAL : STANDARD[kind];
   return rows

@@ -8,12 +8,14 @@ import { countryLocked, isStarterChart } from "../new-books-country.js";
 import { gstUsually, saveEntities } from "../books.js";
 import { couldNotStart, createBook } from "../cloud.js";
 import { $, state } from "../state.js";
-import { backendKind, openCloudBook, openCloudBookName, save, switchLedger, writesToFolder } from "../store.js";
+import { backendKind, openCloudBook, openCloudBookName, save, savePart, switchLedger, writesToFolder } from "../store.js";
 import { askOnPage, note, tellOnPage } from "../ui.js";
 import {
   BUSINESS_STRUCTURES,
   DEFAULT_ENTITY_NAME,
+  accountEntityKey,
   emptyEntityModel,
+  standardAccounts,
   entityId,
   ownersTotal,
   parseOwners,
@@ -1009,6 +1011,35 @@ async function applyEntities(planned: readonly PlannedEntity[]): Promise<void> {
     banks[key] = [...new Set(ids.map(inherit))];
   }
 
+  // A company named in brand-new books gets a company's equity: Share
+  // Capital, and the shareholders' current account in place of the
+  // director's loan. Only on the starter chart, untouched, in empty books:
+  // nothing posted moves (E16).
+  const company = made.length === 1 && placeholderOnly ? made[0] : undefined;
+  let chartChanged = false;
+  if (
+    company !== undefined &&
+    company.kind === "business" &&
+    company.structure === "company" &&
+    booksCountry().id === "nz" &&
+    isStarterChart(state.chart, "nz")
+  ) {
+    const usual = standardAccounts("business", { structure: "company", country: "nz", gstRegistered: company.gstRegistered !== false });
+    const byCode = new Map(usual.map((a) => [a.code, a]));
+    const chart = state.chart.map((a) => {
+      const wanted = byCode.get(a.code);
+      return wanted !== undefined && wanted.name !== a.name ? { ...a, name: wanted.name, description: wanted.description } : a;
+    });
+    for (const account of usual) {
+      if (chart.some((a) => a.code === account.code)) continue;
+      chart.push(account);
+      accounts[accountEntityKey(account)] = company.id;
+    }
+    state.chart = chart;
+    state.ledger = { ...state.ledger, chart };
+    chartChanged = true;
+  }
+
   const next: EntityModel = { entities: [...kept, ...made], accounts, banks };
 
   await saveEntities(
@@ -1017,6 +1048,7 @@ async function applyEntities(planned: readonly PlannedEntity[]): Promise<void> {
       ? `These books are for ${made[0]?.name ?? ""}`
       : `${made.length} entities named in the guided start`,
   );
+  if (chartChanged) state.persistent = await savePart(state.ledger, "chart");
 
   // Setup asks whether there is more than one entity. It has been answered.
   if (next.entities.length === 1) {
