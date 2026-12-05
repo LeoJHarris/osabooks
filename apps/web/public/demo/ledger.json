@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "settings": { "invoiceDueDays": 30 },
   "legitimateDuplicates": [],
   "transactions": [
     {
@@ -3165,7 +3166,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3189,7 +3192,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3213,7 +3218,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3237,7 +3244,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3261,7 +3270,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3285,7 +3296,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3309,7 +3322,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3333,7 +3348,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3357,7 +3374,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3381,7 +3400,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3405,7 +3426,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3429,7 +3452,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3453,7 +3478,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3477,7 +3504,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3501,7 +3530,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3525,7 +3556,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3549,7 +3582,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3573,7 +3608,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3597,7 +3634,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3621,7 +3660,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3645,7 +3686,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3669,7 +3712,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3693,7 +3738,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3717,7 +3764,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3741,7 +3790,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3765,7 +3816,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3789,7 +3842,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3813,7 +3868,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",
@@ -3837,7 +3894,9 @@
       "batch": "",
       "otherPartyAccount": "",
       "account": "kea-card-4021",
-      "extras": {},
+      "extras": {
+        "accountLabel": "BNZ Visa Business Card"
+      },
       "source": {
         "importer": "bnz-card",
         "file": "bank-card.csv",

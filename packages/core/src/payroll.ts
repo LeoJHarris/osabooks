@@ -458,6 +458,23 @@ export function kiwiSaverDefaultRate(payDate: IsoDate): number {
   return ratesFor(payrollTaxYear(payDate)).rates.kiwiSaverDefault;
 }
 
+/**
+ * Whether a KiwiSaver member's rates are under the default for a payday: 3%
+ * once 3.5% is the rule (from 1 April 2026), which is right only while
+ * Inland Revenue has approved a temporary rate reduction. Rates set before
+ * the change stay as they were saved, so a pay run asks about them.
+ */
+export function kiwiSaverBelowDefault(
+  employee: Pick<Employee, "kiwiSaverRate" | "kiwiSaverEmployerRate">,
+  payDate: IsoDate,
+): boolean {
+  const rate = kiwiSaverDefaultRate(payDate);
+  return (
+    (employee.kiwiSaverRate > 0 && employee.kiwiSaverRate < rate) ||
+    (employee.kiwiSaverEmployerRate > 0 && employee.kiwiSaverEmployerRate < rate)
+  );
+}
+
 /** Pays in a year. */
 function paysPerYear(frequency: PayFrequency): number {
   switch (frequency) {

@@ -1,5 +1,6 @@
 {
  "version": 1,
+ "settings": { "invoiceDueDays": 30 },
  "jurisdiction": "au",
  "legitimateDuplicates": [],
  "transactions": [

@@ -1,4 +1,4 @@
-import { isCostType, isIncomeType } from "@nzosa/core";
+import { canonicalType, isCostType, isIncomeType } from "@nzosa/core";
 import { aiSuggest } from "./ai-backend.js";
 import { accountsFor, bankReach, gstLookups, invoiceBalanceMap, linesWithUncodedPart, nothingHasAnswered, unregisteredCode } from "./books.js";
 import { classificationToRate, knownCodes, rateLabel, suggest } from "./reconcile.js";
@@ -200,7 +200,6 @@ export function suggestFromDirectory(): number {
   const country = booksCountry().id;
   let got = 0;
   for (const one of waitingForAnswers()) {
-    if (one.transaction.amount >= 0) continue;
     const business = businessOf(one.transaction, country);
     if (business === null) continue;
     // An account that pays for several entities: one shop says nothing about whose.
@@ -208,6 +207,32 @@ export function suggestFromDirectory(): number {
     if (serves.length > 1) continue;
     const owner = serves.length === 1 ? byId.get(serves[0]!) : undefined;
     if (owner?.kind === "personal") continue;
+    // The tax office alone does not say which tax, but a payment or refund
+    // whose details say GST is the GST account's: it was left with nothing
+    // suggested, the most predictable payment a business makes.
+    if (business.kind === "tax") {
+      const t = one.transaction;
+      if (!/\bGST\b/i.test([t.particulars, t.code, t.reference].join(" "))) continue;
+      const gstAccounts = state.chart.filter(
+        (account) =>
+          canonicalType(account.type ?? "") === "gst" &&
+          account.code.trim() !== "" &&
+          (owner === undefined ? model.entities.length <= 1 : model.accounts[accountEntityKey(account)] === owner.id),
+      );
+      if (gstAccounts.length !== 1) continue;
+      const label = labelForCode(gstAccounts[0]!.code.trim(), labels);
+      if (label === null) continue;
+      found.set(t.id, {
+        id: t.id,
+        code: label,
+        confidence: 1,
+        because: `${business.name}, and the details say GST: a GST payment or refund, to the GST account.`,
+        via: DIRECTORY_VIA,
+      });
+      got += 1;
+      continue;
+    }
+    if (one.transaction.amount >= 0) continue;
     const own =
       owner === undefined
         ? []

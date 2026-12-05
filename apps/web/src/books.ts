@@ -1484,6 +1484,17 @@ export function billsAvailable(): boolean {
 }
 
 /**
+ * Whether an account is a receivable or payable that documents post to: its
+ * balance is what the invoices and bills say is owed, so a line coded to it
+ * by hand leaves the aged reports apart from the ledger (P7). Read as the
+ * documents' own control account is found.
+ */
+export function isDocumentControlAccount(account: { type: string; name: string }): boolean {
+  const wanted = /accounts\s+(payable|receivable)/i;
+  return wanted.test(account.type) || wanted.test(account.name);
+}
+
+/**
  * The receivable or payable an entity's documents sit in.
  *
  * The chart account belonging to that entity whose type (or, failing that,
@@ -1507,7 +1518,7 @@ export function controlAccountFor(
  * undefined when there is only one entity, when the lines name none, or when
  * they belong to more than one.
  */
-function entityOfLines(invoice: Invoice): string | undefined {
+export function entityOfLines(invoice: Invoice): string | undefined {
   const model = state.ledger.entities ?? emptyEntityModel();
   if (model.entities.length < 2) return undefined;
   // A line's account is a code ("200KC") or a label ("Sales - 200KC"); the
