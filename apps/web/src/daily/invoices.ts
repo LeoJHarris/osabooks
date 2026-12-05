@@ -1,5 +1,5 @@
 import { accountingDocument, documentMoney, owingInBooks } from "../fx-books.js";
-import { bookSettings, numberingFor } from "../book-settings.js";
+import { bookSettings, invoiceDueDays, numberingFor } from "../book-settings.js";
 import { moduleOn } from "../modules.js";
 import { creditOnAccountSection, usedInPart } from "./credit-ui.js";
 import { attachmentsControl } from "./attachments-ui.js";
@@ -328,7 +328,7 @@ function blankInvoice(): Invoice {
     contact: "",
     reference: "",
     issued: today,
-    due: dueAfter(today, bookSettings().invoiceDueDays),
+    due: dueAfter(today, invoiceDueDays()),
     total: 0,
     tax: 0,
     paid: 0,
@@ -685,7 +685,7 @@ export function renderInvoiceEditor(): void {
   // invoice dated last month kept a due date counted from today, and aged late.
   // It follows the date only while it is still the default it was given; one
   // typed in is left alone.
-  const termDays = asBill ? bookSettings().billDueDays : bookSettings().invoiceDueDays;
+  const termDays = asBill ? bookSettings().billDueDays : invoiceDueDays();
   let dueFollows = existing === undefined && draft.due !== null && draft.due === dueAfter(draft.issued, termDays);
   due.addEventListener("input", () => {
     dueFollows = false;
@@ -1452,6 +1452,8 @@ export function renderInvoiceEditor(): void {
     await giveDocument(built, jobPick.value, existing);
   };
 
+  // Set once the user has said a due date before the issue date is meant.
+  let confirmedDueBefore = false;
   const save = document.createElement("button");
   save.type = "button";
   save.className = "primary";
@@ -1480,6 +1482,21 @@ export function renderInvoiceEditor(): void {
       return;
     }
     const built = build(asBill ? statusChoice.value : statusText.value.trim());
+    // Due before it was issued is almost always a slip in one of the dates:
+    // it ages as overdue from the day it is saved. Asked, not refused.
+    if (built.due !== null && built.issued !== "" && built.due < built.issued && !confirmedDueBefore) {
+      void askOnPage(
+        `${built.number || (asBill ? "This bill" : "This invoice")} is due ${built.due}, before its date of ${built.issued}. Save it as it is?`,
+        "Save as it is",
+        "Go back",
+      ).then((yes) => {
+        if (!yes) return;
+        confirmedDueBefore = true;
+        save.click();
+      });
+      return;
+    }
+    confirmedDueBefore = false;
     // A sale with no due date is never overdue and never ages, so it is
     // asked about once; Settings can give new invoices one.
     if (!asBill && built.due === null && built.total > 0 && kind.value !== "credit" && !looksLikeCreditTypedAsSale(built)) {

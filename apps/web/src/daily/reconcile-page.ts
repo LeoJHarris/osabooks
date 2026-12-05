@@ -2098,11 +2098,32 @@ function invoiceLineFor(
  * guessed again. Only when the invoice has a single account: a split invoice
  * is a split, and belongs in the split editor where the parts must balance.
  */
+/**
+ * A payment dated before the invoice or bill it settles is almost always the
+ * wrong document, or a date typed wrong: matched without a word, the list
+ * showed an invoice paid before it was issued. Asked, not refused: a deposit
+ * taken before the invoice is real.
+ */
+async function okToSettleBeforeIssued(transaction: Transaction, invoices: readonly Invoice[]): Promise<boolean> {
+  const early = invoices.filter((i) => i.issued !== "" && transaction.date < i.issued);
+  if (early.length === 0) return true;
+  const named = early.map((i) => `${i.number} (dated ${i.issued})`).join(", ");
+  return askOnPage(
+    `This payment is dated ${transaction.date}, before ${named}. Match it anyway? A deposit paid before the invoice is fine; otherwise check the dates or the document.`,
+    "Match anyway",
+    "Go back",
+  );
+}
+
 async function matchToInvoice(
   transaction: Transaction,
   key: DocumentKey,
 ): Promise<void> {
   const invoice = (state.ledger.invoices ?? []).find((i) => documentKey(i) === key);
+  if (invoice !== undefined && !(await okToSettleBeforeIssued(transaction, [invoice]))) {
+    redraw("reconcile");
+    return;
+  }
   const number = documentNumberOf(key);
   // Captured before the change, because that is the only moment it exists.
   const wasMatched =
@@ -2201,6 +2222,10 @@ async function matchToInvoices(
     .map((key) => invoices.find((i) => documentKey(i) === key))
     .filter((i): i is Invoice => i !== undefined);
   if (chosen.length === 0) return;
+  if (!(await okToSettleBeforeIssued(transaction, chosen))) {
+    redraw("reconcile");
+    return;
+  }
 
   const balances = invoiceBalanceMap();
   const sign = transaction.amount < 0 ? -1 : 1;
