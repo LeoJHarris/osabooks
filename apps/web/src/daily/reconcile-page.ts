@@ -669,11 +669,21 @@ function renderLine(one: Suggestion, codes: readonly string[]): HTMLElement {
       );
       return;
     }
-    // Shown taken at once, before the page is worked out again: the row dims
-    // and stops taking clicks, and the work starts once that is on screen.
-    row.classList.add("code-row-working");
     const chosen = [codeSelect.value, gstSelect.value as GstRate, description.value, to.value] as const;
-    afterNextFrame(() => void confirmLine(one, chosen[0], chosen[1], chosen[2], chosen[3]));
+    const go = (): void => {
+      // Shown taken at once, before the page is worked out again: the row dims
+      // and stops taking clicks, and the work starts once that is on screen.
+      row.classList.add("code-row-working");
+      afterNextFrame(() => void confirmLine(one, chosen[0], chosen[1], chosen[2], chosen[3]));
+    };
+    const irs = irsToScheduleC(one.transaction, chosen[0]);
+    if (irs !== null) {
+      void askOnPage(irs, "Confirm as coded", "Go back").then((yes) => {
+        if (yes) go();
+      });
+      return;
+    }
+    go();
   });
 
   const splitButton = document.createElement("button");
@@ -2107,6 +2117,29 @@ function invoiceLineFor(
  * guessed again. Only when the invoice has a single account: a split invoice
  * is a split, and belongs in the split editor where the parts must balance.
  */
+/**
+ * An IRS payment coded to an expense in a US sole proprietor's books: the
+ * obvious account, "Taxes and licenses", put estimated income tax on
+ * Schedule C line 23 and cut the profit. Warned, not refused: an EFTPS
+ * payroll tax deposit is the business's own expense.
+ */
+function irsToScheduleC(transaction: Transaction, label: string): string | null {
+  if (booksCountry().id !== "us" || transaction.amount >= 0 || label.trim() === "") return null;
+  if (businessOf(transaction, "us")?.name !== "Internal Revenue Service") return null;
+  const soleProprietor = (state.ledger.entities?.entities ?? []).some(
+    (e) => (e.kind ?? "business") === "business" && e.structure === "sole-trader",
+  );
+  if (!soleProprietor) return null;
+  const code = splitAccountLabel(label).code.trim();
+  const account = state.chart.find((a) => a.code.trim() === code);
+  if (account === undefined || !isCostType(account.type ?? "")) return null;
+  return (
+    `This is a payment to the IRS, coded to ${label}, an expense on Schedule C. Federal income tax, ` +
+    "estimated tax and self-employment tax are never deductible there: they go to Owner draws. " +
+    "Only the business's own taxes, such as the employer's share of payroll tax, belong here. Confirm as coded?"
+  );
+}
+
 /**
  * A payment dated before the invoice or bill it settles is almost always the
  * wrong document, or a date typed wrong: matched without a word, the list
