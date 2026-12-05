@@ -683,6 +683,28 @@ function renderLine(one: Suggestion, codes: readonly string[]): HTMLElement {
       row.classList.add("code-row-working");
       afterNextFrame(() => void confirmLine(one, chosen[0], chosen[1], chosen[2], chosen[3]));
     };
+    // A line that may pay an invoice or bill still owing is the user's to
+    // match: ticked with a rule's account, the money counted twice (income
+    // or cost once at the invoice, again here) and the invoice stayed owing.
+    // Accept all already leaves these; a single ✓ asks (E25/E34).
+    if (!one.confirmed && !hasInvoice && !hasSplit) {
+      const owing = invoiceCandidates(one.transaction)[0];
+      if (owing !== undefined) {
+        void askOnPage(
+          `This line may pay ${owing.number} (${owing.contact}), still owing. Match it to the ` +
+            `${owing.kind === "purchase" ? "bill" : "invoice"} with Match instead? Coded to ${chosen[0]} as well, the ` +
+            "money is counted twice and it stays owing.",
+          "Code it anyway",
+          "Go back",
+        ).then((yes) => {
+          if (!yes) return;
+          const irsToo = irsToScheduleC(one.transaction, chosen[0]);
+          if (irsToo === null) go();
+          else void askOnPage(irsToo, "Confirm as coded", "Go back").then((ok) => { if (ok) go(); });
+        });
+        return;
+      }
+    }
     const irs = irsToScheduleC(one.transaction, chosen[0]);
     if (irs !== null) {
       void askOnPage(irs, "Confirm as coded", "Go back").then((yes) => {
