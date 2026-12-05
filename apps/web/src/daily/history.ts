@@ -1,10 +1,10 @@
 import { redraw } from "../app.js";
-import { persistRules, reclassify } from "../books.js";
+import { persistRules, reclassify, record } from "../books.js";
 import { KIND_LABELS, MAX_EVENTS, canReverse, isCreditNoteLinks, isGlUpgrade, movableBooks, reverse, reverseRule } from "../events.js";
 import type { DepositHeld, LedgerEvent } from "../events.js";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
-import { save, saveEvents } from "../store.js";
+import { save } from "../store.js";
 import { askOnPage, note, tellOnPage, download } from "../ui.js";
 import { currentSession } from "../cloud.js";
 import type { Account, Attachment, Invoice, RuleSet } from "@nzosa/core";
@@ -83,8 +83,7 @@ The ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "lines go
     state.ledger = { ...state.ledger, attachments: (state.ledger.attachments ?? []).filter((a) => !added.some((b) => b.id === a.id)) };
     state.persistent = await save(state.ledger);
     for (const a of added) await deleteFile(a.id);
-    state.events = state.events.map((e) => (e.id === event.id ? { ...e, reverted: true } : e));
-    await saveEvents(state.events);
+    await markUndone(event);
     redraw("history");
     return;
   }
@@ -98,8 +97,7 @@ The ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "lines go
     if (now !== undefined && isPosted(now)) {
       if (!(await voidDocument(now, { ask: true, why: "undone from History" }))) return;
     }
-    state.events = state.events.map((e) => (e.id === event.id ? { ...e, reverted: true } : e));
-    await saveEvents(state.events);
+    await markUndone(event);
     reclassify();
     redraw("history");
     return;
@@ -113,8 +111,7 @@ The ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "lines go
     for (const one of posted) {
       if (!(await voidDocument(one, { ask: true, why: "undone from History" }))) return;
     }
-    state.events = state.events.map((e) => (e.id === event.id ? { ...e, reverted: true } : e));
-    await saveEvents(state.events);
+    await markUndone(event);
     reclassify();
     redraw("history");
     return;
@@ -127,8 +124,7 @@ The ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "lines go
       await tellOnPage("That account has been changed again since. Rename it on Entities & accounts instead.");
       return;
     }
-    state.events = state.events.map((e) => (e.id === event.id ? { ...e, reverted: true } : e));
-    await saveEvents(state.events);
+    await markUndone(event);
     redraw("history");
     return;
   }
@@ -186,12 +182,20 @@ The ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "lines go
     state.persistent = await save(state.ledger);
   }
 
-  state.events = state.events.map((e) => (e.id === event.id ? { ...e, reverted: true } : e));
-  await saveEvents(state.events);
+  await markUndone(event);
   reclassify();
   // An undone module choice, or an entity, can change what the menu offers.
   applyModules();
   redraw("history");
+}
+
+/**
+ * Mark an event undone, and say so in History as an event of its own: who
+ * pressed Undo, and when. The original row keeps its "undone" mark.
+ */
+async function markUndone(event: LedgerEvent): Promise<void> {
+  state.events = state.events.map((e) => (e.id === event.id ? { ...e, reverted: true } : e));
+  await record("undo", `Undid: ${event.summary}`, null, { undid: event.id, kind: event.kind, target: event.targetId ?? null });
 }
 
 /** Whether an invoice event is the one that put a document into the books. */
@@ -315,7 +319,7 @@ export function renderHistory(): void {
         // keyboard and touch users never see the tooltip.
         const blocked = document.createElement("span");
         blocked.className = "event-undone";
-        blocked.textContent = event.kind === "restore" || isGlUpgrade(event) ? "Can't be undone" : "Undo the later change first";
+        blocked.textContent = event.kind === "restore" || event.kind === "undo" || isGlUpgrade(event) ? "Can't be undone" : "Undo the later change first";
         blocked.title = allowed.why;
         actions.append(blocked);
       }

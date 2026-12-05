@@ -144,6 +144,12 @@ export type EventKind =
   | "nightly"
   /** The books replaced by a backup. Not undone here: the earlier backup is restored instead. */
   | "restore"
+  /**
+   * An earlier change undone from History: who pressed Undo, and when. The
+   * undone event is only marked, so without this History could not say who
+   * undid it (E42). Not undone itself: the change is made again instead.
+   */
+  | "undo"
   /** The GST and year lock dates. */
   | "lockDates"
   /** How confirmed lines' money between entities is recorded, applied to them deliberately. */
@@ -428,6 +434,7 @@ export function canReverse(
 ): { ok: true } | { ok: false; why: string } {
   if (event.reverted === true) return { ok: false, why: "Already undone." };
   if (event.kind === "restore") return { ok: false, why: "A restore is undone by restoring the backup from before it." };
+  if (event.kind === "undo") return { ok: false, why: "An undo is not undone here: make the change again instead." };
   if (isGlUpgrade(event)) {
     return { ok: false, why: "The move to the immutable General Ledger can't be undone: it would lose the ledger's history." };
   }
@@ -482,6 +489,7 @@ export function canReverse(
 export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger {
   switch (event.kind) {
     case "restore":
+    case "undo":
       return ledger;
     case "stock":
       return { ...ledger, stockCounts: (event.before ?? []) as NonNullable<StoredLedger["stockCounts"]> };
@@ -910,6 +918,7 @@ export const KIND_LABELS: Record<EventKind, string> = {
   aiAutoSuggest: "AI suggestions when the books open",
   nightly: "Ready every morning",
   restore: "Restored from a backup",
+  undo: "Undone",
   lockDates: "Lock dates",
   betweenLines: "Money between entities on confirmed lines",
   openingDocuments: "Invoices and bills open at the start",
