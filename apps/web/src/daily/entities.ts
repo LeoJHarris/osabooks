@@ -2011,7 +2011,9 @@ function addAccountForm(model: EntityModel, accountRows: readonly { label: strin
     const option = document.createElement("option");
     option.value = e.id;
     option.textContent = e.name;
-    option.selected = e.id === state.entityFilter;
+    // Books for one entity: the account is that one's. It was left
+    // "unassigned" unless changed, unlike every account in the starter chart.
+    option.selected = e.id === state.entityFilter || model.entities.length === 1;
     entity.append(option);
   }
   const entityField = field("Entity", entity);
