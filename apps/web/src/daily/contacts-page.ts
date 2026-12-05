@@ -173,7 +173,7 @@ export function sendStatement(
     if (options.sayIfNoEmail === true) {
       void tellOnPage(
         `The ${kind === "reminder" ? "reminder letter" : "statement"} for ${name} is saved. ` +
-          "No email is kept for them, so nothing was sent: add one with Edit, or send the letter yourself.",
+          "No email is kept for them, so nothing was sent: add one with Edit, or send it yourself.",
       );
     }
     return false;
