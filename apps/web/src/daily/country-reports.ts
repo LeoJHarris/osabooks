@@ -41,7 +41,7 @@ import {
 import type { ContractorPayment, Entity, FormDefinition, FormSchedule, FullBas, IsoDate, Transaction } from "@nzosa/core";
 import { confirmedVarianceInput, gstBasis, postedJournals, registeredForGst, reportEngine, saveEntities, varianceInput } from "../books.js";
 import { state } from "../state.js";
-import { note } from "../ui.js";
+import { askOnPage, note } from "../ui.js";
 import { computeOurReturns } from "../variance.js";
 import { entityPeriodReport, entityYearReport, scheduleName } from "./reports.js";
 import { taxYearEnd, taxYearEndShort, taxYearStart } from "../tax-year.js";
@@ -845,10 +845,22 @@ export function renderBas(body: HTMLElement, year: number): void {
     option.selected = basis === value;
     basisChoice.append(option);
   }
-  basisChoice.addEventListener("change", () => {
+  basisChoice.addEventListener("change", async () => {
     const chosen = basisChoice.value === "accruals" ? "accruals" : "cash";
     const model = state.ledger.entities;
     if (model === undefined) return;
+    // Beside "Simpler / Full BAS", which is only a view, this read as one too;
+    // it changes the basis the books lodge on, and is saved.
+    const sure = await askOnPage(
+      `This changes the basis these books lodge their BAS on to the ${chosen} basis, and is saved with the books. ` +
+        "It should match how the business is registered with the ATO. Change it?",
+      "Change the basis",
+      "Leave it",
+    );
+    if (!sure) {
+      basisChoice.value = basis;
+      return;
+    }
     const which = state.entityFilter;
     void saveEntities(
       {
