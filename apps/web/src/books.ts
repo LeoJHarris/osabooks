@@ -3099,6 +3099,21 @@ function postedLine(id: string, accepted: ReadonlySet<string>): boolean {
   );
 }
 
+/** Whether a bank line is posted (confirmed, accepted match, transfer) rather than read live. */
+export function isPostedBankLine(id: string): boolean {
+  return postedLine(id, acceptedSettlements());
+}
+
+/**
+ * The journals behind posted figures only: what is posted, without the live
+ * preview of lines nobody has coded or confirmed yet.
+ */
+export function confirmedJournals(): PostedJournal[] {
+  return state.ledger.posted?.migratedAt !== undefined
+    ? postedJournals({ includeProvisional: false })
+    : confirmedDerivedJournalsNow();
+}
+
 export function postedJournals(options?: { includeReversals?: boolean; includeProvisional?: boolean }): PostedJournal[] {
   // Persisted-GL mode (Option 2): read immutable posted entries directly from
   // `state.ledger.posted` (O(N)), optionally overlaying live-derived journals

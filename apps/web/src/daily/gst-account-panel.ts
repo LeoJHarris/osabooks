@@ -1,4 +1,4 @@
-import { confirmedVarianceInput, gstBasis, postedJournals, reportEngine } from "../books.js";
+import { confirmedJournals, confirmedVarianceInput, gstBasis, isPostedBankLine, reportEngine } from "../books.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
 import { agedFor } from "./aged-report.js";
 import { state } from "../state.js";
@@ -76,8 +76,10 @@ export function gstAccountSection(): HTMLElement | null {
     box15: signedBox15(r.boxes),
   }));
 
+  // Posted only, as the returns above are: a bank line nobody has coded or
+  // confirmed yet has no GST in the books, whatever its default would be.
   const postings: { date: string; amount: Cents }[] = [];
-  for (const journal of postedJournals()) {
+  for (const journal of confirmedJournals()) {
     for (const line of journal.lines) {
       if (codes.has(line.accountCode.trim())) postings.push({ date: journal.date, amount: line.amount });
     }
@@ -90,6 +92,7 @@ export function gstAccountSection(): HTMLElement | null {
   for (const t of engine?.transactions ?? []) {
     const code = engine?.codeOf(t);
     if (code === null || code === undefined) continue;
+    if (!isPostedBankLine(t.id)) continue;
     if (codes.has(splitAccountLabel(code).code.trim())) payments.push({ date: t.date, amount: -t.amount as Cents });
   }
 
