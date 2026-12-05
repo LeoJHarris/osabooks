@@ -38,6 +38,12 @@ export const bnzCard: Importer = {
   detect(records): DetectionResult {
     const result = scoreColumns(records, REQUIRED, DISTINCTIVE, ID, LABEL);
     if (result.score === 0) return result;
+    // Date, Amount, Payee and Tran Type alone are not BNZ's: ASB's export has
+    // all four (and Unique Id, Memo), and was read as a BNZ card. Every BNZ
+    // card export has Particulars, Code, Reference and Processed Date.
+    if (result.score === 1) {
+      return { importer: ID, score: 0, reason: "only the columns many banks share, none of a BNZ card export's own" };
+    }
 
     // Both BNZ feeds share this column core. `This Party Account` only exists
     // on the transaction-account export, so its presence means this file

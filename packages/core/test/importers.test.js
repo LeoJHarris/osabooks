@@ -21,6 +21,18 @@ test("does not mistake a BNZ account export for a card export", () => {
   assert.equal(results.importer, "bnz-account");
 });
 
+test("does not take an ASB export for a BNZ card export", () => {
+  // ASB's columns include Date, Amount, Payee and Tran Type, the four a BNZ
+  // card export needs, but none of the card's own. It was read as a BNZ card.
+  const asb =
+    "Created date / time : 05 December 2026 / 21:04:11\n" +
+    "Bank 12; Branch 3077; Account 0456789-00 (Streamline)\n" +
+    "Date,Unique Id,Tran Type,Cheque Number,Payee,Memo,Amount\n" +
+    "\n" +
+    '2026/04/07,2026040701,DEBIT,,"ADOBE SYSTEMS","CREATIVE CLOUD",-89.99\n';
+  assert.equal(detect(asb), undefined);
+});
+
 test("refuses a file no importer recognises", () => {
   assert.throws(
     () => importFile("name,colour\nrose,red\n"),

@@ -397,7 +397,15 @@ async function init(): Promise<void> {
     // that already hold records keep the upgrade, with its 0-cent parity check,
     // offered on Actions required.
     // After any seed, so a seed is not read as books starting empty.
-    if (state.ledger.posted === undefined && booksAreEmpty(state.ledger)) {
+    // A folder or browser with no posted part yet loads an empty one, without
+    // `migratedAt`: that is still brand-new books, and they were left deriving
+    // their ledger (found in the overnight test of 6 December 2026).
+    const postedNothing =
+      state.ledger.posted === undefined ||
+      (state.ledger.posted.migratedAt === undefined &&
+        Object.keys(state.ledger.posted.entries).length === 0 &&
+        Object.keys(state.ledger.posted.reversals).length === 0);
+    if (postedNothing && booksAreEmpty(state.ledger)) {
       state.ledger = { ...state.ledger, posted: { ...emptyPostedPart(), migratedAt: new Date().toISOString() } };
       partChanged("posted");
     }
