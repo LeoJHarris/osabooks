@@ -146,6 +146,69 @@ export function findContact(contacts: readonly Contact[], name: string): Contact
 }
 
 /**
+ * The record a document belongs to: by its contact id where it has one, so a
+ * renamed contact keeps its documents, and otherwise by the name on it.
+ */
+export function contactOfDocument(
+  contacts: readonly Contact[],
+  document: { contact: string; contactId?: string },
+): Contact | undefined {
+  if (document.contactId !== undefined) {
+    const linked = contacts.find((c) => c.id === document.contactId);
+    if (linked !== undefined) return linked;
+  }
+  return findContact(contacts, document.contact);
+}
+
+/**
+ * The name to group a document under: its contact's name as it is now, or the
+ * name written on it when it is linked to no record. For balances, statements
+ * and reports -- never for posting, which keeps the name as issued.
+ */
+export function documentContactName(contacts: readonly Contact[], document: { contact: string; contactId?: string }): string {
+  if (document.contactId === undefined) return document.contact;
+  return contacts.find((c) => c.id === document.contactId)?.name ?? document.contact;
+}
+
+/**
+ * Documents linked to a contact by id: each with no link yet whose name is
+ * one of `names` (the contact's name before and after a change) gets the
+ * contact's id. The name written on a document is never changed, so nothing
+ * posted from it changes. Returns the same array when nothing was linked.
+ */
+export function linkDocumentsToContact<T extends { contact: string; contactId?: string }>(
+  documents: readonly T[],
+  contact: Pick<Contact, "id">,
+  names: readonly string[],
+): T[] {
+  const keys = new Set(names.map(contactKey).filter((k) => k !== ""));
+  let changed = false;
+  const out = documents.map((d) => {
+    if (d.contactId !== undefined || !keys.has(contactKey(d.contact))) return d;
+    changed = true;
+    return { ...d, contactId: contact.id };
+  });
+  return changed ? out : (documents as T[]);
+}
+
+/**
+ * The contact id a document saved with `contact` written on it should carry:
+ * the one it had while the name is unchanged, otherwise the record that name
+ * finds, if exactly one does.
+ */
+export function contactIdFor(
+  contacts: readonly Contact[],
+  contact: string,
+  before?: { contact: string; contactId?: string },
+): string | undefined {
+  if (before?.contactId !== undefined && contactKey(before.contact) === contactKey(contact)) return before.contactId;
+  const key = contactKey(contact);
+  if (key === "") return undefined;
+  const found = contacts.filter((c) => contactKey(c.name) === key);
+  return found.length === 1 ? found[0]!.id : undefined;
+}
+
+/**
  * A name reduced to what tells it apart: no punctuation, and none of the words
  * every company carries -- Ltd, Limited, Pty, Inc, Co, The, NZ. "Kea Supplies
  * Ltd" and "Kea Supplies, Limited" come to the same.

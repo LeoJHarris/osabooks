@@ -58,7 +58,14 @@ export interface Invoice {
   /** Invoice number, e.g. `INV-0121`. Unique within a kind. */
   number: string;
   kind: InvoiceKind;
+  /** The name as written on the document. Kept as issued: a renamed contact does not rewrite it. */
   contact: string;
+  /**
+   * The contact record it belongs to, by its stable id, so a rename keeps the
+   * document with its contact. Absent on documents saved before the link, and
+   * on those naming nobody on the contact list: those are found by name.
+   */
+  contactId?: string;
   reference: string;
   issued: IsoDate;
   /** Null when the source gives no due date. */

@@ -1,4 +1,4 @@
-import { convert, documentKey, isForeign, rateOn, spreadsheetCell, localToday } from "@nzosa/core";
+import { convert, documentContactName, documentKey, isForeign, rateOn, spreadsheetCell, localToday } from "@nzosa/core";
 import { accountingDocument, fxRates } from "../fx-books.js";
 import { redraw } from "../app.js";
 import {
@@ -113,8 +113,11 @@ function inBooksCurrency(invoices: Invoice[], payments: DatedPayment[]): { invoi
 function build(kind: InvoiceKind, asAt: string): AgedReport {
   const chosen = state.entityFilter;
   const held = inBooksCurrency(invoicesInPlay(), datedInvoicePayments());
+  // Grouped under each contact's name as it is now: a renamed contact's
+  // documents, linked to it by id, stay on one row.
+  const contacts = state.ledger.contacts ?? [];
   return agedReport({
-    invoices: held.invoices,
+    invoices: held.invoices.map((i) => (i.contactId === undefined ? i : { ...i, contact: documentContactName(contacts, i) })),
     kind,
     payments: held.payments,
     credits: state.ledger.creditNotes ?? {},

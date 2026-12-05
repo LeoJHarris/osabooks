@@ -18,7 +18,7 @@ import type { MoveSnapshot } from "@nzosa/core";
 import type { PostedJournal } from "@nzosa/core";
 import { amountCell, nameCell } from "../ui.js";
 import { applyModules } from "../modules.js";
-import { booksLocale } from "../country.js";
+import { booksLocale, booksMoney } from "../country.js";
 
 /**
  * Every change, and the ability to take one back.
@@ -46,6 +46,19 @@ export async function undo(event: LedgerEvent): Promise<void> {
 ${event.summary}
 
 This changes what is posted to the ledger.`, "Undo it", "Cancel"))
+  ) {
+    return;
+  }
+  // Undoing a coding puts the line back on Reconcile, and a confirmed line's
+  // posting is reversed in the ledger: one click on a batch appended dozens of
+  // reversals. Said what it does, and asked.
+  if (
+    (event.kind === "coding" || event.kind === "codingBatch" || event.kind === "split" || event.kind === "transferBatch") &&
+    !(await askOnPage(`Undo this change?
+
+${event.summary}
+
+The ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "lines go" : "line goes"} back to how ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "they were" : "it was"} before, and back on Reconcile to confirm again. Anything this posted to the ledger is reversed by a new entry beside it; nothing is deleted, and you can code ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "them" : "it"} again at any time.`, "Undo it", "Cancel"))
   ) {
     return;
   }
@@ -396,7 +409,7 @@ function todaySection(body: HTMLElement): void {
           ? ", posting nothing to the ledger."
           : `, posting ${postedToday.length} journal${postedToday.length === 1 ? "" : "s"}` +
             (reversals > 0 ? ` (${reversals} of them reversal${reversals === 1 ? "" : "s"})` : "") +
-            `: ${formatAmount(debits)} of debits and ${formatAmount(credits)} of credits.`) +
+            `: ${booksMoney(debits)} of debits and ${booksMoney(credits)} of credits.`) +
         (debits !== credits ? " These should agree; report this as a fault." : "") +
         (work.missing.length > 0
           ? ` ${work.missing.length} decision${work.missing.length === 1 ? " names a line" : "s name lines"}` +

@@ -18,6 +18,8 @@ import { approveBill, creditNoteSection, editBill, startNewBill, voidDocument } 
 import { addPayableFor } from "./standard-accounts-panel.js";
 import {
   accountEntityKey,
+  canonicalType,
+  isCostType,
   convertPoToBill,
   daysBetween,
   documentStatus,
@@ -672,7 +674,17 @@ function purchaseOrdersSection(): HTMLElement {
     const model = state.ledger.entities ?? emptyEntityModel();
     const ownedBy = (a: { code: string; name: string }): string | undefined => model.accounts[accountEntityKey(a)];
     const expenseAccounts = state.chart
-      .filter((a) => /expense|cost|asset|direct/i.test(a.type))
+      // What an order is for: a cost (Xero's "Overhead" and "Direct Costs"
+      // included), stock, an asset bought, or a prepayment. The type is read
+      // as the reports read it; a pattern on the type left out every
+      // "Overhead" account and let in Unpaid Expense Claims and the
+      // contra accounts (accumulated depreciation, doubtful debts).
+      .filter((a) => {
+        const type = canonicalType(a.type);
+        if (type === "depreciation" || /currency gains|revaluation/.test(type)) return false;
+        if (/accumulated depreciation|less accum|provision for/i.test(a.name)) return false;
+        return isCostType(a.type) || ["inventory", "fixed asset", "non-current asset", "prepayment"].includes(type);
+      })
       .filter((a) => poEntity === undefined || model.entities.length <= 1 || ownedBy(a) === undefined || ownedBy(a) === poEntity)
       .sort((a, b) => (a.code || a.name).localeCompare(b.code || b.name));
     for (const a of expenseAccounts) {
@@ -801,7 +813,23 @@ function purchaseOrdersSection(): HTMLElement {
     issued.classList.add("report-date");
     const deliv = nameCell(po.deliveryDate ?? "");
     deliv.classList.add("report-date");
-    tr.append(issued, deliv, amountCell(money(po.total)), nameCell(po.status));
+    // A billed order whose bill was voided is open again: it said "Billed"
+    // for a bill that no longer counted, and could be neither billed again
+    // nor cancelled.
+    const billedAs =
+      po.status === "Billed" && po.billedDocument !== undefined
+        ? (state.ledger.invoices ?? []).find((i) => documentKey(i) === po.billedDocument)
+        : undefined;
+    const billGone =
+      po.status === "Billed" &&
+      (billedAs === undefined || ["voided", "deleted"].includes(billedAs.status.trim().toLowerCase()));
+    const open = po.status === "Approved" || po.status === "Sent" || billGone;
+    tr.append(
+      issued,
+      deliv,
+      amountCell(money(po.total)),
+      nameCell(billGone ? "Approved (its bill was voided)" : po.status),
+    );
 
     const act = document.createElement("td");
     act.className = "report-amount bill-actions";
@@ -809,9 +837,23 @@ function purchaseOrdersSection(): HTMLElement {
       const app = button("Approve", () => void updatePo(po, { ...po, status: "Approved" }, `Approved ${po.number}.`));
       app.className = "primary";
       act.append(app);
-      act.append(button("Cancel", () => void updatePo(po, { ...po, status: "Cancelled" }, `Cancelled ${po.number}.`)));
     }
-    if (po.status === "Approved" || po.status === "Sent") {
+    // An order can be called off until it is billed: approved or sent ones
+    // too, which had no way out but a bill.
+    if (po.status === "Draft" || open) {
+      act.append(
+        button("Cancel", async () => {
+          if (
+            po.status !== "Draft" &&
+            !(await askOnPage(`Cancel ${po.number} to ${po.supplier}? It stays in the list as cancelled.`, "Cancel the order", "Keep it"))
+          ) {
+            return;
+          }
+          await updatePo(po, { ...po, status: "Cancelled" }, `Cancelled ${po.number}.`);
+        }),
+      );
+    }
+    if (open) {
       const conv = button("Convert to Bill", async () => {
         // Once: a second click while the first is saving made a second bill.
         if (conv.disabled) return;

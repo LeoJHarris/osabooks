@@ -453,7 +453,7 @@ function filedReturnTools(): HTMLElement {
     const hint = document.createElement("p");
     hint.className = "variance-note";
     hint.textContent =
-      "The return these books produce for each period. If it matches what you filed, mark it " +
+      `The return these books produce for each period, on the ${gstBasis() === "accruals" ? "invoice basis: GST counts on the invoice or bill date" : "payments basis: GST counts when the money moves, once its bank line is confirmed"}. If it matches what you filed, mark it ` +
       "as filed; later changes then show against it. If you filed different figures, record " +
       "the return as filed instead.";
     wrap.append(hint);
@@ -522,6 +522,22 @@ async function markFiled(result: GstReturnResult): Promise<void> {
     result.boxes.outcome === "refund"
       ? `a refund of ${formatAmount(result.boxes.box15)}`
       : `${formatAmount(result.boxes.box15)} to pay`;
+  // Lines left out of the return are left out of the filed record too, and
+  // the GST lock offered next makes them hard to put in: asked first, as the
+  // GST return on Reports asks. A bank file loaded and GST visited first
+  // showed a refund for every period, its sales still to confirm.
+  const { unconfirmedCount } = confirmedVarianceInput({ from: result.period.from, to: result.period.to });
+  if (
+    unconfirmedCount > 0 &&
+    !(await askOnPage(
+      `${unconfirmedCount} bank line${unconfirmedCount === 1 ? " in this period is" : "s in this period are"} not confirmed on Reconcile, ` +
+        "so they are not in this return, and the figures may be wrong. Confirm them first, or mark it as filed anyway?",
+      "Mark as filed anyway",
+      "Go back",
+    ))
+  ) {
+    return;
+  }
   if (
     !await askOnPage(
       `Record the return for ${result.period.from} to ${result.period.to} as filed, with ${owed}? ` +

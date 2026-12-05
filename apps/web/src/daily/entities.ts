@@ -160,6 +160,7 @@ export function addEntityForm(): HTMLElement {
   const name = document.createElement("input");
   name.type = "text";
   name.placeholder = "New entity name";
+  name.setAttribute("aria-label", "New entity name");
 
   // Kind and registration are asked for here rather than left to be found
   // later: they decide whether losses are ring-fenced and whether reports are
@@ -209,7 +210,12 @@ export function addEntityForm(): HTMLElement {
   add.textContent = "Add entity";
   add.addEventListener("click", async () => {
     const wanted = name.value.trim();
-    if (wanted === "") return;
+    // Said, not ignored: an empty name did nothing and said nothing.
+    if (wanted === "") {
+      await tellOnPage("Type the entity's name first: the business, rental or person these books keep accounts for.");
+      name.focus();
+      return;
+    }
     const model = state.ledger.entities ?? emptyEntityModel();
     const id = entityId(wanted);
     if (model.entities.some((e) => e.id === id)) {
@@ -1751,7 +1757,25 @@ export function renderEntities(): void {
         ? `A sub-account of ${account.parent}. Change or undo that.`
         : "Show it under another account, with a total for the two, in the chart and the profit and loss.";
     under.addEventListener("click", () => void chooseParent(account));
-    actions.prepend(editCell({ code: codeCell, name: nameCell }, account, label), " ", move, " ", sleep, " ", under, " ");
+    // Edit on the row, the rest under Options as on the entity rows: five
+    // buttons side by side stacked into a narrow column on a phone, three
+    // accounts to a screen.
+    const menu = document.createElement("details");
+    menu.className = "entity-menu chart-row-menu";
+    const menuLabel = document.createElement("summary");
+    menuLabel.textContent = "Options ▾";
+    menuLabel.setAttribute("aria-label", `Options for ${label}`);
+    const items = document.createElement("div");
+    items.className = "entity-menu-items";
+    items.append(move, sleep, under, ...actions.childNodes);
+    for (const item of items.querySelectorAll("button")) {
+      item.addEventListener("click", () => {
+        menu.open = false;
+      });
+    }
+    menu.append(menuLabel, items);
+    actions.textContent = "";
+    actions.append(editCell({ code: codeCell, name: nameCell }, account, label), " ", menu);
     if (account.inactive === true) tr.classList.add("account-inactive");
     if (account.parent !== undefined && state.chart.some((a) => a.code === account.parent)) nameCell.classList.add("account-sub");
     tr.dataset["search"] = `${account.code} ${account.name} ${account.type}`.toLowerCase();

@@ -258,6 +258,7 @@ function renderEmployerBar(container: HTMLElement): void {
   input.className = "payroll-ird-input";
   input.placeholder = "e.g. 12-345-678";
   input.value = payroll.employerIrd ? formatIrdNumber(payroll.employerIrd) : "";
+  input.setAttribute("aria-label", "Employer IRD number");
 
   const feedback = document.createElement("span");
   feedback.className = "payroll-ird-feedback";

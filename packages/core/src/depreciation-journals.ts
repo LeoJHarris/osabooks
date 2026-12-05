@@ -140,9 +140,17 @@ export function depreciationJournals(options: DepreciationJournalsOptions): Post
       // so the months always add up to what the schedule says for them --
       // and an asset sold part-way through the year, which takes none that
       // year, has what was charged taken back in the month it went.
+      // And on the day of each disposal in it, so what is taken back (or
+      // charged to that day) is posted on the day the asset went, as Xero
+      // posts it with the disposal, not at the month's end. A day today or
+      // before: the sale has happened.
+      const span = financialYear(year, yearEnd);
+      const disposals = assets
+        .map((a) => a.disposed)
+        .filter((d): d is NonNullable<typeof d> => d !== null && d >= span.from && d <= span.to && d <= options.today!);
+      const points = [...new Set([...monthEndsOfYear(span.from).filter((end) => end < options.today!), ...disposals])].sort();
       let before = new Map<string, number>();
-      for (const end of monthEndsOfYear(financialYear(year, yearEnd).from)) {
-        if (end >= options.today) break;
+      for (const end of points) {
         const now = byType(end, year);
         for (const type of new Set([...now.keys(), ...before.keys()])) {
           const change = (now.get(type) ?? 0) - (before.get(type) ?? 0);

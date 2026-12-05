@@ -194,9 +194,33 @@ function addForm(): HTMLElement {
 
   const start = document.createElement("input");
   start.type = "date";
-  start.value = today();
   start.setAttribute("aria-label", "Date of the first invoice");
   start.title = "The date of the first invoice made. Every later date is counted from it.";
+  // "Repeat this invoice" means the next one is a period after it: starting
+  // today, repeating today's invoice made its twin at once. One period after
+  // the chosen invoice's date, following the invoice and how often, until a
+  // date is typed in.
+  let startTyped = false;
+  const nextPeriod = (): void => {
+    if (startTyped) return;
+    const invoice = sales.find((i) => i.number === source.value);
+    if (invoice === undefined) {
+      start.value = today();
+      return;
+    }
+    const after = nextDate({
+      ...scheduleFromInvoice(invoice, frequency.value as RecurringFrequency, invoice.issued, "next"),
+      made: 1,
+      end: null,
+    });
+    start.value = after ?? today();
+  };
+  start.addEventListener("input", () => {
+    startTyped = true;
+  });
+  source.addEventListener("change", nextPeriod);
+  frequency.addEventListener("change", nextPeriod);
+  nextPeriod();
 
   const add = button(
     "Repeat this invoice",

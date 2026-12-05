@@ -1,13 +1,22 @@
 import { isIncomeType } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { record } from "../books.js";
-import { booksCurrency, booksMoney, noSalesTax, gstPercent } from "../country.js";
+import { booksCurrency, booksMoney, noSalesTax, gstPercent, sayTax } from "../country.js";
 import { $, state } from "../state.js";
 import { save as saveLedger, savePart } from "../store.js";
 import { note, tellOnPage } from "../ui.js";
 import { bookSettings, numberingFor } from "../book-settings.js";
 import { findContact, nextInvoiceNumber, parseAmount, timeInvoiceLines, timeValue, unbilledTime, localToday } from "@nzosa/core";
 import type { Invoice, TimeEntry } from "@nzosa/core";
+
+/**
+ * A time entry's value is before GST: the invoice made from it adds GST on
+ * top. Every invoice line elsewhere includes GST and says so, so the value
+ * column says this, or a GST-inclusive rate typed here was charged GST twice.
+ */
+function valueHeading(): string {
+  return noSalesTax() ? "Value" : sayTax("Value excl. GST");
+}
 
 /**
  * Time: hours worked for customers, and the invoice drafted from the hours
@@ -210,7 +219,7 @@ function entryForm(body: HTMLElement): void {
     label("Customer", customer),
     list,
     label("Hours", hours),
-    label("Rate per hour", rate),
+    label(noSalesTax() ? "Rate per hour" : sayTax("Rate per hour, excluding GST"), rate),
     label("Description", description),
     ...(classNames.length > 0 ? [label("Class", klass)] : []),
     billableLabel,
@@ -277,7 +286,7 @@ export function renderTime(): void {
       body.append(approveAll);
       const table = document.createElement("table");
       table.className = "report-table owner-table";
-      table.innerHTML = "<thead><tr><th>Date</th><th>Customer</th><th>Description</th><th>Hours</th><th>Value</th><th></th></tr></thead>";
+      table.innerHTML = `<thead><tr><th>Date</th><th>Customer</th><th>Description</th><th>Hours</th><th>${valueHeading()}</th><th></th></tr></thead>`;
       const tbody = document.createElement("tbody");
       for (const entry of waiting) {
         const tr = document.createElement("tr");
@@ -315,7 +324,7 @@ export function renderTime(): void {
     body.append(title);
     const table = document.createElement("table");
     table.className = "report-table owner-table";
-    table.innerHTML = "<thead><tr><th>Customer</th><th>Entries</th><th>Hours</th><th>Value</th><th></th></tr></thead>";
+    table.innerHTML = `<thead><tr><th>Customer</th><th>Entries</th><th>Hours</th><th>${valueHeading()}</th><th></th></tr></thead>`;
     const tbody = document.createElement("tbody");
     for (const [customer, entries] of [...open].sort((a, b) => a[0].localeCompare(b[0]))) {
       const tr = document.createElement("tr");
@@ -352,7 +361,7 @@ export function renderTime(): void {
   const table = document.createElement("table");
   table.className = "report-table owner-table";
   table.innerHTML =
-    "<thead><tr><th>Date</th><th>Customer</th><th>Description</th><th>Hours</th><th>Rate</th><th>Value</th><th>Invoice</th><th></th></tr></thead>";
+    `<thead><tr><th>Date</th><th>Customer</th><th>Description</th><th>Hours</th><th>Rate</th><th>${valueHeading()}</th><th>Invoice</th><th></th></tr></thead>`;
   const tbody = document.createElement("tbody");
   const sorted = [...all].sort((a, b) => b.date.localeCompare(a.date));
   for (const entry of sorted.slice(0, SHOWN)) {

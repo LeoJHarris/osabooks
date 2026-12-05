@@ -5111,3 +5111,6 @@ summary:focus-visible,
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* A chart row's options: the reason Remove is off sits under it, not beside. */
+.chart-row-menu .entity-menu-items .cell-said-elsewhere { display: block; padding: 0 0.5rem 0.3rem; font-size: 0.75rem; max-width: 18rem; white-space: normal; }

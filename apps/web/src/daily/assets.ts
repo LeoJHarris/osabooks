@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, addDisposalAccounts, assetTypeAccounts, assetCostGapsSaid, assetCostsNotPosted, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { accountsForEditing, addDisposalAccounts, assetProceedsInUse, bookYears, assetTypeAccounts, assetCostGapsSaid, assetCostsNotPosted, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
 import { booksCountry, booksMoney, booksCurrency } from "../country.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
@@ -296,6 +296,11 @@ interface AssetDraft {
   disposing: boolean;
   disposed: string;
   proceeds: string;
+  /** As Xero asks on disposal: no depreciation for the year it leaves, or all of it up to and including a date. */
+  yearDepreciation: "none" | "to";
+  depreciatedTo: string;
+  /** The account the sale is credited to; empty for the asset's own account. */
+  proceedsAccount: string;
 }
 
 let assetDraft: AssetDraft | null = null;
@@ -324,6 +329,9 @@ export function offerAsset(prefill: { name: string; type: string; purchased: Iso
     disposing: false,
     disposed: "",
     proceeds: "",
+    yearDepreciation: "none",
+    depreciatedTo: "",
+    proceedsAccount: "",
   };
   showPage("assets");
 }
@@ -343,6 +351,9 @@ function draftOf(asset: FixedAsset, disposing: boolean): AssetDraft {
     disposing: disposing || asset.disposed !== null,
     disposed: asset.disposed ?? (disposing ? today() : ""),
     proceeds: proceeds === undefined ? "" : typed(proceeds),
+    yearDepreciation: asset.depreciatedTo === undefined ? "none" : "to",
+    depreciatedTo: asset.depreciatedTo ?? asset.disposed ?? (disposing ? today() : ""),
+    proceedsAccount: asset.proceedsAccountCode ?? "",
   };
 }
 
@@ -361,6 +372,12 @@ function assetFromDraft(draft: AssetDraft): { asset: FixedAsset; proceeds: Cents
   const existing = (state.ledger.assets ?? []).find((a) => a.number === draft.replacing);
   const disposed = draft.disposing ? date(draft.disposed) : null;
   if (draft.disposing && disposed === null) problems.push("give the date it was disposed of");
+  const depreciatedTo = disposed !== null && draft.yearDepreciation === "to" ? date(draft.depreciatedTo) : null;
+  if (disposed !== null && draft.yearDepreciation === "to") {
+    if (depreciatedTo === null) problems.push("give the date depreciation runs to");
+    else if (depreciatedTo > disposed) problems.push("depreciation can run only up to the disposal date");
+    else if (depreciatedTo < taxYearStart(taxYearOf(disposed))) problems.push("depreciation for the year must run to a date in the year it was disposed of");
+  }
   const typedCost = parseAmount(draft.cost.trim(), booksCurrency());
   if (typedCost !== null && typedCost < 0) problems.push("purchase price: it must be more than 0");
   const asset: FixedAsset = {
@@ -375,6 +392,8 @@ function assetFromDraft(draft: AssetDraft): { asset: FixedAsset; proceeds: Cents
     method: draft.method,
     averaging: existing?.averaging || "Full Month",
     disposed,
+    ...(depreciatedTo !== null ? { depreciatedTo } : {}),
+    ...(disposed !== null && draft.proceedsAccount !== "" ? { proceedsAccountCode: draft.proceedsAccount } : {}),
   };
   // The type is how the asset finds its accounts. One that names none -- the
   // box said "No account matches" and the form "Ready to save." -- posted its
@@ -415,11 +434,14 @@ function assetNotes(asset: FixedAsset, proceeds: Cents | null, disposing: boolea
     if (row === undefined) return "";
     const book = row.bookValueAtDisposal;
     const sold = proceeds ?? 0;
-    if (sold === 0) return ` No proceeds: written off, a loss of ${booksMoney(book)} (its book value).`;
+    const thisYear = asset.depreciatedTo === undefined ? "" : ` Depreciation this year to ${asset.depreciatedTo} ${booksMoney(row.opening - book)}.`;
+    const summary = ` Cost ${booksMoney(asset.cost)}, accumulated depreciation ${booksMoney(asset.cost - book)}.${thisYear}`;
+    if (sold === 0) return `${summary} No proceeds: written off, a loss of ${booksMoney(book)} (its book value).`;
     const recovered = Math.max(0, Math.min(sold, asset.cost) - book);
     const gain = Math.max(0, sold - asset.cost);
     const loss = Math.max(0, book - sold);
     return (
+      summary +
       ` Book value at disposal ${booksMoney(book)}.` +
       (recovered > 0 ? ` Depreciation recovered ${booksMoney(recovered)} (taxable).` : "") +
       (gain > 0 ? ` Capital gain ${booksMoney(gain)} (not taxable).` : "") +
@@ -594,6 +616,54 @@ function assetEditor(draft: AssetDraft): HTMLElement {
       money(draft.proceeds, (v) => { draft.proceeds = v; }),
       "What it sold for, excluding GST. Nothing if it was scrapped.",
     );
+    // As Xero asks: the year it leaves takes no depreciation, or all of it up
+    // to and including a chosen day.
+    const yearChoice = document.createElement("select");
+    yearChoice.setAttribute("aria-label", "Depreciation for this financial year");
+    for (const [value, label] of [["none", "No depreciation"], ["to", "All depreciation up to and including"]] as const) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      option.selected = draft.yearDepreciation === value;
+      yearChoice.append(option);
+    }
+    const toInput = input(draft.depreciatedTo, (v) => { draft.depreciatedTo = v; }, "date");
+    toInput.setAttribute("aria-label", "Depreciation up to and including");
+    const toField = field("Depreciation up to and including", toInput, "The last day depreciation is charged for, in the year it was disposed of.");
+    const showTo = (): void => { toField.hidden = draft.yearDepreciation !== "to"; };
+    yearChoice.addEventListener("change", () => {
+      draft.yearDepreciation = yearChoice.value === "to" ? "to" : "none";
+      if (draft.yearDepreciation === "to" && draft.depreciatedTo === "") {
+        draft.depreciatedTo = draft.disposed;
+        toInput.value = draft.disposed;
+      }
+      showTo();
+      refresh();
+    });
+    toField.before(field(
+      "Depreciation for this financial year",
+      yearChoice,
+      "No depreciation: the year it leaves takes none, and any already posted that year comes off. All depreciation: it is charged up to the day chosen.",
+    ));
+    showTo();
+    const account = document.createElement("select");
+    account.setAttribute("aria-label", "Sale proceeds account");
+    const own = document.createElement("option");
+    own.value = "";
+    own.textContent = "The asset's own account";
+    account.append(own);
+    for (const a of [...state.chart].filter((a) => a.code.trim() !== "").sort((x, y) => x.code.localeCompare(y.code))) {
+      const option = document.createElement("option");
+      option.value = a.code;
+      option.textContent = `${a.code} ${a.name}`;
+      option.selected = a.code === draft.proceedsAccount;
+      account.append(option);
+    }
+    account.addEventListener("change", () => {
+      draft.proceedsAccount = account.value;
+      refresh();
+    });
+    field("Sale proceeds account", account, "The account the sale money went to, which the disposal clears: the asset's own account by default, where a sale's bank line is usually coded, or a bank or clearing account.");
   }
   wrap.append(fields);
 
@@ -660,6 +730,43 @@ async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: 
   }
   reclassify();
   redraw("assets");
+  // A disposal saved with no word left the user looking at books that had
+  // not changed. Said what was posted, and what waits for the depreciation run.
+  const wasDisposed = before.find((a) => a.number === (replacing ?? asset.number))?.disposed ?? null;
+  if (asset.disposed !== null && asset.disposed !== wasDisposed) {
+    const sold = assetProceedsInUse()[asset.number];
+    const waiting = depreciationWaiting(localToday());
+    const said =
+      sold === undefined
+        ? `${asset.number} is recorded as disposed of on ${asset.disposed}. Nothing is posted until what it sold for is entered (0 if it was scrapped).`
+        : Object.values(state.ledger.posted?.entries ?? {}).some((e) => e.sourceRef === `disposal:${asset.number}`)
+          ? `${asset.number}'s sale on ${asset.disposed} is posted, with the gain or loss on the profit and loss.`
+          : `${asset.number} is recorded as disposed of on ${asset.disposed}, and not posted yet: the sale posts when the books reach that date's financial year.`;
+    if (waiting === null) {
+      await tellOnPage(said);
+      return;
+    }
+    // As Xero posts the year's depreciation with the disposal: asked here, so
+    // it is still the person's click that posts it (Principle P5).
+    const post = await askOnPage(
+      `${said}\n\nDepreciation waiting to post, this disposal's included: ${depreciationWaitingSaid(waiting, booksMoney)}. Post it now?`,
+      "Post depreciation",
+      "Later",
+    );
+    if (!post) return;
+    const gaps = assetCostsNotPosted(today());
+    if (gaps.length > 0 && !(await askOnPage(costGapQuestion(gaps), "Post anyway", "Cancel"))) return;
+    try {
+      const res = await postDepreciationRun(today());
+      redraw("assets");
+      await tellOnPage(
+        `Posted ${res.posted} depreciation journal${res.posted === 1 ? "" : "s"}.` +
+          (res.locked > 0 ? ` ${res.locked} left out: their period is locked.` : ""),
+      );
+    } catch (error) {
+      await tellOnPage(`Depreciation not posted: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }
 
 /**
@@ -732,6 +839,9 @@ export function renderAssetsPage(): void {
       disposing: false,
       disposed: "",
       proceeds: "",
+      yearDepreciation: "none",
+      depreciatedTo: "",
+      proceedsAccount: "",
     };
     redraw("assets");
   });
@@ -827,8 +937,12 @@ export function renderAssetsPage(): void {
     body.append(gap);
   }
 
-  // This year's figures beside each asset: the latest year the books reach.
-  const years = state.ledger.transactions.map((t) => taxYearOf(t.date));
+  // This year's figures beside each asset: the latest year the books reach,
+  // as the Reports page reckons it, and any year depreciation is posted into.
+  // Bank lines alone left the register a year behind while invoices, journals
+  // and eight months of depreciation were already in the next.
+  const through = depreciationPostedThrough();
+  const years = [...bookYears(), ...(through !== undefined ? [taxYearOf(through)] : [])];
   const year = years.length > 0 ? Math.max(...years) : taxYearOf(today());
   const schedule = depreciationSchedule(assets, { from: taxYearStart(year), to: taxYearEnd(year) }, depreciationRules());
   const rowOf = new Map(schedule.rows.map((row) => [row.asset.number, row]));
