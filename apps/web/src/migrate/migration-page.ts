@@ -1311,6 +1311,29 @@ function theirOwnBooks(held: Onboarding): HTMLElement {
   // One entity, already written into these books: nothing to decide here, so
   // on to the next question rather than a card saying so with a Continue.
   if (group.length === 0 && single && placed.some((e) => e.book === open)) {
+    // Going back to name it again, and giving the structure or owners first
+    // left out, changed nothing: the entity was already in the books, so the
+    // new answers never reached it, and a sole trader stayed on the IR4 with
+    // no owner (6 Dec 2026). What was blank is filled in; nothing already
+    // set is replaced here (that is for Entities & accounts).
+    const planned = placed.find((e) => e.book === open);
+    const live = state.ledger.entities ?? emptyEntityModel();
+    const target = planned === undefined ? undefined : live.entities.find((e) => e.name === planned.name);
+    if (planned !== undefined && target !== undefined) {
+      const owners = planned.owners !== undefined && (target.owners ?? []).length === 0 ? parseOwners(planned.owners) : [];
+      const fill = {
+        ...(planned.structure !== undefined && target.structure === undefined && target.kind === "business"
+          ? { structure: planned.structure }
+          : {}),
+        ...(owners.length > 0 ? { owners } : {}),
+      };
+      if (Object.keys(fill).length > 0) {
+        void saveEntities(
+          { ...live, entities: live.entities.map((e) => (e.id === target.id ? { ...e, ...fill } : e)) },
+          `${target.name}: ${[fill.structure !== undefined ? "structure" : "", fill.owners !== undefined ? "owners" : ""].filter(Boolean).join(" and ")} from Setup`,
+        );
+      }
+    }
     queueMicrotask(() => {
       if (onboarding().at === "plan") answer({ at: nextAfter(held, "plan") });
     });
