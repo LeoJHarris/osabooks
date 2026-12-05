@@ -192,6 +192,19 @@ function haveALook(): HTMLElement {
 
   const row = document.createElement("div");
   row.className = "migration-actions";
+  // Books kept online: the demo is on its own site, not loaded into the
+  // account beside the user's own books (E1).
+  if (backendKind() === "cloud") {
+    const online = document.createElement("a");
+    online.className = "btn";
+    online.href = "https://demo.osabooks.app/";
+    online.target = "_blank";
+    online.rel = "noopener noreferrer";
+    online.textContent = "Try the demo books";
+    row.append(online);
+    wrap.append(row);
+    return wrap;
+  }
   const open = document.createElement("button");
   open.type = "button";
   open.textContent = writesToFolder() ? "Open the demo books" : "Load the demo books";

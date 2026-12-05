@@ -176,6 +176,9 @@ import {
 import { renderEntityFilter } from "./widgets.js";
 import { upgradeRestoredBooks } from "./daily/lock-dates.js";
 import { MOVED_TO, keptInBrowser, moved, movedNotice } from "./moved.js";
+import { HOME_PAGE, OPEN_MARKER, isHostedVisitor, sendToHomePage } from "./visitor.js";
+import { cloudConfigured } from "./cloud-config.js";
+import { isDemoBuild } from "./ai-consent.js";
 import { downloadBackupNow } from "./backup.js";
 
 /**
@@ -322,6 +325,28 @@ async function init(): Promise<void> {
       location.replace(MOVED_TO);
       return;
     }
+    // A visitor to osabooks.app with nothing of their own here: the home page
+    // first, where the demo, signing in and the download are (E1). Coming
+    // from it (?open), the sign-in, not invented books.
+    const facts = {
+      protocol: location.protocol,
+      hostname: location.hostname,
+      search: location.search,
+      hash: location.hash,
+      demo: isDemoBuild(),
+      cloudConfigured: cloudConfigured(),
+      signedIn: signedIn(),
+      moved: moved(),
+      keptInBrowser: keptInBrowser(state.ledger),
+    };
+    if (sendToHomePage(facts)) {
+      location.replace(HOME_PAGE);
+      return;
+    }
+    const visitor = isHostedVisitor(facts);
+    if (visitor && new URLSearchParams(location.search).has(OPEN_MARKER)) {
+      history.replaceState(null, "", location.pathname + location.hash);
+    }
     applyCountry();
     applyReportDefaults();
     state.persistent = loaded.persistent;
@@ -382,7 +407,7 @@ async function init(): Promise<void> {
     // Not for somebody signed in to books of their own: seeding would fill this
     // browser's copy with an invented company, and send half a dozen requests
     // after seed files a hosted copy does not have.
-    if (!writesToFolder() && !signedIn() && !moved()) {
+    if (!writesToFolder() && !signedIn() && !moved() && !visitor) {
       // Demo books of another country -- the US set, for a first visit from
       // there -- bring its tax, reports and date order, set again once they
       // are in: they opened with New Zealand's GST at 15%.
@@ -511,6 +536,16 @@ async function init(): Promise<void> {
       if (onto.message !== undefined) {
         state.startupMessage = state.startupMessage ? `${onto.message} ${state.startupMessage}` : onto.message;
       }
+    }
+
+    // A visitor to osabooks.app (from the home page): the Books page, where
+    // they sign in or start an account, rather than Setup for books in this
+    // browser that nobody chose to keep here.
+    if (visitor) {
+      state.page = "books";
+      state.startupMessage =
+        "Sign in to open your books, or create an account to start them. To look around first, " +
+        "try the demo books at demo.osabooks.app.";
     }
 
     // The books online that should have opened, and the server would not

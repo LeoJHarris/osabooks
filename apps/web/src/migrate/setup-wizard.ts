@@ -2155,7 +2155,9 @@ export async function seedBrowser(): Promise<void> {
     " Nothing here is real, and you can change anything." +
     // The Demo books bar is only on the demo site.
     (isDemoBuild() ? " Other demo books are under Demo books at the top." : "") +
-    " To keep books of your own, run OsaBooks on your own computer: see the guide for owners.";
+    (isDemoBuild()
+      ? " To keep books of your own, sign in at osabooks.app, or run OsaBooks on your own computer."
+      : " To keep books of your own, run OsaBooks on your own computer: see the guide for owners.");
 }
 
 /** Choosing which system the books are coming from. */
