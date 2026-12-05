@@ -8,7 +8,7 @@ import { countryLocked, isStarterChart } from "../new-books-country.js";
 import { gstUsually, saveEntities } from "../books.js";
 import { couldNotStart, createBook } from "../cloud.js";
 import { $, state } from "../state.js";
-import { backendKind, ledgerName, openCloudBook, openCloudBookName, save, switchLedger, writesToFolder } from "../store.js";
+import { backendKind, openCloudBook, openCloudBookName, save, switchLedger, writesToFolder } from "../store.js";
 import { askOnPage, note, tellOnPage } from "../ui.js";
 import {
   BUSINESS_STRUCTURES,
@@ -685,10 +685,14 @@ function sharedQuestion(number: number): HTMLElement {
 
 // --- 5. who they are --------------------------------------------------------
 
-/** What the open books are called, where they have a name: online, or a folder. */
+/**
+ * What the open books are called, where somebody named them: online books
+ * are given a name when they are started. A folder's name is not offered:
+ * "my-books" went through as the entity's name, and correcting it later
+ * started a second set of books.
+ */
 function openBooksName(): string {
   if (backendKind() === "cloud") return openCloudBookName().trim();
-  if (writesToFolder()) return ledgerName().trim();
   return "";
 }
 
@@ -920,6 +924,13 @@ function entitiesQuestion(number: number, held: Onboarding): HTMLElement {
           const entities = collect().filter((e) => e.name.trim() !== "");
           if (entities.length === 0) {
             trouble.textContent = "A name is needed before this can go any further.";
+            return;
+          }
+          // The structure decides the income tax return (a sole trader's IR3,
+          // a company's IR4), so a business is not let through without it.
+          const unsaid = entities.find((e) => e.kind === "business" && e.structure === undefined);
+          if (unsaid !== undefined) {
+            trouble.textContent = `Say whether ${unsaid.name} is a company, sole trader, partnership or trust: it decides which income tax return it files.`;
             return;
           }
           // Naming one does not forget the ones already living in books of
