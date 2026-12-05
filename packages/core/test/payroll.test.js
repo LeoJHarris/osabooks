@@ -643,3 +643,14 @@ test("KiwiSaver is truncated to the cent, as IR's specification says; the rounde
   assert.equal(even.kiwiSaverEmployee, 3500);
   assert.equal(even.kiwiSaverRounded, undefined);
 });
+
+test("KiwiSaver at 3% is under the default from 1 April 2026, and not before", async () => {
+  const { kiwiSaverBelowDefault } = await import("../dist/index.js");
+  const three = { kiwiSaverRate: 0.03, kiwiSaverEmployerRate: 0.03 };
+  assert.equal(kiwiSaverBelowDefault(three, "2026-03-25"), false);
+  assert.equal(kiwiSaverBelowDefault(three, "2026-04-08"), true);
+  assert.equal(kiwiSaverBelowDefault({ kiwiSaverRate: 0.04, kiwiSaverEmployerRate: 0.03 }, "2026-04-08"), true);
+  assert.equal(kiwiSaverBelowDefault({ kiwiSaverRate: 0.035, kiwiSaverEmployerRate: 0.035 }, "2026-04-08"), false);
+  // Not a member: nothing to raise.
+  assert.equal(kiwiSaverBelowDefault({ kiwiSaverRate: 0, kiwiSaverEmployerRate: 0 }, "2026-04-08"), false);
+});

@@ -32,6 +32,7 @@ import {
   bookYears,
   banks,
   invoiceBalanceMap,
+  isDocumentControlAccount,
   ledgerAccountFor,
   postedJournals,
   record,
@@ -954,13 +955,50 @@ function journalEditor(draft: JournalDraft): HTMLElement {
         return;
       }
     }
+    // Accounts Receivable and Payable hold what the invoices and bills say is
+    // owed: a journal to one leaves the aged report apart from the ledger
+    // (P7). Asked, since an opening adjustment or a write-off can need it.
+    const controls = journal.lines
+      .map((line) => state.chart.find((a) => a.code === (splitAccountLabel(line.code).code || line.code).trim()))
+      .filter((a): a is NonNullable<typeof a> => a !== undefined && isDocumentControlAccount(a));
+    if (controls.length > 0) {
+      const named = [...new Set(controls.map((a) => `${a.name} (${a.code})`))].join(" and ");
+      if (
+        !(await askOnPage(
+          `This journal posts to ${named}, where invoices and bills post. The aged report will no longer agree with ` +
+            "the ledger by this amount, and no invoice or bill shows it. A bill, an invoice or a credit note is usually " +
+            "the way. Save the journal anyway?",
+          "Save journal",
+          "Go back",
+        ))
+      ) {
+        return;
+      }
+    }
     journalDraft = null;
     const told = journalSaved;
     journalSaved = null;
+    // Dated in another year than the one on screen, it left the list
+    // without a word: said where it went, and offered.
+    const shown = Number($<HTMLSelectElement>("report-year").value);
+    const itsYear = taxYearOf(journal.date);
     void saveManualJournals(
       [...(state.ledger.manualJournals ?? []), journal],
       `Journal: ${journal.narration}`,
-    ).then(() => told?.());
+    ).then(async () => {
+      told?.();
+      if (!Number.isFinite(shown) || shown === itsYear) return;
+      const select = $<HTMLSelectElement>("report-year");
+      const there = [...select.options].some((o) => Number(o.value) === itsYear);
+      if (!there) {
+        await tellOnPage(`Journal saved, dated ${journal.date}: it is in the year ended ${taxYearEndSaid(itsYear)}.`);
+        return;
+      }
+      if (await askOnPage(`Journal saved, dated ${journal.date}, in the year ended ${taxYearEndSaid(itsYear)}, not the year shown. Show that year?`, "Show it", "Stay here")) {
+        select.value = String(itsYear);
+        select.dispatchEvent(new Event("change"));
+      }
+    });
   });
 
   const cancel = document.createElement("button");

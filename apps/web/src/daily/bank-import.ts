@@ -910,6 +910,10 @@ let feedDrawing = 0;
 let latestFeedDraw: Promise<void> = Promise.resolve();
 
 export function renderFeed(): Promise<void> {
+  // Drawn again each time the page is shown: other books may be open now
+  // (another demo, or another company's), and the account list was left
+  // offering the last books' accounts until the page was reloaded.
+  renderBalanceEntry();
   latestFeedDraw = drawFeed();
   return latestFeedDraw;
 }

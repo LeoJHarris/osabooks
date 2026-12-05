@@ -15,7 +15,9 @@ import {
   billEntities,
   billsAvailable,
   controlAccountFor,
+  entityOfLines,
   invoiceAssignments,
+  isDocumentControlAccount,
   invoiceBalanceMap,
   record,
   invoicesInPlay,
@@ -947,7 +949,11 @@ export function renderInvoiceEditor(): void {
   const totals = document.createElement("p");
   totals.className = "invoice-totals";
 
-  const accounts = knownCodes(state.rules, state.ledger.overrides ?? {}, state.chart);
+  // Accounts Receivable and Payable are where the document itself posts: a
+  // line coded to one would leave the aged reports apart from the ledger, so
+  // they are not offered for lines (as Xero leaves them off).
+  const controls = new Set(state.chart.filter(isDocumentControlAccount).map((a) => accountLabelFor(a.code)));
+  const accounts = knownCodes(state.rules, state.ledger.overrides ?? {}, state.chart).filter((label) => !controls.has(label));
   const lineAccounts = new Map<HTMLElement, Combobox>();
 
   // Active products & services, and which of them are tracked in stock.
@@ -1773,6 +1779,11 @@ async function billReady(bill: Invoice): Promise<boolean> {
   if (bill.kind !== "purchase" || !billsAvailable()) return true;
   const approved = !["draft", "voided"].includes(bill.status.trim().toLowerCase());
   if (approved) {
+    // Every line coded to one entity's accounts says whose bill it is: taken
+    // from them rather than refused (the bill is a fresh copy, built for this
+    // save, so it is set on it here).
+    const fromLines = bill.entityId === undefined ? entityOfLines(bill) : undefined;
+    if (fromLines !== undefined && billEntities().some((e) => e.id === fromLines)) bill.entityId = fromLines;
     if (bill.entityId === undefined) {
       await tellOnPage("Choose whose bill this is before approving it.");
       return false;

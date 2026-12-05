@@ -1,4 +1,4 @@
-import { booksCurrency } from "../country.js";
+import { booksCurrency, booksMoney } from "../country.js";
 import { employeeDetailsFields, employeeDetailsFile } from "./payroll-employee-details.js";
 import { moduleOn } from "../modules.js";
 import { redraw } from "../app.js";
@@ -22,11 +22,11 @@ import {
   buildPayRun,
   cleanIrdNumber,
   emptyEntityModel,
-  formatAmount,
   formatIrdNumber,
   generatePaydayFilingCsv,
   paydayFilingDue,
   isValidIrdNumber,
+  kiwiSaverBelowDefault,
   kiwiSaverDefaultRate,
   leaveBalance,
   ordinaryWeeklyPayOf,
@@ -1009,9 +1009,9 @@ function renderEmployeesTable(container: HTMLElement): void {
     const tr = document.createElement("tr");
 
     const rateText = emp.annualSalary
-      ? `${formatAmount(emp.annualSalary)}/yr`
+      ? `${booksMoney(emp.annualSalary)}/yr`
       : emp.hourlyRate
-        ? `${formatAmount(emp.hourlyRate)}/hr (${emp.standardHours ?? 40}h)`
+        ? `${booksMoney(emp.hourlyRate)}/hr (${emp.standardHours ?? 40}h)`
         : "--";
 
     const percent = (rate: number): string => `${Math.round(rate * 1000) / 10}%`;
@@ -1083,14 +1083,14 @@ function extrasRow(employeeId: string, line: PayLine, refresh: () => void): HTML
 
   const said: string[] = [];
   if (line.extraPay) {
-    said.push(`Extra pay ${formatAmount(line.extraPay)} included in gross${line.lumpSumLowRate ? ", taxed at the lowest rate (flagged on the EI)" : ""}.`);
+    said.push(`Extra pay ${booksMoney(line.extraPay)} included in gross${line.lumpSumLowRate ? ", taxed at the lowest rate (flagged on the EI)" : ""}.`);
   }
   if (line.childSupportCode === "P") said.push("Child support cut to protect 60% of net pay (code P on the EI).");
-  if (line.donationCredit) said.push(`Payroll giving credit ${formatAmount(line.donationCredit)} comes off what IR is paid.`);
-  if (line.slcir || line.slbor) said.push(`Extra student loan: ${formatAmount((line.slcir ?? 0) + (line.slbor ?? 0))}.`);
-  for (const a of line.allowances ?? []) said.push(`${a.name} ${formatAmount(a.amount)} in gross.`);
-  for (const r of line.reimbursements ?? []) said.push(`${r.name} ${formatAmount(r.amount)} reimbursed.`);
-  for (const d of line.deductions ?? []) said.push(`${d.name} ${formatAmount(d.amount)} deducted.`);
+  if (line.donationCredit) said.push(`Payroll giving credit ${booksMoney(line.donationCredit)} comes off what IR is paid.`);
+  if (line.slcir || line.slbor) said.push(`Extra student loan: ${booksMoney((line.slcir ?? 0) + (line.slbor ?? 0))}.`);
+  for (const a of line.allowances ?? []) said.push(`${a.name} ${booksMoney(a.amount)} in gross.`);
+  for (const r of line.reimbursements ?? []) said.push(`${r.name} ${booksMoney(r.amount)} reimbursed.`);
+  for (const d of line.deductions ?? []) said.push(`${d.name} ${booksMoney(d.amount)} deducted.`);
 
   const toggle = document.createElement("button");
   toggle.type = "button";
@@ -1211,7 +1211,7 @@ function extrasRow(employeeId: string, line: PayLine, refresh: () => void): HTML
     const daysPerWeek = settings?.daysPerWeek && settings.daysPerWeek > 0 ? settings.daysPerWeek : 5;
     paidOutOnLeaving.set(employee.id, Math.max(0, bal.annualWeeks) * daysPerWeek);
     set({ extraPay: payout.gross, extraPayKind: payout.extraPayKind });
-    noteBriefly(`${payout.description}: ${formatAmount(payout.gross)}`);
+    noteBriefly(`${payout.description}: ${booksMoney(payout.gross)}`);
   });
 
   const box = document.createElement("div");
@@ -1400,7 +1400,7 @@ function renderPayRunCreator(container: HTMLElement): void {
       // Hours or Gross input
       const hoursTd = document.createElement("td");
       if (emp.annualSalary) {
-        hoursTd.innerHTML = `<small>Salary: ${formatAmount(emp.annualSalary)}/yr</small>`;
+        hoursTd.innerHTML = `<small>Salary: ${booksMoney(emp.annualSalary)}/yr</small>`;
       } else {
         const hInput = document.createElement("input");
         hInput.type = "number";
@@ -1444,31 +1444,31 @@ function renderPayRunCreator(container: HTMLElement): void {
       // Calculations
       const grossTd = document.createElement("td");
       grossTd.style.textAlign = "right";
-      grossTd.textContent = formatAmount(line.gross);
+      grossTd.textContent = booksMoney(line.gross);
 
       const payeTd = document.createElement("td");
       payeTd.style.textAlign = "right";
-      payeTd.textContent = formatAmount(line.paye);
+      payeTd.textContent = booksMoney(line.paye);
 
       const ksTd = document.createElement("td");
       ksTd.style.textAlign = "right";
-      ksTd.textContent = formatAmount(line.kiwiSaverEmployee);
+      ksTd.textContent = booksMoney(line.kiwiSaverEmployee);
       // IR truncates; Xero rounds. Said only where these books came from Xero.
       if (moduleOn("xero") && line.kiwiSaverRounded !== undefined) {
         const xero = document.createElement("div");
         xero.className = "field-hint";
-        xero.textContent = `Xero: ${formatAmount(line.kiwiSaverRounded)}`;
+        xero.textContent = `Xero: ${booksMoney(line.kiwiSaverRounded)}`;
         xero.title = KIWISAVER_ROUNDING;
         ksTd.append(xero);
       }
 
       const slTd = document.createElement("td");
       slTd.style.textAlign = "right";
-      slTd.textContent = formatAmount(line.studentLoan);
+      slTd.textContent = booksMoney(line.studentLoan);
 
       const netTd = document.createElement("td");
       netTd.style.textAlign = "right";
-      netTd.innerHTML = `<strong>${formatAmount(line.netPay)}</strong>`;
+      netTd.innerHTML = `<strong>${booksMoney(line.netPay)}</strong>`;
 
       tr.append(nameTd, codeTd, hoursTd, csTd, grossTd, payeTd, ksTd, slTd, netTd);
       tbody.append(tr);
@@ -1480,8 +1480,8 @@ function renderPayRunCreator(container: HTMLElement): void {
         cell.colSpan = 9;
         const what = (wt.allowances ?? []).map((a) => a.name).join(", ") || "Withholding income";
         cell.textContent =
-          `${what}: ${formatAmount(wt.gross)} withholding income, tax ${formatAmount(wt.paye)} (WT), ` +
-          `net ${formatAmount(wt.netPay)} -- a line of its own on the payday filing.`;
+          `${what}: ${booksMoney(wt.gross)} withholding income, tax ${booksMoney(wt.paye)} (WT), ` +
+          `net ${booksMoney(wt.netPay)} -- a line of its own on the payday filing.`;
         row.append(cell);
         tbody.append(row);
       }
@@ -1490,11 +1490,11 @@ function renderPayRunCreator(container: HTMLElement): void {
     // Totals row
     totalsRow.innerHTML = `
       <td colspan="4"><strong>Totals (${activeEmployees.length} employee${activeEmployees.length === 1 ? "" : "s"})</strong></td>
-      <td style="text-align: right;"><strong>${formatAmount(previewRun.totalGross)}</strong></td>
-      <td style="text-align: right;"><strong>${formatAmount(previewRun.totalPaye)}</strong></td>
-      <td style="text-align: right;"><strong>${formatAmount(previewRun.totalKiwiSaverEmployee)}</strong></td>
-      <td style="text-align: right;"><strong>${formatAmount(previewRun.totalStudentLoan)}</strong></td>
-      <td style="text-align: right;"><strong>${formatAmount(previewRun.totalNetPay)}</strong></td>
+      <td style="text-align: right;"><strong>${booksMoney(previewRun.totalGross)}</strong></td>
+      <td style="text-align: right;"><strong>${booksMoney(previewRun.totalPaye)}</strong></td>
+      <td style="text-align: right;"><strong>${booksMoney(previewRun.totalKiwiSaverEmployee)}</strong></td>
+      <td style="text-align: right;"><strong>${booksMoney(previewRun.totalStudentLoan)}</strong></td>
+      <td style="text-align: right;"><strong>${booksMoney(previewRun.totalNetPay)}</strong></td>
     `;
     tbody.append(totalsRow);
     // What the employer pays on top, which posts to the books too: the
@@ -1506,10 +1506,23 @@ function renderPayRunCreator(container: HTMLElement): void {
     const costCell = document.createElement("td");
     costCell.colSpan = 9;
     costCell.textContent =
-      `Employer KiwiSaver ${formatAmount(employerKs)} (ESCT ${formatAmount(esct)} of it, to Inland Revenue). ` +
-      `Total cost of this pay run: ${formatAmount(previewRun.totalGross + employerKs)}.`;
+      `Employer KiwiSaver ${booksMoney(employerKs)} (ESCT ${booksMoney(esct)} of it, to Inland Revenue). ` +
+      `Total cost of this pay run: ${booksMoney(previewRun.totalGross + employerKs)}.`;
     costRow.append(costCell);
     tbody.append(costRow);
+    // Rates saved before 1 April 2026 stay at 3%: said here, before the run
+    // is saved, since 3% is right only with an approved rate reduction.
+    const low = payRunDraft.payDate ? activeEmployees.filter((e) => kiwiSaverBelowDefault(e, payRunDraft.payDate as IsoDate)) : [];
+    if (low.length > 0) {
+      const warnRow = document.createElement("tr");
+      warnRow.className = "payroll-extras-row";
+      const warnCell = document.createElement("td");
+      warnCell.colSpan = 9;
+      warnCell.className = "match-off";
+      warnCell.textContent = kiwiSaverLowSaid(low, payRunDraft.payDate as IsoDate);
+      warnRow.append(warnCell);
+      tbody.append(warnRow);
+    }
   };
 
   recalculateAndRenderRows();
@@ -1535,6 +1548,30 @@ function renderPayRunCreator(container: HTMLElement): void {
     if (!payRunDraft.periodStart || !payRunDraft.periodEnd || !payRunDraft.payDate) {
       await tellOnPage("Enter the period start, period end and pay date.");
       return;
+    }
+
+    // KiwiSaver at 3% after the default went to 3.5%: asked, and the rates
+    // changed for this and later pay runs if the employer says so. Pay runs
+    // already saved keep the rates they were worked out with.
+    const low = activeEmployees.filter((e) => kiwiSaverBelowDefault(e, payRunDraft.payDate as IsoDate));
+    if (low.length > 0) {
+      const rate = kiwiSaverDefaultRate(payRunDraft.payDate as IsoDate);
+      const change = await askOnPage(
+        `${kiwiSaverLowSaid(low, payRunDraft.payDate as IsoDate)}\n\n` +
+          `Change ${low.length === 1 ? "this employee" : "these employees"} to ${percentOf(rate)} for this pay run and later ones? ` +
+          "Keep the rates as they are only if Inland Revenue has approved a rate reduction.",
+        `Change to ${percentOf(rate)}`,
+        "Keep as they are",
+      );
+      if (change) {
+        for (const emp of low) {
+          if (emp.kiwiSaverRate > 0 && emp.kiwiSaverRate < rate) emp.kiwiSaverRate = rate;
+          if (emp.kiwiSaverEmployerRate > 0 && emp.kiwiSaverEmployerRate < rate) emp.kiwiSaverEmployerRate = rate;
+        }
+        await commitPayroll(payroll, `KiwiSaver raised to ${percentOf(rate)}: ${low.map((e) => e.name).join(", ")}`);
+        await tellOnPage(`KiwiSaver changed to ${percentOf(rate)}. Check the new figures, then save the pay run.`);
+        return;
+      }
     }
 
     const inputs: PayLineInput[] = [];
@@ -1590,6 +1627,20 @@ function renderPayRunCreator(container: HTMLElement): void {
   container.append(card);
 }
 
+const percentOf = (rate: number): string => `${Math.round(rate * 1000) / 10}%`;
+
+/** Employees whose KiwiSaver is under the payday's default, in words. */
+function kiwiSaverLowSaid(low: readonly Employee[], payDate: IsoDate): string {
+  const rate = kiwiSaverDefaultRate(payDate);
+  const who = low
+    .map((e) => `${e.name} (${percentOf(e.kiwiSaverRate)}, employer ${percentOf(e.kiwiSaverEmployerRate)})`)
+    .join(", ");
+  return (
+    `KiwiSaver under ${percentOf(rate)}: ${who}. From 1 April 2026 the employee's default and the employer's ` +
+    `compulsory contribution are ${percentOf(rate)}; 3% is right only while Inland Revenue has approved a rate reduction.`
+  );
+}
+
 /** Render Pay Runs History and Management. */
 function renderPayRunsList(container: HTMLElement): void {
   const payroll = getPayroll();
@@ -1629,10 +1680,10 @@ function renderPayRunsList(container: HTMLElement): void {
         ${postedBadge}
       </div>
       <div class="payroll-run-totals-summary">
-        <span class="summary-pill">Gross: <strong>${formatAmount(run.totalGross)}</strong></span>
-        <span class="summary-pill">PAYE: <strong>${formatAmount(run.totalPaye)}</strong></span>
-        <span class="summary-pill">KiwiSaver: <strong>${formatAmount(run.totalKiwiSaverEmployee + (run.totalKiwiSaverEmployerNet ?? run.totalKiwiSaverEmployer - run.totalEsct))}</strong></span>
-        <span class="summary-pill accent">Net Pay: <strong>${formatAmount(run.totalNetPay)}</strong></span>
+        <span class="summary-pill">Gross: <strong>${booksMoney(run.totalGross)}</strong></span>
+        <span class="summary-pill">PAYE: <strong>${booksMoney(run.totalPaye)}</strong></span>
+        <span class="summary-pill">KiwiSaver: <strong>${booksMoney(run.totalKiwiSaverEmployee + (run.totalKiwiSaverEmployerNet ?? run.totalKiwiSaverEmployer - run.totalEsct))}</strong></span>
+        <span class="summary-pill accent">Net Pay: <strong>${booksMoney(run.totalNetPay)}</strong></span>
       </div>
     `;
     card.append(head);
@@ -1774,14 +1825,14 @@ function renderPayRunsList(container: HTMLElement): void {
           <td><strong>${escapeHtml(line.employeeName)}</strong></td>
           <td><code>${escapeHtml(formatIrdNumber(line.irdNumber))}</code></td>
           <td><span class="payroll-tax-badge">${escapeHtml(line.taxCode)}</span></td>
-          <td style="text-align: right;">${formatAmount(line.gross)}</td>
-          <td style="text-align: right;">${formatAmount(line.paye)}</td>
-          <td style="text-align: right;">${formatAmount(line.studentLoan)}</td>
-          <td style="text-align: right;">${formatAmount(line.kiwiSaverEmployee)}${moduleOn("xero") && line.kiwiSaverRounded !== undefined ? `<div class="field-hint" title="${KIWISAVER_ROUNDING}">Xero: ${formatAmount(line.kiwiSaverRounded)}</div>` : ""}</td>
-          <td style="text-align: right;">${formatAmount(line.employerKiwiSaverAsSalary ? (line.kiwiSaverEmployerNet ?? 0) : line.kiwiSaverEmployer)}${line.employerKiwiSaverAsSalary ? " (as salary)" : ""}</td>
-          <td style="text-align: right;">${formatAmount(line.esct)}</td>
-          <td style="text-align: right;">${formatAmount(line.childSupport)}</td>
-          <td style="text-align: right;"><strong>${formatAmount(line.netPay)}</strong></td>
+          <td style="text-align: right;">${booksMoney(line.gross)}</td>
+          <td style="text-align: right;">${booksMoney(line.paye)}</td>
+          <td style="text-align: right;">${booksMoney(line.studentLoan)}</td>
+          <td style="text-align: right;">${booksMoney(line.kiwiSaverEmployee)}${moduleOn("xero") && line.kiwiSaverRounded !== undefined ? `<div class="field-hint" title="${KIWISAVER_ROUNDING}">Xero: ${booksMoney(line.kiwiSaverRounded)}</div>` : ""}</td>
+          <td style="text-align: right;">${booksMoney(line.employerKiwiSaverAsSalary ? (line.kiwiSaverEmployerNet ?? 0) : line.kiwiSaverEmployer)}${line.employerKiwiSaverAsSalary ? " (as salary)" : ""}</td>
+          <td style="text-align: right;">${booksMoney(line.esct)}</td>
+          <td style="text-align: right;">${booksMoney(line.childSupport)}</td>
+          <td style="text-align: right;"><strong>${booksMoney(line.netPay)}</strong></td>
         `;
         // One payslip a person: a schedular line beside their wages is on it.
         const slipCell = document.createElement("td");
@@ -1887,13 +1938,13 @@ function renderEmployerDeductions(container: HTMLElement): void {
     const tr = document.createElement("tr");
     const cells = [
       m.month,
-      formatAmount(m.paye),
-      formatAmount(m.childSupport),
-      formatAmount(m.studentLoan),
-      formatAmount(m.kiwiSaverEmployee),
-      formatAmount(m.kiwiSaverEmployerNet),
-      formatAmount(m.esct),
-      formatAmount(m.total),
+      booksMoney(m.paye),
+      booksMoney(m.childSupport),
+      booksMoney(m.studentLoan),
+      booksMoney(m.kiwiSaverEmployee),
+      booksMoney(m.kiwiSaverEmployerNet),
+      booksMoney(m.esct),
+      booksMoney(m.total),
       // The day to pay by: a due date on a weekend or holiday moves on.
       m.payBy === m.due ? m.due : `${m.payBy} (due ${m.due}, a weekend or holiday)`,
     ];
