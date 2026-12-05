@@ -131,6 +131,9 @@ export const SCHEDULE_C: FormDefinition = {
     "Line 24b allows half of business meals with a documented business purpose; the full amount spent is shown beside it. Entertainment is not deductible at all (IRC 274(a)): an account for meals and entertainment together is put on line 24b, and any entertainment in it needs taking out.",
     "Business use of your home (line 30, Form 8829 or the simplified method) is not in the books: work it out before filing.",
     "Self-employment tax (Schedule SE) is due on net earnings of $400 or more.",
+    // An estimated tax payment to the IRS coded to Taxes and licenses went on
+    // line 23 with no word (6 Dec 2026).
+    "Line 23 is for the business's own taxes and licenses. Federal income tax and self-employment tax, including estimated tax paid to the IRS, are the owner's and never deductible here: code those payments to Owner draws.",
   ],
 };
 

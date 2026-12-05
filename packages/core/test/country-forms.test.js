@@ -270,3 +270,7 @@ test("Australia: a year whose Medicare threshold is not set yet uses the latest 
   // Well above it, the full 2%.
   assert.equal(medicareLevy(10_000_000, 2027), 200_000);
 });
+
+test("Schedule C says federal income tax paid to the IRS is not a line 23 tax", () => {
+  assert.ok(SCHEDULE_C.notes.some((note) => /Line 23/.test(note) && /Owner draws/.test(note) && /estimated tax/.test(note)));
+});

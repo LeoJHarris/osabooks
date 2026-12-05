@@ -48,6 +48,21 @@ test("one signed amount, a payee and a memo, dates month first", () => {
   ]);
 });
 
+test("Chase's export: the Description column is the description, not Details (CREDIT or DEBIT)", () => {
+  const text = [
+    "Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #",
+    "DEBIT,11/03/2026,ADOBE  *CREATIVE CLD 408-536-6000 CA,-59.99,DEBIT_CARD,3058.12,,",
+    "CREDIT,09/15/2026,Zelle payment from MAPLE STREET BAKERY,1200.00,QUICKPAY_CREDIT,3641.01,,",
+  ].join("\n");
+  const { layout } = guessBankLayout(text);
+  assert.deepEqual([layout.date, layout.description, layout.amount, layout.balance], [1, 2, 3, 5]);
+  assert.equal(layout.dayFirst, false);
+  assert.deepEqual(read(text, layout).transactions.map((t) => [t.date, t.amount, t.otherParty]), [
+    ["2026-11-03", -5999, "ADOBE  *CREATIVE CLD 408-536-6000 CA"],
+    ["2026-09-15", 120000, "Zelle payment from MAPLE STREET BAKERY"],
+  ]);
+});
+
 test("money out in brackets, and a total line that is not a transaction", () => {
   const { layout } = guessBankLayout(BRACKETS);
   assert.equal(layout.reference, 2);

@@ -140,7 +140,14 @@ export function guessBankLayout(text: string): BankLayoutGuess {
   }
   const account = pick(ACCOUNT_WORDS);
   const payee = pick(PAYEE_WORDS);
-  let description = pick(DESCRIPTION_WORDS);
+  // The words in their order: a column called Description before one called
+  // Details. Chase's export has "Details" first, holding only CREDIT or DEBIT,
+  // and every line came in named that (6 Dec 2026).
+  let description = -1;
+  for (const word of DESCRIPTION_WORDS) {
+    description = pick([word]);
+    if (description >= 0) break;
+  }
   const reference = pick(REFERENCE_WORDS);
   // With no headings to go by, the contents say. A running balance is the
   // money column that moves by each line's amount; what each line was is the
