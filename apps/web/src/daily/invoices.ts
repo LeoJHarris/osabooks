@@ -2011,21 +2011,20 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
         "or save as PDF, or open it in Word to change the wording.";
       send.addEventListener("click", async () => {
         // A New Zealand tax invoice over $200 must carry the supplier's GST
-        // number. Said before it is made, with where to add it.
-        if (
-          booksCountry().id === "nz" &&
-          !isEstimate(invoice) &&
-          supplier.gstNumber === undefined &&
-          invoice.total > 20_000 &&
-          supplierRegisteredForGst(invoice)
-        ) {
-          const goOn = await askOnPage(
-            `${invoice.number || "This invoice"} is over $200, so as a tax invoice it must show your GST number, ` +
-              "and none is recorded for this entity. Add it on Entities & accounts.",
-            "Make it anyway",
-            "Cancel",
-          );
-          if (!goOn) return;
+        // number, and an Australian tax invoice the supplier's ABN at any
+        // amount. Said before it is made, with where to add it.
+        const noTaxId = (supplier.gstNumber ?? "").trim() === "";
+        const country = booksCountry().id;
+        if (!isEstimate(invoice) && noTaxId && supplierRegisteredForGst(invoice)) {
+          const missing =
+            country === "nz" && invoice.total > 20_000
+              ? `${invoice.number || "This invoice"} is over $200, so as a tax invoice it must show your GST number, ` +
+                "and none is recorded for this entity. Add it on Entities & accounts."
+              : country === "au"
+                ? `${invoice.number || "This invoice"} is a tax invoice, which must show your ABN, ` +
+                  "and none is recorded for this entity. Add it on Entities & accounts."
+                : null;
+          if (missing !== null && !(await askOnPage(missing, "Make it anyway", "Cancel"))) return;
         }
         download(
           invoiceDocument(invoice, supplier, {
