@@ -28,6 +28,15 @@ if (!demoHtml.includes('data-demo="yes"')) {
   console.error("Could not mark index.html as the demo.");
   process.exit(1);
 }
+// Visits to the demo, and only the demo, are counted by Cloudflare Web
+// Analytics: no cookies, nothing personal (privacy.html says so). The app at
+// osabooks.app has no analytics. The token is public: it is in every page.
+const demoAnalytics = `<!-- Cloudflare Web Analytics --><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "56241d13369e4ecbb6bb0dd58d81aa8a"}'></script><!-- End Cloudflare Web Analytics -->`;
+demoHtml = demoHtml.replace(/<\/body>/, `${demoAnalytics}\n  </body>`);
+if (!demoHtml.includes("static.cloudflareinsights.com/beacon.min.js")) {
+  console.error("Could not add the demo's visit counter to index.html.");
+  process.exit(1);
+}
 demoHtml = demoHtml.replace('id="demo-banner" class="demo-banner" hidden', 'id="demo-banner" class="demo-banner"');
 demoHtml = demoHtml.replace('id="demo-import-privacy-notice" class="demo-privacy-notice" hidden', 'id="demo-import-privacy-notice" class="demo-privacy-notice"');
 writeFileSync(join(demoDir, "index.html"), demoHtml, "utf-8");
@@ -59,6 +68,15 @@ if (!/Content-Security-Policy/.test(appSecurity)) {
   console.error("Build failed: the app's .htaccess has no security headers to copy.");
   process.exit(1);
 }
+// The demo's policy alone lets in the visit counter added above: its script,
+// and the address it reports to.
+const demoSecurity = appSecurity
+  .replace(/(Content-Security-Policy "[^"]*script-src 'self')/, "$1 https://static.cloudflareinsights.com")
+  .replace(/(Content-Security-Policy "[^"]*connect-src 'self')/, "$1 https://cloudflareinsights.com");
+if (!demoSecurity.includes("script-src 'self' https://static.cloudflareinsights.com") || !demoSecurity.includes("connect-src 'self' https://cloudflareinsights.com")) {
+  console.error("Build failed: could not let the demo's visit counter through its page policy.");
+  process.exit(1);
+}
 
 // Add .htaccess for cPanel / Apache security
 const htaccessContent = `# OsaBooks Online Demo Security Configuration
@@ -79,9 +97,9 @@ Options -Indexes
 RewriteEngine On
 ErrorDocument 404 "Not found"
 
-# Defensive HTTP headers, the same as the app's.
+# Defensive HTTP headers, the same as the app's but for the visit counter.
 <IfModule mod_headers.c>
-${appSecurity}
+${demoSecurity}
 </IfModule>
 
 # Revalidate on every visit. The page, the app and the demo data are replaced
