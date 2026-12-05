@@ -146,7 +146,12 @@ function statementLines(mine: readonly { invoice: Invoice; remaining: number }[]
  * in the books' own wording, to attach it to. Nothing is sent from here.
  * True when an email was opened.
  */
-export function sendStatement(name: string, kind: "statement" | "reminder", email: string | undefined): boolean {
+export function sendStatement(
+  name: string,
+  kind: "statement" | "reminder",
+  email: string | undefined,
+  options: { sayIfNoEmail?: boolean } = {},
+): boolean {
   const mine = salesFor(name);
   const first = mine[0]?.invoice;
   const supplier = first === undefined ? null : supplierFor(first);
@@ -162,7 +167,17 @@ export function sendStatement(name: string, kind: "statement" | "reminder", emai
       : customerStatement(name, lines, today(), supplier, { ...documentOptions(), currency: booksCurrency() });
   download(html, `${kind}-${name.replace(/[^A-Za-z0-9]+/g, "-")}.html`, "text/html;charset=utf-8");
   const to = (email ?? emailForContact(state.ledger.invoices ?? [], name) ?? "").trim();
-  if (to === "") return false;
+  if (to === "") {
+    // Pressed for one customer with no email, only the download happened, and
+    // nothing said so: it could be taken for an email sent.
+    if (options.sayIfNoEmail === true) {
+      void tellOnPage(
+        `The ${kind === "reminder" ? "reminder letter" : "statement"} for ${name} is saved. ` +
+          "No email is kept for them, so nothing was sent: add one with Edit, or send the letter yourself.",
+      );
+    }
+    return false;
+  }
   const words = fillWording(wordingFor(kind, state.ledger.emailWording), {
     customer: name,
     business: supplier.name,
@@ -906,7 +921,7 @@ export function renderContacts(): void {
       remind.title =
         stage === 1 ? "A first, friendly reminder" : stage === 2 ? "A second notice" : "A final notice";
       remind.addEventListener("click", () => {
-        sendStatement(contact.name, "reminder", contact.email);
+        sendStatement(contact.name, "reminder", contact.email, { sayIfNoEmail: true });
       });
       const fee = document.createElement("button");
       fee.type = "button";
@@ -924,7 +939,7 @@ export function renderContacts(): void {
       statement.textContent = "Statement";
       statement.title = "Saves their statement, and opens an email to them to attach it to where their email is known";
       statement.addEventListener("click", () => {
-        sendStatement(contact.name, "statement", contact.email);
+        sendStatement(contact.name, "statement", contact.email, { sayIfNoEmail: true });
       });
       actions.append(statement);
     }
