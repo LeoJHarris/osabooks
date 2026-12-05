@@ -185,7 +185,8 @@ export function renderReconcile(): void {
     const said = document.createElement("p");
     said.className = "rule-made";
     said.textContent =
-      `${made.fixed === true ? "Rule updated" : "Rule added"}: lines with "${made.keyword}"` +
+      `${made.fixed === true ? "Rule updated" : "Rule added"}: ` +
+      `${made.sign === "DR" ? "money out" : made.sign === "CR" ? "money in" : "lines"} with "${made.keyword}"` +
       (made.account !== undefined ? ` on ${bankLabel(made.account)}` : "") +
       ` are now suggested as ${made.code}` +
       (made.alsoCoded > 0
@@ -2842,10 +2843,16 @@ async function ruleFromDecision(
 
   const file = (state.rules as RuleFileShape | undefined) ?? { rules: [] };
   const rules = [...(file.rules ?? [])];
+  // Money in or money out, as the line was. Without it the owner's money in,
+  // coded to Funds Introduced, made every later drawing to the same name a
+  // suggested Funds Introduced too, one Accept all from capital. A rule for
+  // the other direction is another rule, not this one.
+  const sign = transaction.amount < 0 ? "DR" : "CR";
   const existing = rules.findIndex(
     (r) =>
       (r.keyword ?? "").toUpperCase() === keyword &&
-      (r.account === undefined || r.account === transaction.account),
+      (r.account === undefined || r.account === transaction.account) &&
+      (r.sign === undefined || r.sign === sign),
   );
   if (existing !== -1) {
     // Not a second rule -- the first one is a decision too. But this line had
@@ -2872,6 +2879,7 @@ async function ruleFromDecision(
   const rule: CategoryRule = {
     ...made,
     account: transaction.account,
+    sign,
     note: "From a coding decision",
     ...(description !== "" ? { description } : {}),
   };
@@ -2914,7 +2922,7 @@ async function ruleFromDecision(
   });
   reclassify();
   const alsoCoded = Math.max(0, codedNow() - before);
-  state.lastRule = { keyword, code, alsoCoded, account: transaction.account };
+  state.lastRule = { keyword, code, alsoCoded, account: transaction.account, sign };
 
   // Saved behind the page, as the coding that made it is: waiting for these
   // two writes held a tick for a second and a half whenever it made a rule.
@@ -3139,6 +3147,7 @@ async function fixRule(): Promise<void> {
     alsoCoded,
     fixed: true,
     ...(fixed.account !== undefined ? { account: fixed.account } : {}),
+    ...(fixed.sign !== undefined ? { sign: fixed.sign } : {}),
   };
   redraw("reconcile");
 }

@@ -126,6 +126,8 @@ export const state = {
     alsoCoded: number;
     fixed?: boolean;
     account?: string;
+    /** Money out (DR) or in (CR), where the rule keeps to one. */
+    sign?: "DR" | "CR";
   } | null,
   /**
    * A rule with the keyword a coding would have written, which did not pick
