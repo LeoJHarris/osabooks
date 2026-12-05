@@ -1,4 +1,4 @@
-import { isCostType, canonicalType } from "@nzosa/core";
+import { businessOf, isCostType, canonicalType } from "@nzosa/core";
 import { keepAsCustomerCredit } from "./invoices.js";
 import { accountingLines, exchangeAccounts } from "../fx-books.js";
 import { changesByLine } from "../events.js";
@@ -2792,6 +2792,11 @@ async function ruleFromDecision(
   const made = ruleForLine(transaction, code);
   const keyword = made?.keyword ?? "";
   if (made === null || keyword.length < 4 || GENERIC_PAYEES.has(keyword)) return;
+  // The tax office alone does not say which tax. One Inland Revenue payment
+  // coded to GST made every later one -- provisional tax, terminal tax, a
+  // student loan -- a GST payment. No rule: the known-business list suggests
+  // GST where the details say so, and the rest are coded one at a time.
+  if (businessOf(transaction, booksCountry().id)?.kind === "tax") return;
 
   const file = (state.rules as RuleFileShape | undefined) ?? { rules: [] };
   const rules = [...(file.rules ?? [])];
