@@ -471,8 +471,8 @@ export function incomeReturnPanel(redraw: () => void): HTMLElement {
   if (firms.length === 0 && persons.length === 0) {
     wrap.append(
       note(
-        "Nothing here files an income tax return yet: set a business entity's structure to Company, " +
-          "or give an entity its owners, on Entities & accounts.",
+        "Nothing here files an income tax return yet. On Entities & accounts, give a sole trader's " +
+          "business its owner (your own name) for their IR3, or set a business's structure to Company for its IR4.",
       ),
     );
     return wrap;

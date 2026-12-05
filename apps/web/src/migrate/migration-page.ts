@@ -757,6 +757,12 @@ function entityRow(
   ownersSaid.className = "field-hint";
   const showOwners = (): void => {
     owners.hidden = kind.value === "business" && structure.value === "company";
+    // A sole trader's profit is the owner's own income, on their IR3: the box
+    // read as being for partners, so it was left empty and no IR3 was made.
+    owners.placeholder =
+      kind.value === "business" && structure.value === "sole-trader"
+        ? "Whose business is it? Your name"
+        : "Owners, e.g. Ana 50%, Tom 50%";
     const parsed = parseOwners(owners.value);
     const total = ownersTotal(parsed);
     ownersSaid.textContent = owners.hidden || owners.value.trim() === "" || total.ok ? "" : total.said;
@@ -931,6 +937,11 @@ function entitiesQuestion(number: number, held: Onboarding): HTMLElement {
           const unsaid = entities.find((e) => e.kind === "business" && e.structure === undefined);
           if (unsaid !== undefined) {
             trouble.textContent = `Say whether ${unsaid.name} is a company, sole trader, partnership or trust: it decides which income tax return it files.`;
+            return;
+          }
+          const ownerless = entities.find((e) => e.kind === "business" && e.structure === "sole-trader" && (e.owners ?? "") === "");
+          if (ownerless !== undefined) {
+            trouble.textContent = `Whose business is ${ownerless.name}? Give the owner's name: a sole trader's profit goes on the owner's own IR3.`;
             return;
           }
           // Naming one does not forget the ones already living in books of
