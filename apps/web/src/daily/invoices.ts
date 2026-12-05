@@ -2640,9 +2640,14 @@ export function renderInvoices(): void {
     if (list) list.push(t);
     else byInvoice.set(key, [t]);
   }
+  // Counted only where the key is one of these invoices: a bill's payment is
+  // assigned the same way, and was counted in "Matched (2)" over one invoice
+  // (6 Dec 2026).
+  let settledByHand = 0;
   for (const [key, lines] of byInvoice) {
     const invoice = byKey.get(key);
     if (invoice === undefined) continue;
+    settledByHand += 1;
     if (!hit(`${invoice.number} ${invoice.contact} ${invoice.reference}`)) continue;
     const tr = document.createElement("tr");
     tr.append(invoiceCell(invoice, invoice.number));
@@ -2697,7 +2702,7 @@ export function renderInvoices(): void {
     tbody.append(tr);
   }
 
-  heading.textContent = `Matched (${result.matched.length + byInvoice.size + elsewhere})`;
+  heading.textContent = `Matched (${result.matched.length + settledByHand + elsewhere})`;
   table.append(head, tbody);
   body.append(wideTable(table));
 
