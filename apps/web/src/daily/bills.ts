@@ -93,10 +93,16 @@ export function renderBills(): void {
   if (!billsAvailable()) {
     body.append(
       note(
-        "Bills are kept for companies and commercial rentals, where a bill sits in Accounts Payable " +
-          "until it is paid. None of the entities here is one: a household or a residential rental " +
-          "records its bills as the bank lines that pay them. Say an entity's kind and structure on " +
-          "the Entities page if that is wrong.",
+        booksCountry().id === "nz"
+          ? "Bills are kept for companies and commercial rentals, where a bill sits in Accounts Payable " +
+              "until it is paid. None of the entities here is one: a household, a residential rental, " +
+              "or a sole trader's or partnership's business records its bills as the bank lines that " +
+              "pay them, coded on Reconcile. Say an entity's kind and structure on the Entities page " +
+              "if that is wrong."
+          : "Bills are kept for businesses and commercial rentals, where a bill sits in Accounts Payable " +
+              "until it is paid. None of the entities here is one: a household or a residential rental " +
+              "records its bills as the bank lines that pay them. Say an entity's kind and structure on " +
+              "the Entities page if that is wrong.",
       ),
     );
     return;
