@@ -539,7 +539,13 @@ function renderLine(one: Suggestion, codes: readonly string[]): HTMLElement {
       // ✓ to confirm, as any account picked here is.
       onPick: (typed) =>
         startNewAccount(typed, (label) => {
-          drafts.set(one.transaction.id, { ...(drafts.get(one.transaction.id) ?? {}), code: label });
+          // The rate follows the new account, as it does when one is picked.
+          const rate = accountRate(label);
+          drafts.set(one.transaction.id, {
+            ...(drafts.get(one.transaction.id) ?? {}),
+            code: label,
+            ...(rate !== null ? { gst: rate } : {}),
+          });
           showPage("reconcile");
         }),
     },
