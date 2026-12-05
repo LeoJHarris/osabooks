@@ -1482,7 +1482,12 @@ function renderBalanceEntry(): void {
     const sections = [{ account: draft.account, label: labelOf(draft.account), days }];
     void keepDailyBalances(sections);
     const checks = balanceChecksNow();
-    renderBalanceChecks($("balances-body"), "the balances entered", checks, []);
+    // The answer for the balances as they stand now, in place of the last one,
+    // as a file's check is: each press added another, so "Agrees" from before a
+    // figure was changed stayed beside "Out by $10.00" from after it.
+    const body = $("balances-body");
+    body.textContent = "";
+    renderBalanceChecks(body, "The balances entered", checks, []);
     redraw("importRows");
   });
   actions.append(add, check);
