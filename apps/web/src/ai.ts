@@ -212,6 +212,32 @@ export function suggestFromDirectory(): number {
     // suggested, the most predictable payment a business makes.
     if (business.kind === "tax") {
       const t = one.transaction;
+      // Australia: a BAS payment is often GST, PAYG instalments and PAYG
+      // withholding at once, so it goes to the ATO Integrated Client Account,
+      // the clearing account each lodged BAS moves into (E19).
+      if (country === "au") {
+        const clearing = state.chart.filter(
+          (account) =>
+            /integrated client/i.test(account.name) &&
+            account.code.trim() !== "" &&
+            (owner === undefined ? model.entities.length <= 1 : model.accounts[accountEntityKey(account)] === owner.id),
+        );
+        if (clearing.length !== 1) continue;
+        const label = labelForCode(clearing[0]!.code.trim(), labels);
+        if (label === null) continue;
+        found.set(t.id, {
+          id: t.id,
+          code: label,
+          confidence: 1,
+          because:
+            `${business.name}: a payment to or refund from the ATO, to the ATO Integrated Client Account. ` +
+            "A BAS can be GST, PAYG instalments and PAYG withholding together; each lodged BAS is moved into that " +
+            "account with a journal (see the BAS report), and the payments clear it.",
+          via: DIRECTORY_VIA,
+        });
+        got += 1;
+        continue;
+      }
       if (!/\bGST\b/i.test([t.particulars, t.code, t.reference].join(" "))) continue;
       const gstAccounts = state.chart.filter(
         (account) =>

@@ -53,6 +53,7 @@ const AU_CHART_CSV = `*Code,*Name,*Type,*Tax Code,Description
 820,GST,Current Liability,BAS Excluded,
 825,PAYG Withholdings Payable,Current Liability,BAS Excluded,
 826,Superannuation Payable,Current Liability,BAS Excluded,
+827,ATO Integrated Client Account,Current Liability,BAS Excluded,Clearing for the ATO: a lodged BAS moves in and payments to or refunds from the ATO clear it
 880,Owner A Drawings,Equity,BAS Excluded,
 881,Owner A Funds Introduced,Equity,BAS Excluded,
 900,Loan,Non-current Liability,BAS Excluded,

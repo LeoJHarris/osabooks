@@ -969,6 +969,21 @@ export function renderBas(body: HTMLElement, year: number): void {
         (withPay ? " W1 and W2 are the pay runs on the Payroll page." : ""),
     ),
   );
+  // Payments to the ATO are suggested to the ATO Integrated Client Account
+  // (E19). Said here, beside the figures that move into it, so the step left
+  // to the user is plain.
+  if (state.chart.some((a) => /integrated client/i.test(a.name))) {
+    body.append(
+      note(
+        "Payments to and refunds from the ATO are suggested on Reconcile to the ATO Integrated Client Account, " +
+          "because one BAS payment can be GST, PAYG instalments and PAYG withholding together. When you lodge a " +
+          "BAS, move it into that account with a manual journal dated the last day of the quarter: debit GST with " +
+          "1A, credit GST with 1B, debit PAYG Withholdings Payable with W2, debit income tax with the instalment " +
+          "(T7 or T11), and credit the ATO Integrated Client Account with the total. The payment then clears it, and its " +
+          "balance is what you owe the ATO, or it owes you. Nothing is journalled for you.",
+      ),
+    );
+  }
   // The instalment rate from the ATO's notice, to work out T11.
   const label = document.createElement("label");
   label.className = "account-add-field";
