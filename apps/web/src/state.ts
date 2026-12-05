@@ -262,6 +262,6 @@ export const caches = {
   inPlay: null as { ledger: unknown; start: string | undefined; invoices: Invoice[] } | null,
   transfer: null as { ledger: unknown; ids: Set<string> } | null,
   bank: undefined as | { source: readonly Transaction[]; accounts: Set<string>; labels: Map<string, string> }  | undefined,
-  coded: undefined as | { transactions: readonly Transaction[]; rules: unknown; counts: CodingCounts }  | undefined,
+  coded: undefined as | { transactions: readonly Transaction[]; rules: unknown; overrides: unknown; counts: CodingCounts }  | undefined,
   chartTreatment: null as | { chart: unknown; rules: unknown; ledger: unknown; map: Map<string, unknown> }  | null,
 };

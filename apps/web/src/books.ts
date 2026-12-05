@@ -1789,7 +1789,11 @@ export function codingProgress(): CodingCounts {
   if (
     caches.coded !== undefined &&
     caches.coded.transactions === state.ledger.transactions &&
-    caches.coded.rules === state.rules
+    caches.coded.rules === state.rules &&
+    // A line coded by hand changes only the overrides: without them here the
+    // count stayed as it was until something else changed, and a rule made
+    // from that coding said it reached one more line than it did.
+    caches.coded.overrides === state.ledger.overrides
   ) {
     return caches.coded.counts;
   }
@@ -1797,7 +1801,7 @@ export function codingProgress(): CodingCounts {
     ...((state.rules as RuleFileShape | undefined) ?? {}),
     overrides: state.ledger.overrides ?? {},
   } as RuleSet);
-  caches.coded = { transactions: state.ledger.transactions, rules: state.rules, counts };
+  caches.coded = { transactions: state.ledger.transactions, rules: state.rules, overrides: state.ledger.overrides, counts };
   return counts;
 }
 
