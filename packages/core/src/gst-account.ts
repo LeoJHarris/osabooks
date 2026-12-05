@@ -33,7 +33,17 @@ export interface GstAccountRow {
   shouldOwe: Cents;
   /** What the GST account in the books says is owing at the period end. */
   booksOwe: Cents;
-  /** The books' account less what should be owing: zero when they agree. */
+  /**
+   * On the payments basis, the GST in invoices and bills still unpaid at the
+   * period end: in the GST account since they were raised, but in no return
+   * until paid. Owing positive (sales), claimable negative (bills). 0 on the
+   * invoice basis.
+   */
+  unpaidGst: Cents;
+  /**
+   * The books' account, less the GST waiting in what is unpaid, less what
+   * should be owing: zero when they agree.
+   */
   booksDifference: Cents;
   /** What Inland Revenue's account says is owing at the period end, where loaded. */
   irOwe: Cents | null;
@@ -52,6 +62,11 @@ export interface GstAccountOptions {
   opening?: Cents;
   /** The day the books start: returns before it are not counted. */
   booksStart?: string;
+  /**
+   * Payments basis only: the GST in invoices and bills unpaid at each period
+   * end, owing positive. Left out, nothing is waiting (the invoice basis).
+   */
+  unpaidAt?: (periodEnd: string) => Cents;
   /**
    * Inland Revenue's GST account transactions, signed as myIR exports them:
    * assessments positive, payments negative, refunds paid out positive.
@@ -73,6 +88,7 @@ export function gstAccountReconciliation(options: GstAccountOptions): GstAccount
     // is the balance turned round.
     const booksOwe = -(opening + options.postings.filter((p) => p.date <= end).reduce((s, p) => s + p.amount, 0));
     const shouldOwe = -opening + returnsToDate - paidToDate;
+    const unpaidGst = options.unpaidAt?.(end) ?? 0;
     const irOwe =
       options.ird === undefined || options.ird.length === 0
         ? null
@@ -83,7 +99,8 @@ export function gstAccountReconciliation(options: GstAccountOptions): GstAccount
       paidToDate: paidToDate as Cents,
       shouldOwe: shouldOwe as Cents,
       booksOwe: booksOwe as Cents,
-      booksDifference: (booksOwe - shouldOwe) as Cents,
+      unpaidGst: unpaidGst as Cents,
+      booksDifference: (booksOwe - unpaidGst - shouldOwe) as Cents,
       irOwe: irOwe as Cents | null,
       irDifference: irOwe === null ? null : ((irOwe - booksOwe) as Cents),
     });

@@ -1,5 +1,6 @@
 import { confirmedVarianceInput, gstBasis, postedJournals, reportEngine } from "../books.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
+import { agedFor } from "./aged-report.js";
 import { state } from "../state.js";
 import { note, wideTable } from "../ui.js";
 import { computeOurReturns } from "../variance.js";
@@ -35,6 +36,28 @@ function controlCodes(): Set<string> {
       .filter((a) => entity === undefined || model.accounts[accountEntityKey(a)] === entity.id)
       .map((a) => a.code.trim()),
   );
+}
+
+/**
+ * On the payments basis, the GST in invoices and bills still unpaid at a day:
+ * each one's GST in the share of it still owing, as a payment would count it.
+ * Sales owing positive, bills claimable negative; an unapplied credit note
+ * the other way. The GST account holds it from the day each was raised, and
+ * no return counts it until it is paid.
+ */
+function unpaidGstAt(day: string): Cents {
+  let sum = 0;
+  for (const [kind, sign] of [["sales", 1], ["purchase", -1]] as const) {
+    for (const contact of agedFor(kind, day).contacts) {
+      for (const item of contact.items) {
+        const total = Math.abs(item.invoice.total);
+        if (total === 0 || item.invoice.tax === 0) continue;
+        const share = Math.abs(item.invoice.tax) * (Math.abs(item.owing) / total);
+        sum += sign * Math.sign(item.owing) * share;
+      }
+    }
+  }
+  return Math.round(sum) as Cents;
 }
 
 export function gstAccountSection(): HTMLElement | null {
@@ -84,6 +107,7 @@ export function gstAccountSection(): HTMLElement | null {
     for (const row of record.rows) ird.push({ date: row.date, amount: row.amount });
   }
 
+  const cashBasis = gstBasis() === "cash";
   const rows = gstAccountReconciliation({
     returns,
     postings,
@@ -91,6 +115,9 @@ export function gstAccountSection(): HTMLElement | null {
     opening: opening as Cents,
     booksStart: from,
     ird,
+    // Payments basis: what is waiting in unpaid invoices and bills is timing,
+    // not a difference (E10).
+    ...(cashBasis ? { unpaidAt: unpaidGstAt } : {}),
   });
   // Periods still running are not a period end yet.
   const today = localToday();
@@ -119,7 +146,9 @@ export function gstAccountSection(): HTMLElement | null {
   table.className = "report-table";
   table.innerHTML =
     "<thead><tr><th>Period end</th><th>Returns to date</th><th>Paid to date</th><th>Should be owing</th>" +
-    "<th>GST account says</th><th>Difference</th><th>Inland Revenue says</th><th>Difference</th></tr></thead>";
+    "<th>GST account says</th>" +
+    (cashBasis ? "<th>In unpaid invoices and bills</th>" : "") +
+    "<th>Difference</th><th>Inland Revenue says</th><th>Difference</th></tr></thead>";
   const tbody = document.createElement("tbody");
   for (const r of ended) {
     const tr = document.createElement("tr");
@@ -129,6 +158,7 @@ export function gstAccountSection(): HTMLElement | null {
       formatAmount(r.paidToDate),
       formatAmount(r.shouldOwe),
       formatAmount(r.booksOwe),
+      ...(cashBasis ? [formatAmount(r.unpaidGst)] : []),
       Math.abs(r.booksDifference) <= 100 ? "✓" : formatAmount(r.booksDifference),
       r.irOwe === null ? "not loaded" : formatAmount(r.irOwe),
       r.irDifference === null ? "" : Math.abs(r.irDifference) <= 100 ? "✓" : formatAmount(r.irDifference),
@@ -152,15 +182,14 @@ export function gstAccountSection(): HTMLElement | null {
     ),
   );
   // On the payments basis an invoice or bill posts its GST to the GST account
-  // when it is raised, but no return counts it until it is paid: the GST in
-  // what is still owing is a difference here that is only timing, and the
-  // note above read as if it were a fault.
-  if (gstBasis() === "cash" && out.length > 0) {
+  // when it is raised, but no return counts it until it is paid. That GST is
+  // shown in its own column and taken off before the difference.
+  if (cashBasis) {
     box.append(
       note(
         "These books are on the payments basis: an invoice or bill puts its GST in the GST account " +
           "when it is raised, and a return counts it only once it is paid. The GST in invoices and " +
-          "bills still owing at a period end shows here as a difference, and goes as they are paid.",
+          "bills still unpaid at each period end is shown on its own and left out of the difference.",
       ),
     );
   }

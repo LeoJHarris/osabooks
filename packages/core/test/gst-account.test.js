@@ -73,3 +73,24 @@ test("a refund period takes away from what is owing, once Box 15 is signed", asy
   assert.equal(july.booksOwe, -2369);
   assert.equal(july.booksDifference, 0);
 });
+
+test("payments basis: GST in an invoice still unpaid at a period end is not a difference", () => {
+  // INV raised 28 Nov for 1,150.00 incl. 150.00 GST, unpaid at 30 Nov: the
+  // GST account holds the 150.00, the Oct-Nov return does not count it.
+  const rows = gstAccountReconciliation({
+    returns: [{ periodEnd: "2026-11-30", box15: 84780 }],
+    postings: [
+      { date: "2026-11-10", amount: -84780 }, // GST counted in the return
+      { date: "2026-11-28", amount: -15000 }, // the unpaid invoice's GST
+    ],
+    payments: [],
+    unpaidAt: (end) => (end >= "2026-11-28" ? 15000 : 0),
+  });
+  assert.equal(rows[0].booksOwe, 99780);
+  assert.equal(rows[0].unpaidGst, 15000);
+  assert.equal(rows[0].booksDifference, 0);
+  // Without it (the invoice basis) the same postings are a difference.
+  const [plain] = gstAccountReconciliation({ returns: [{ periodEnd: "2026-11-30", box15: 84780 }], postings: [{ date: "2026-11-10", amount: -84780 }, { date: "2026-11-28", amount: -15000 }], payments: [] });
+  assert.equal(plain.unpaidGst, 0);
+  assert.equal(plain.booksDifference, 15000);
+});
