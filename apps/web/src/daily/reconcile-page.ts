@@ -532,7 +532,16 @@ function renderLine(one: Suggestion, codes: readonly string[]): HTMLElement {
       }
       sayChosen();
     },
-    { label: "+ Add new account…", onPick: (typed) => startNewAccount(typed) },
+    {
+      label: "+ Add new account…",
+      // Back to this line once the account is added, with it chosen; still a
+      // ✓ to confirm, as any account picked here is.
+      onPick: (typed) =>
+        startNewAccount(typed, (label) => {
+          drafts.set(one.transaction.id, { ...(drafts.get(one.transaction.id) ?? {}), code: label });
+          showPage("reconcile");
+        }),
+    },
   );
 
   /**

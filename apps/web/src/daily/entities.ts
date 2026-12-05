@@ -122,6 +122,8 @@ export const ACCOUNT_TYPES: readonly (readonly [string, string])[] = [
 /** The form for starting another entity, under the ones that already exist. */
 /** A new account asked for from elsewhere, to start the add row with. */
 let pendingNewAccount: string | null = null;
+/** Where an account added from a picker goes back to; once only. */
+let afterNewAccount: ((label: string) => void) | null = null;
 
 /** Entities whose settings are showing, kept across redraws. */
 const openEntitySettings = new Set<string>();
@@ -148,8 +150,15 @@ const KIND_CAPTION: Record<EntityKind, string> = {
 };
 
 /** Open the chart of accounts ready to add an account, named as typed. */
-export function startNewAccount(name: string): void {
+/**
+ * Open the new-account form from an account picker, with the name typed there.
+ * Given `then`, the account once added goes back to where it was asked for:
+ * from a Reconcile line the user was left on Entities & accounts, with the
+ * line still uncoded.
+ */
+export function startNewAccount(name: string, then?: (label: string) => void): void {
   pendingNewAccount = name;
+  afterNewAccount = then ?? null;
   showPage("entities");
 }
 
@@ -2019,6 +2028,9 @@ function addAccountForm(model: EntityModel, accountRows: readonly { label: strin
   const entityField = field("Entity", entity);
 
   // Arrived from an account picker's "Add new account": the name typed there.
+  // Taken now: a form drawn later, or opened from the menu, does not go back.
+  const goBack = afterNewAccount;
+  afterNewAccount = null;
   if (pendingNewAccount !== null) {
     name.value = pendingNewAccount;
     pendingNewAccount = null;
@@ -2107,7 +2119,9 @@ function addAccountForm(model: EntityModel, accountRows: readonly { label: strin
       { code: code.value.trim(), name: name.value.trim(), type: type.value, label },
       type.value === "Bank" ? "" : gst.value,
       type.value === "Bank" ? "" : entity.value,
-    );
+    ).then(() => {
+      if (goBack !== null) goBack(label);
+    });
   });
   box.append(actionsRow(add), said);
   return box;
