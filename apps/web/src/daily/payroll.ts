@@ -120,7 +120,12 @@ function getPayroll(): PayrollData {
   return state.ledger.payroll;
 }
 
-async function commitPayroll(payroll: PayrollData, what = "Payroll changed"): Promise<void> {
+/**
+ * Save the payroll. `stay` leaves the page as it is: a field of the employer's
+ * own (IRD number, size, contact) redrew the whole page as it saved, and an
+ * Add employee form half filled beside it came back empty.
+ */
+async function commitPayroll(payroll: PayrollData, what = "Payroll changed", stay = false): Promise<void> {
   const before = committed === null ? null : (JSON.parse(committed) as PayrollData);
   // Pay runs post to the accounts chosen here each time the books are worked
   // out, so choosing another moves every pay run already posted.
@@ -151,7 +156,7 @@ async function commitPayroll(payroll: PayrollData, what = "Payroll changed"): Pr
   committed = JSON.stringify(payroll);
   // A pay run posts a journal, so what the books say has changed.
   reclassify();
-  redraw("payroll");
+  if (!stay) redraw("payroll");
 }
 
 /** The accounts a pay run posts to, and what to add when the chart has none. */
@@ -283,7 +288,7 @@ function renderEmployerBar(container: HTMLElement): void {
   input.addEventListener("change", async () => {
     const raw = input.value.trim();
     payroll.employerIrd = cleanIrdNumber(raw);
-    await commitPayroll(payroll);
+    await commitPayroll(payroll, "Payroll changed", true);
   });
 
   validate();
@@ -305,7 +310,7 @@ function renderEmployerBar(container: HTMLElement): void {
   }
   size.addEventListener("change", async () => {
     payroll.employerSize = size.value === "large" ? "large" : "small";
-    await commitPayroll(payroll);
+    await commitPayroll(payroll, "Payroll changed", true);
   });
   sizeLabel.append(size);
 
@@ -329,7 +334,7 @@ function renderContact(container: HTMLElement, payroll: PayrollData): void {
     input.addEventListener("change", () => {
       const contact = payroll.contact ?? { name: "", phone: "", email: "" };
       payroll.contact = { ...contact, [key]: input.value.trim() };
-      void commitPayroll(payroll, "Payroll contact changed");
+      void commitPayroll(payroll, "Payroll contact changed", true);
     });
     wrap.append(`${label} `, input);
     return wrap;
