@@ -86,7 +86,7 @@ import type {
 } from "@nzosa/core";
 import { clearCheck } from "../migrate/file-intake.js";
 import { journalLinesFor } from "../daily/balance-diagnostics.js";
-import { settleInvoicesExactly } from "../daily/reconcile-page.js";
+import { linesThatMaySettle, settleInvoicesExactly } from "../daily/reconcile-page.js";
 import { accountsForEditing, saveManualJournals, tidyStaleTreatments } from "../books.js";
 import { booksCountry, booksLocale, gstPercent, noSalesTax } from "../country.js";
 import { isUnusedStarterChart } from "../new-books-country.js";
@@ -269,7 +269,15 @@ export async function acceptAllShown(): Promise<void> {
   // A recorded transfer is settled already, and never coded on top.
   const eligible = offered.filter((one) => transfersNow[one.transaction.id] === undefined);
   const held = new Set(eligible.filter(couldBeTransfer).map((one) => one.transaction.id));
-  const lines = eligible.filter((one) => !held.has(one.transaction.id));
+  // A line that could be paying an invoice or bill still owing, and is not
+  // matched to one, is left for a person too. Taken as its rule or known
+  // business said, the payment is income or cost a second time and the
+  // invoice stays owing: on live books a receipt for INV-0001 went to Sales
+  // and a bill's payment to Printing, in one press (6 Dec 2026).
+  const mayPay = linesThatMaySettle(
+    eligible.filter((one) => !held.has(one.transaction.id) && !settledElsewhere(one)).map((one) => one.transaction),
+  );
+  const lines = eligible.filter((one) => !held.has(one.transaction.id) && !mayPay.has(one.transaction.id));
 
   /**
    * Transfers proposed and waiting to be agreed to.
@@ -329,13 +337,14 @@ export async function acceptAllShown(): Promise<void> {
       ],
       [cautioned, "the AI gave each a caution", "have a caution from the AI"],
       [held.size, "each could be a transfer with more than one possible match", "could be a transfer with more than one possible match"],
+      [mayPay.size, "each may settle an invoice or bill still owing", "may settle an invoice or bill still owing"],
     ];
     const reasons = why.filter(([n]) => n > 0);
     const total = reasons.reduce((sum, [n]) => sum + n, 0);
     const these = total === 1 ? "this line needs" : `each of these ${total} needs`;
     const because =
       reasons.length === 1
-        ? `This is because ${total === 1 ? (reasons[0]?.[2] ?? "").replace(/^go /, "it goes ").replace(/^have /, "it has ").replace(/^could /, "it could ") : reasons[0]?.[1]}.`
+        ? `This is because ${total === 1 ? (reasons[0]?.[2] ?? "").replace(/^go /, "it goes ").replace(/^have /, "it has ").replace(/^could /, "it could ").replace(/^may /, "it may ") : reasons[0]?.[1]}.`
         : `This is because ${reasons.map(([n, , some]) => `${n} ${some}`).join(", and ")}.`;
     await askOnPage(
       (reasons.length > 0
@@ -400,6 +409,12 @@ export async function acceptAllShown(): Promise<void> {
           ? `${held.size} line${held.size === 1 ? " matches" : "s match"} the same amount in another ` +
             `of your accounts and could be a transfer; ${held.size === 1 ? "it is" : "they are"} ` +
             "left for you to check one at a time.\n\n"
+          : "") +
+        (mayPay.size > 0
+          ? `${mayPay.size} line${mayPay.size === 1 ? "" : "s"} may settle an invoice or bill still owing; ` +
+            `${mayPay.size === 1 ? "it is" : "they are"} left for you to match or code one at a time.
+
+`
           : "") +
         (elsewhere > 0
           ? `${elsewhere} ${elsewhere === 1 ? "is" : "are"} settled by a split or an invoice ` +

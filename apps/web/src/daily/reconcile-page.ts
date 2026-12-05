@@ -964,6 +964,20 @@ export function invoiceCandidates(transaction: Transaction): Invoice[] {
 }
 
 /**
+ * Which of these bank lines could be paying an invoice or bill still owing,
+ * worked out once for the lot (Accept all asks for a whole screen).
+ */
+export function linesThatMaySettle(transactions: readonly Transaction[]): Set<string> {
+  const options = { invoices: invoicesToMatch(), balances: invoiceBalanceMap() };
+  const found = new Set<string>();
+  if (options.invoices.length === 0) return found;
+  for (const t of transactions) {
+    if (coreInvoiceCandidates(t, options).length > 0) found.add(t.id);
+  }
+  return found;
+}
+
+/**
  * Payment-processor payouts: one bank line that is really three postings.
  *
  * A customer pays a 300.00 invoice through Stripe, is surcharged 8.70 to cover
