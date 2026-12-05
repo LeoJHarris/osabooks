@@ -19,6 +19,11 @@ export function booksCountry(): Jurisdiction {
  */
 export function applyCountry(): void {
   const country = applyCountryRules();
+  // Books of another country opened in the same page (a demo visitor
+  // switching books) kept the first books' country reports: the NZ bakery
+  // offered the US forms and none of its own (6 Dec 2026). The picker starts
+  // again from the reports every country has.
+  resetReportPicker();
   // The country's own reports, and its date order for bank files (12/03 is
   // 12 March in New Zealand and 3 December in the United States).
   addCountryReports(country.id);
@@ -246,6 +251,21 @@ export function signedMoney(cents: number): string {
  * browsers have shown hidden options -- and they can never apply to these
  * books, so they are removed. New Zealand books never get here.
  */
+/** The report picker as the page built it, before any books' country changed it. */
+let pristinePicker: Node[] | null = null;
+function resetReportPicker(): void {
+  const select = document.getElementById("report-kind");
+  if (!(select instanceof HTMLSelectElement)) return;
+  if (pristinePicker === null) {
+    pristinePicker = [...select.childNodes].map((node) => node.cloneNode(true));
+    return;
+  }
+  const chosen = select.value;
+  select.replaceChildren(...pristinePicker.map((node) => node.cloneNode(true)));
+  // Kept where the books just opened still have that report.
+  if ([...select.options].some((o) => o.value === chosen)) select.value = chosen;
+}
+
 const NEW_ZEALAND_REPORTS = ["gstreturn", "ir10", "rentals", "yearend", "ir3", "owner", "shareholders"];
 function dropNewZealandReports(): void {
   const select = document.getElementById("report-kind");
