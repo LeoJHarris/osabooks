@@ -2791,11 +2791,26 @@ export async function confirmLine(
     const held = (state.ledger.assets ?? []).some(
       (asset) => asset.purchased === one.transaction.date && asset.cost === cost,
     );
+    // New Zealand's low-value asset rule: $1,000 or less may be written off
+    // at once instead of depreciated -- excluding GST where GST is claimed,
+    // including it where not. Said, so the choice is the person's (E7).
+    const lowValue = booksCountry().id === "nz" && cost <= 100_000;
+    const writeOffAccount = lowValue
+      ? state.chart.find((a) => /low value asset/i.test(a.name) && isCostType(a.type ?? ""))
+      : undefined;
+    const lowValueSaid = lowValue
+      ? ` At ${formatAmount(cost)}${rate === "15" ? " excluding GST" : ""} it is within Inland Revenue's $1,000 ` +
+        "low-value asset limit, so it can instead be written off in full this year: code the line to " +
+        `${writeOffAccount !== undefined ? `${writeOffAccount.code} ${writeOffAccount.name}` : "an expense account"} and leave the register out of it.`
+      : "";
     if (
       !held &&
       await askOnPage(
         `Coded to ${account.name}. Add it to the fixed asset register at ` +
-          `${formatAmount(cost)}${rate === "15" ? " excluding GST" : ""} so it is depreciated?`,
+          `${formatAmount(cost)}${rate === "15" ? " excluding GST" : ""} so it is depreciated?` +
+          lowValueSaid,
+        "Add to the register",
+        lowValue ? "Not now" : "Cancel",
       )
     ) {
       offerAsset({
