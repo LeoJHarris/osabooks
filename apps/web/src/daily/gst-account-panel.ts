@@ -1,4 +1,4 @@
-import { confirmedVarianceInput, postedJournals, reportEngine } from "../books.js";
+import { confirmedVarianceInput, gstBasis, postedJournals, reportEngine } from "../books.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
 import { state } from "../state.js";
 import { note, wideTable } from "../ui.js";
@@ -151,6 +151,19 @@ export function gstAccountSection(): HTMLElement | null {
         "assessed at the period end, or a payment on its way. Interest and penalties show there too.",
     ),
   );
+  // On the payments basis an invoice or bill posts its GST to the GST account
+  // when it is raised, but no return counts it until it is paid: the GST in
+  // what is still owing is a difference here that is only timing, and the
+  // note above read as if it were a fault.
+  if (gstBasis() === "cash" && out.length > 0) {
+    box.append(
+      note(
+        "These books are on the payments basis: an invoice or bill puts its GST in the GST account " +
+          "when it is raised, and a return counts it only once it is paid. The GST in invoices and " +
+          "bills still owing at a period end shows here as a difference, and goes as they are paid.",
+      ),
+    );
+  }
   // More paid than the returns asked for, by more than one period's worth:
   // lines coded to the GST account that are not GST payments, almost always.
   const last = ended[ended.length - 1];
