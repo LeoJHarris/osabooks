@@ -31,6 +31,8 @@ export function paidTo(
   overrides: Overrides,
   invoices: readonly Invoice[],
   period: { from: IsoDate; to: IsoDate },
+  /** The contact's id: a bill linked to it counts whatever name is written on it. */
+  contactId?: string,
 ): PaidTo {
   const key = contactKey(name);
   const out: PaidTo = { period: 0, allTime: 0, payments: 0, last: null };
@@ -48,7 +50,9 @@ export function paidTo(
     add(t.date, -t.amount);
   }
   for (const bill of invoices) {
-    if (bill.kind !== "purchase" || contactKey(bill.contact) !== key) continue;
+    if (bill.kind !== "purchase") continue;
+    const theirs = bill.contactId !== undefined && contactId !== undefined ? bill.contactId === contactId : contactKey(bill.contact) === key;
+    if (!theirs) continue;
     for (const p of bill.paidOutside ?? []) if (p.writeOff !== true) add(p.date, Math.abs(p.amount));
   }
   return out;

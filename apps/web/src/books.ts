@@ -2646,8 +2646,25 @@ function disposalJournals(options: {
     transactions: accountingLines(),
     chart: state.chart,
     posting: options,
+    alsoYears: disposalYears(),
     ...depreciationRules(),
   });
+}
+
+/**
+ * The years a disposal can post in beyond those the bank lines reach: every
+ * year the books reach (invoices, journals, pay runs), and the year of a sale
+ * already made. A sale dated after the last bank line was saved and never
+ * posted. One dated still to come waits, as before, for its year.
+ */
+function disposalYears(): number[] {
+  const today = localToday();
+  return [
+    ...bookYears(),
+    ...(state.ledger.assets ?? []).flatMap((a) =>
+      a.disposed !== null && a.disposed <= today ? [taxYearOf(a.disposed)] : [],
+    ),
+  ];
 }
 
 /**
@@ -2661,6 +2678,7 @@ export function disposalAccountsMissing(): { role: string; code: string; name: s
     proceeds: assetProceedsInUse(),
     transactions: accountingLines(),
     chart: state.chart,
+    alsoYears: disposalYears(),
     ...depreciationRules(),
   });
 }

@@ -247,3 +247,34 @@ test("depreciation recovered never goes to the capital gain account, nor a capit
   assert.equal(both.recovered.code, "302");
   assert.equal(both.gain.code, "301");
 });
+
+test("a disposal in a year the bank lines have not reached yet is still posted", () => {
+  // Bank file loaded to March; the roaster sold in December of the next year.
+  // Looking only at the bank lines' years, the sale was saved and never posted.
+  // The app names the years its books reach otherwise (invoices, depreciation).
+  const assets = [asset({ disposed: "2026-12-05" })];
+  assert.deepEqual(run({ assets, transactions: [txn("2026-03-20")] }), [], "bank lines alone: not reached");
+  const journals = run({ assets, transactions: [txn("2026-03-20")], alsoYears: [2027] });
+  assert.equal(journals.length, 1, "the year named is looked at too");
+  assert.equal(journals[0].date, "2026-12-05");
+  assert.equal(journals[0].lines.reduce((s, l) => s + l.amount, 0), 0);
+});
+
+test("the proceeds come out of the account the disposal names", () => {
+  const chart = [...CHART, account("260", "Other Revenue", "Revenue")];
+  const [journal] = run({ chart, assets: [asset({ proceedsAccountCode: "260" })] });
+  const proceeds = journal.lines.find((l) => l.accountCode === "260");
+  assert.ok(proceeds && proceeds.amount === 400000, "debited with the proceeds");
+  assert.equal(journal.lines.reduce((s, l) => s + l.amount, 0), 0);
+  // Not named, or not in the chart: the asset's own account, as before.
+  const [plain] = run({ chart, assets: [asset({ proceedsAccountCode: "999" })] });
+  assert.ok(plain.lines.some((l) => l.accountCode === "730" && l.amount === 400000));
+});
+
+test("depreciation to the day of disposal lowers the book value the sale is set against", () => {
+  const [none] = run();
+  const [toDate] = run({ assets: [asset({ depreciatedTo: "2025-09-01" })] });
+  const contra = (j) => j.lines.find((l) => l.accountCode === "731")?.amount ?? 0;
+  assert.ok(contra(toDate) > contra(none), "more depreciation cleared out of the contra");
+  assert.equal(toDate.lines.reduce((s, l) => s + l.amount, 0), 0);
+});

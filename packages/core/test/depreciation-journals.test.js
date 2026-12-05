@@ -150,3 +150,32 @@ test("depreciation goes to the asset's own entity's account, or the one chosen f
   });
   assert.equal(debit(chosen), "417KC");
 });
+
+// A disposal, as Xero offers it: no depreciation in the year it goes (what was
+// charged that year taken back), or all depreciation up to and including a day.
+const contraOf = (journals) =>
+  journals.flatMap((j) => j.lines).filter((l) => l.accountCode === "731").reduce((s, l) => s + l.amount, 0);
+const DISPOSAL_CHART = [...ACCUMULATED, account("416", "Depreciation", "Expense")];
+
+test("no depreciation in the year of disposal: what was charged is taken back on the day it went", () => {
+  const asset = { ...ASSET, disposed: "2026-12-05" };
+  const journals = depreciationJournals({
+    assets: [asset], transactions: [txn("2026-03-20")], chart: DISPOSAL_CHART, today: "2026-12-06",
+  });
+  const onTheDay = journals.filter((j) => j.date === "2026-12-05");
+  assert.equal(onTheDay.length, 1, "a journal dated the disposal, not the month's end");
+  const thisYear = journals.filter((j) => j.date >= "2026-04-01");
+  assert.equal(contraOf(thisYear), 0, "the year's charges and the take-back come to nothing");
+});
+
+test("all depreciation up to a day: the year is charged to that day and no further", () => {
+  const asset = { ...ASSET, disposed: "2026-12-05", depreciatedTo: "2026-12-05" };
+  const journals = depreciationJournals({
+    assets: [asset], transactions: [txn("2026-03-20")], chart: DISPOSAL_CHART, today: "2027-01-10",
+  });
+  const thisYear = journals.filter((j) => j.date >= "2026-04-01");
+  // Diminishing value on the 1 April book value, nine months (April to December).
+  const kept = -contraOf(thisYear);
+  assert.ok(kept > 0, "depreciation stays charged for the months held");
+  assert.equal(thisYear.filter((j) => j.date > "2026-12-05").length, 0, "nothing after the disposal");
+});

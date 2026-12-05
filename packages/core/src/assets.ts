@@ -41,6 +41,19 @@ export interface FixedAsset {
   method: string;
   averaging: string;
   disposed: IsoDate | null;
+  /**
+   * Disposed of during a year: depreciation for that year runs to this day
+   * (Xero's "All depreciation up to and including"). Absent, the asset takes
+   * no depreciation in the year it goes (Xero's "No depreciation", and New
+   * Zealand's usual treatment), and what was charged that year is taken back.
+   */
+  depreciatedTo?: IsoDate;
+  /**
+   * Where the sale's proceeds were put: the account its invoice or bank line
+   * is coded to. Absent, the asset's own cost account, where a sale coded to
+   * it leaves them.
+   */
+  proceedsAccountCode?: string;
   /** Optional explicit depreciation expense account code (overrides fuzzy bestAccountMatch, P4). */
   depreciationAccountCode?: string;
   /** Optional explicit accumulated depreciation contra account code (overrides fuzzy bestAccountMatch, P4). */
@@ -272,10 +285,19 @@ export function depreciationSchedule(
     // that year; its book value goes to the disposal instead. Australia: the
     // decline in value runs to the day of disposal, and what is left then goes
     // to the disposal.
+    // Either may be overridden for one disposal: depreciation to a chosen day,
+    // as Xero's "All depreciation up to and including" (never past the
+    // disposal or the period's end).
+    const chosenTo =
+      disposedInPeriod && asset.depreciatedTo !== undefined && asset.disposed !== null
+        ? [asset.depreciatedTo, asset.disposed, period.to].sort()[0]!
+        : undefined;
     const depreciation = disposedInPeriod
-      ? options.byDays === true
-        ? charge(base, asset.rate, start, asset.disposed ?? period.to, opening, options)
-        : 0
+      ? chosenTo !== undefined
+        ? charge(base, asset.rate, start, chosenTo, opening, options)
+        : options.byDays === true
+          ? charge(base, asset.rate, start, asset.disposed ?? period.to, opening, options)
+          : 0
       : charge(base, asset.rate, start, period.to, opening, options);
 
     rows.push({

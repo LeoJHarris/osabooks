@@ -544,7 +544,10 @@ export function startNewJournal(): void {
   if (journalDraft === null) {
     const year = Number($<HTMLSelectElement>("report-year").value) || bookYears()[0];
     journalDraft = {
-      date: year === undefined ? localToday() : reportRange(year).to,
+      // A past year's journal is most often a year-end adjustment, dated its
+      // last day; in a year still running that day is months away, and the
+      // form's own default set off the "months from today" warning. Today then.
+      date: year === undefined || reportRange(year).to > localToday() ? localToday() : reportRange(year).to,
       narration: "",
       lines: [blankJournalLine(), blankJournalLine()],
     };
@@ -1952,8 +1955,14 @@ function balanceSheetFor(year: number) {
   // The same day a year earlier, as a column of its own; the opening and
   // movement columns make way for it.
   const earlierAt = comparing() ? earlierRange(year).to : null;
+  // The day the sheet is said to be at: a year still running is what is
+  // posted to date, not "as at" a year end still to come, which the column
+  // and the CSV said while the heading said "to date".
+  const today = localToday();
+  const shownAt = asAt > today ? today : asAt;
   return {
     asAt,
+    shownAt,
     position,
     journals,
     opening,
@@ -2114,13 +2123,13 @@ function balanceSheetParts(sheet: ReturnType<typeof computeBalanceSheet>) {
 
 /** The balance sheet as a CSV, set out as the page shows it. */
 function balanceSheetCsv(year: number): { text: string; name: string } {
-  const { sheet, earlier, asAt, earlierAt } = balanceSheetFor(year);
+  const { sheet, earlier, asAt, shownAt, earlierAt } = balanceSheetFor(year);
   const display = statementDisplay();
   const amount = csvAmount();
-  const rows: string[][] = [[`${reportingEntity()?.name ?? "Balance sheet"} — Balance sheet as at ${daySaid(asAt)}`], []];
+  const rows: string[][] = [[`${reportingEntity()?.name ?? "Balance sheet"} — Balance sheet ${shownAt === asAt ? "as at" : "to date,"} ${daySaid(shownAt)}`], []];
   const earlierClosing = new Map<string, Cents>();
   if (earlier !== null) for (const part of balanceSheetParts(earlier)) for (const line of part.lines) earlierClosing.set(sheetLabel(line), line.closing);
-  rows.push(earlier === null || earlierAt === null ? ["Account", "Opening", "Movement", `As at ${asAt}`] : ["Account", `As at ${asAt}`, `As at ${earlierAt}`, "Change"]);
+  rows.push(earlier === null || earlierAt === null ? ["Account", "Opening", "Movement", `As at ${shownAt}`] : ["Account", `As at ${shownAt}`, `As at ${earlierAt}`, "Change"]);
   const totals: Record<string, [Cents, Cents | undefined]> = {
     [sheet.nonCurrentAssets.title]: [sheet.totalAssets, earlier?.totalAssets],
     [sheet.nonCurrentLiabilities.title]: [sheet.totalLiabilities, earlier?.totalLiabilities],
@@ -2229,7 +2238,7 @@ function depreciationEstimateRows(
 }
 
 function renderBalanceSheet(body: HTMLElement, year: number): void {
-  const { asAt, position, journals, opening, currentAccounts, sheet, earlierAt, earlier } = balanceSheetFor(year);
+  const { asAt, shownAt, position, journals, opening, currentAccounts, sheet, earlierAt, earlier } = balanceSheetFor(year);
   const { basis, fromImport } = position;
 
   const heading = document.createElement("h3");
@@ -2315,8 +2324,8 @@ function renderBalanceSheet(body: HTMLElement, year: number): void {
   const head = document.createElement("thead");
   head.innerHTML =
     earlier === null || earlierAt === null
-      ? `<tr><th>Account</th><th>Opening</th><th>Movement</th><th>As at ${escapeHtml(daySaid(asAt, true))}</th></tr>`
-      : `<tr><th>Account</th><th>As at ${escapeHtml(daySaid(asAt, true))}</th><th>As at ${escapeHtml(daySaid(earlierAt, true))}</th><th>Change</th></tr>`;
+      ? `<tr><th>Account</th><th>Opening</th><th>Movement</th><th>As at ${escapeHtml(daySaid(shownAt, true))}</th></tr>`
+      : `<tr><th>Account</th><th>As at ${escapeHtml(daySaid(shownAt, true))}</th><th>As at ${escapeHtml(daySaid(earlierAt, true))}</th><th>Change</th></tr>`;
   const tbody = document.createElement("tbody");
 
   // A section's own total is left off where a grand total below says the same.
@@ -5534,6 +5543,14 @@ function reportsHint(basis: string, kind: string): string {
     );
   }
   if (basis === "accrual") {
+    // With no file loaded it was still said to be "read from the file you
+    // loaded", above figures that came from the bank data.
+    if ((state.ledger.journals ?? []).length === 0) {
+      return (
+        "No general ledger file is loaded, so nothing can be read from one: " +
+        "what this shows instead is said below. Load one with Load ledger… to compare it with these books."
+      );
+    }
     return (
       "Read from the general ledger file you loaded, with your account names, " +
       "for comparison with these books."

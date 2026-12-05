@@ -20,12 +20,25 @@ import type { PayrollData } from "../store.js";
  * (employee-details.ts), tested against IR's own example.
  */
 
-/** A field laid out as the rest of the employee form lays them out. */
+let detailFieldIds = 0;
+
+/**
+ * A field laid out as the rest of the employee form lays them out, its label
+ * tied to its box: beside it but untied, a screen reader heard only "edit
+ * text" for names, dates of birth and IRD numbers.
+ */
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "payroll-form-field";
   const caption = document.createElement("label");
   caption.textContent = label;
+  const box = control.matches("input, select, textarea")
+    ? control
+    : control.querySelector<HTMLElement>("input, select, textarea");
+  if (box !== null) {
+    if (box.id === "") box.id = `payroll-detail-${++detailFieldIds}`;
+    caption.htmlFor = box.id;
+  }
   wrap.append(caption, control);
   if (hint !== undefined) {
     const said = document.createElement("small");

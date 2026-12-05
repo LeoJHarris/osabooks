@@ -49,6 +49,9 @@ import {
   invoiceEmail,
   cleanDocumentLink,
   emailForContact,
+  contactIdFor,
+  contactKey,
+  documentContactName,
   findContact,
   findItem,
   isTrackedItem,
@@ -160,6 +163,14 @@ function nextCreditNumber(): string {
 let newReceipt = false;
 
 /** Who a sale paid at the counter is to, when no name is given. */
+/**
+ * Who a document is for, compared without case or spacing: its contact's
+ * name as it is now where it is linked by id, so a renamed contact's
+ * documents still count as theirs.
+ */
+const whoKey = (document: { contact: string; contactId?: string }): string =>
+  contactKey(documentContactName(state.ledger.contacts ?? [], document));
+
 const WALK_IN = "Walk-in customer";
 /** Where the account last chosen for receipts is remembered, on this device. */
 const RECEIPT_ACCOUNT_KEY = "nzosa.receiptAccount";
@@ -668,6 +679,19 @@ export function renderInvoiceEditor(): void {
   due.type = "date";
   due.value = draft.due ?? "";
   field("Due", due, "Optional.").hidden = asReceipt;
+  // The default due date is so many days after the date: keyed in late, an
+  // invoice dated last month kept a due date counted from today, and aged late.
+  // It follows the date only while it is still the default it was given; one
+  // typed in is left alone.
+  const termDays = asBill ? bookSettings().billDueDays : bookSettings().invoiceDueDays;
+  let dueFollows = existing === undefined && draft.due !== null && draft.due === dueAfter(draft.issued, termDays);
+  due.addEventListener("input", () => {
+    dueFollows = false;
+  });
+  issued.addEventListener("change", () => {
+    if (!dueFollows || issued.value === "") return;
+    due.value = dueAfter(issued.value, termDays) ?? due.value;
+  });
 
   // Where the takings sit until they are banked. When they are, that bank
   // line is coded to the same account, which empties it again.
@@ -763,13 +787,16 @@ export function renderInvoiceEditor(): void {
   const status = asBill ? statusChoice : statusText;
   field("Status", status).hidden = asReceipt;
 
-  const paid = text((draft.paid / 100).toFixed(2));
+  const paid = text(draft.paid === 0 ? "" : (draft.paid / 100).toFixed(2));
+  paid.placeholder = "0.00";
   paid.classList.add("invoice-paid");
-  const paidField = field("Already paid", paid, `Leave at 0.00 for a new ${asBill ? "bill" : "invoice"}.`);
-  // A bill's payments are bank lines matched on Reconcile, or a payment
-  // recorded on the Bills page with its date and account. A bare figure here
-  // would have neither.
-  paidField.hidden = (asBill && draft.paid === 0) || asReceipt;
+  const paidField = field("Already paid", paid, `What the file this came from has as paid on it.`);
+  // A document's payments are bank lines matched on Reconcile, or (for a bill)
+  // a payment recorded on the Bills page with its date and account. A bare
+  // figure here would have neither: typed on an invoice made here, the
+  // Invoices page showed it part paid while nothing was posted. Only a
+  // document brought in with a paid figure keeps the box.
+  paidField.hidden = draft.paid === 0 || asReceipt;
 
   // United States sales tax: one rate for the invoice, the place the sale is
   // made, added on top of the taxable lines and owed in the rate's account.
@@ -1071,7 +1098,10 @@ export function renderInvoiceEditor(): void {
       tax.append(item);
     }
 
-    const gross = text((line.gross / 100).toFixed(2));
+    // A new line's amount starts empty, with the placeholder showing: "0.00"
+    // as text put the caret before it in a right-aligned box, so 575 typed
+    // became 5750.00. Nothing typed is 0 (`parseMoney`).
+    const gross = text(line.gross === 0 ? "" : (line.gross / 100).toFixed(2));
     gross.className = "line-gross invoice-amount";
     gross.placeholder = "0.00";
 
@@ -1189,6 +1219,7 @@ export function renderInvoiceEditor(): void {
     const nth = lineHost.children.length + 1;
     description.setAttribute("aria-label", `Line ${nth} description`);
     qty.setAttribute("aria-label", `Line ${nth} quantity`);
+    account.element.querySelector("input")?.setAttribute("aria-label", `Line ${nth} account`);
     tax.setAttribute("aria-label", `Line ${nth} ${usTax ? "sales tax" : "GST"}`);
     const inclusive = !usTax && !noSalesTax();
     gross.setAttribute("aria-label", `Line ${nth} amount${inclusive ? ", including GST" : ""}`);
@@ -1337,7 +1368,10 @@ export function renderInvoiceEditor(): void {
     const total = lines.reduce((sum, l) => sum + l.gross, 0);
     const tax = lines.reduce((sum, l) => sum + l.tax, 0);
     const paidCents = parseMoney(paid.value);
-    const { entityId: _was, email: _email, documentLink: _link, salesTaxRateId: _rate, message: _message, ...rest } = draft;
+    const { entityId: _was, email: _email, documentLink: _link, salesTaxRateId: _rate, message: _message, contactId: _id, ...rest } = draft;
+    // Linked to its contact by id: kept while the name is unchanged, so a
+    // renamed contact keeps it; found again by name when the name changes.
+    const contactId = contactIdFor(state.ledger.contacts ?? [], contact.value.trim(), existing);
     const messageValue = asBill ? "" : message.value.trim();
     const linkValue = cleanDocumentLink(documentLink.value);
     const emailValue = asBill ? "" : email.value.trim();
@@ -1358,6 +1392,7 @@ export function renderInvoiceEditor(): void {
       currency: currency.value || draft.currency,
       status: statusValue,
       lines,
+      ...(contactId !== undefined ? { contactId } : {}),
       ...(rate !== null ? { salesTaxRateId: rate.id } : {}),
       ...(emailValue !== "" ? { email: emailValue } : {}),
       ...(linkValue !== null ? { documentLink: linkValue } : {}),
@@ -1467,19 +1502,30 @@ export function renderInvoiceEditor(): void {
     });
   });
 
-  // Approving is what puts a bill in the books, so it is its own button
-  // rather than a status somebody has to know to change.
+  // Approving is what puts a bill or an invoice in the books, so it is its own
+  // button rather than a status somebody has to know to change. Sales drafts
+  // come from repeating invoices, Time and late fees, each of which says to
+  // approve them here.
   const approve = document.createElement("button");
   approve.type = "button";
   approve.className = "primary";
   approve.textContent = "Approve";
-  approve.title = "Post it: the cost and GST on the bill date, the amount owing in Accounts Payable.";
-  approve.hidden = !asBill || (statusChoice.value !== "Draft" && statusChoice.value !== "Purchase order");
+  approve.title = asBill
+    ? "Post it: the cost and GST on the bill date, the amount owing in Accounts Payable."
+    : sayTax("Post it: the sale and GST on the invoice date, the amount owing in Accounts Receivable.");
+  const approvable = (): boolean =>
+    asBill
+      ? statusChoice.value === "Draft" || statusChoice.value === "Purchase order"
+      : !asReceipt && statusText.value.trim().toLowerCase() === "draft";
+  approve.hidden = !approvable();
   approve.addEventListener("click", () => {
     void saveWithJob(build("Awaiting Payment"));
   });
   statusChoice.addEventListener("change", () => {
-    approve.hidden = !asBill || (statusChoice.value !== "Draft" && statusChoice.value !== "Purchase order");
+    approve.hidden = !approvable();
+  });
+  statusText.addEventListener("input", () => {
+    approve.hidden = !approvable();
   });
 
   const cancel = document.createElement("button");
@@ -1516,7 +1562,7 @@ export function renderInvoiceEditor(): void {
   if (voidedExisting) {
     actions.append(cancel);
   } else {
-    actions.append(...(asBill ? [approve] : []), save, ...(asBill ? [] : [estimate]), cancel);
+    actions.append(approve, save, ...(asBill ? [] : [estimate]), cancel);
   }
 
   if (existing) {
@@ -1612,7 +1658,7 @@ async function creditLimitAllows(built: Invoice, existing: Invoice | undefined):
   for (const balance of invoiceBalanceMap().values()) {
     const other = balance.invoice;
     if (other === existing || other.kind !== "sales" || !isPosted(other)) continue;
-    if (other.contact.trim().toLowerCase() === built.contact.trim().toLowerCase()) owed += owingInBooks(other, balance.remaining);
+    if (whoKey(other) === whoKey(built)) owed += owingInBooks(other, balance.remaining);
   }
   const after = owed + owingInBooks(built, built.total - built.paid);
   if (after <= limit) return true;
@@ -1933,7 +1979,7 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
         "Name one on the Entities page first.";
     } else {
       send.title =
-        `A tax invoice for ${invoice.contact}, as an HTML file: open it to print ` +
+        `${isEstimate(invoice) ? (quoteWord() === "Quote" ? "A quote" : "An estimate") : "A tax invoice"} for ${invoice.contact}, as an HTML file: open it to print ` +
         "or save as PDF, or open it in Word to change the wording.";
       send.addEventListener("click", async () => {
         // A New Zealand tax invoice over $200 must carry the supplier's GST
@@ -2408,7 +2454,7 @@ export function renderInvoices(): void {
     draftHeading.textContent = `Drafts (${drafts.length})`;
     body.append(draftHeading);
     body.append(
-      note("Not in the books, not owing, and not offered for matching until approved (status Awaiting Payment)."),
+      note("Not in the books, not owing, and not offered for matching until approved: open one and click Approve."),
     );
     const draftTable = document.createElement("table");
     draftTable.className = "report-table owner-table match-table";
@@ -2855,7 +2901,7 @@ export function creditNoteSection(
     // Its own kind only -- a supplier's credit never reduces a customer's
     // invoice -- and the same contact's first, which is nearly always where
     // it belongs.
-    const contact = cn.contact.trim().toLowerCase();
+    const contact = whoKey(cn);
     const linked = storedFor(links, cn) ?? "";
     const linkedKey = index.resolveKey(linked, (d) => d.kind === cn.kind) ?? "";
     // Only what still owes something -- a credit on a paid document pushes it
@@ -2872,10 +2918,10 @@ export function creditNoteSection(
         `${money(other.invoice.total)} (${money(other.remaining)} owing)`;
       return option;
     };
-    for (const other of theirs.filter((b) => b.invoice.contact.trim().toLowerCase() === contact)) pick.append(optionFor(other));
+    for (const other of theirs.filter((b) => whoKey(b.invoice) === contact)) pick.append(optionFor(other));
     // Another contact's, apart and said so: a name spelled two ways is still
     // the same customer, but nothing should look like this contact's that is not.
-    const others = theirs.filter((b) => b.invoice.contact.trim().toLowerCase() !== contact);
+    const others = theirs.filter((b) => whoKey(b.invoice) !== contact);
     if (others.length > 0) {
       const group = document.createElement("optgroup");
       group.label = "Other contacts";
@@ -2886,7 +2932,7 @@ export function creditNoteSection(
     pick.addEventListener("change", () => {
       // Another contact's: it would reduce a different customer's debt, so asked.
       const chosen = theirs.find((b) => documentKey(b.invoice) === pick.value);
-      if (chosen !== undefined && chosen.invoice.contact.trim().toLowerCase() !== contact) {
+      if (chosen !== undefined && whoKey(chosen.invoice) !== contact) {
         void askOnPage(
           `${cn.number} is ${cn.contact}'s, and ${chosen.invoice.number} is ${chosen.invoice.contact}'s. ` +
             `Applying it there reduces what ${chosen.invoice.contact} owes. Apply it anyway?`,
@@ -3240,7 +3286,7 @@ function customerPrepaymentsSection(
       const sel = document.createElement("select");
       const fits = openSales.filter((b) => depositFitsInvoice(p, b.invoice));
       const sameCustomer = fits.filter(
-        (b) => b.invoice.contact.trim().toLowerCase() === p.contact.trim().toLowerCase(),
+        (b) => whoKey(b.invoice) === contactKey(p.contact),
       );
       for (const b of sameCustomer.length > 0 ? sameCustomer : fits) {
         const opt = document.createElement("option");

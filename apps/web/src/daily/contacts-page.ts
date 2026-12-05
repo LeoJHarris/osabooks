@@ -11,6 +11,8 @@ import { askOnPage, askTextOnPage, download, note, tellOnPage } from "../ui.js";
 import {
   collectionLetter,
   contactKey,
+  documentContactName,
+  linkDocumentsToContact,
   customerStatement,
   isPosted,
   lateFee,
@@ -57,10 +59,15 @@ function held(): Contact[] {
   return state.ledger.contacts ?? [];
 }
 
-async function keep(next: Contact[], what: string): Promise<void> {
+async function keep(next: Contact[], what: string, links: readonly { contact: Pick<Contact, "id">; names: string[] }[] = []): Promise<void> {
   const before = held();
-  state.ledger = { ...state.ledger, contacts: next };
-  state.persistent = await savePart(state.ledger);
+  // The documents under the contact's name, before and after a change, are
+  // linked to it by id, so a rename keeps them together. The name written on
+  // each stays as issued: what is posted from them does not change.
+  const invoicesBefore = state.ledger.invoices ?? [];
+  const invoices = links.reduce((docs, l) => linkDocumentsToContact(docs, l.contact, l.names), invoicesBefore);
+  state.ledger = { ...state.ledger, contacts: next, ...(invoices !== invoicesBefore ? { invoices } : {}) };
+  state.persistent = invoices !== invoicesBefore ? await savePart(state.ledger, "invoices") : await savePart(state.ledger);
   await record("contacts", what, before, next);
   redraw("contacts");
 }
@@ -85,7 +92,7 @@ function owing(): Map<string, Owing> {
   for (const balance of invoiceBalanceMap().values()) {
     // An estimate or a draft is not owed yet.
     if (!isPosted(balance.invoice)) continue;
-    const key = contactKey(balance.invoice.contact);
+    const key = contactKey(documentContactName(held(), balance.invoice));
     const one = out.get(key) ?? { owedToUs: 0, weOwe: 0, documents: 0, pastDue: 0, lateDays: 0 };
     one.documents += 1;
     // In the books' money, each document converted at its own rate: a US$800
@@ -106,18 +113,18 @@ function owing(): Map<string, Owing> {
 }
 
 /** What a supplier has been paid, this financial year and in all. */
-function paidToThem(name: string): PaidTo {
+function paidToThem(contact: Contact): PaidTo {
   const year = taxYearOf(today());
-  return paidTo(name, state.ledger.transactions, state.ledger.overrides ?? {}, state.ledger.invoices ?? [], {
+  return paidTo(contact.name, state.ledger.transactions, state.ledger.overrides ?? {}, state.ledger.invoices ?? [], {
     from: taxYearStart(year),
     to: taxYearEnd(year),
-  });
+  }, contact.id);
 }
 
 /** A customer's posted invoices and what is left on each. */
 function salesFor(name: string): { invoice: Invoice; remaining: number }[] {
   return [...invoiceBalanceMap().values()].filter(
-    (b) => b.invoice.kind === "sales" && isPosted(b.invoice) && contactKey(b.invoice.contact) === contactKey(name),
+    (b) => b.invoice.kind === "sales" && isPosted(b.invoice) && contactKey(documentContactName(held(), b.invoice)) === contactKey(name),
   );
 }
 
@@ -277,7 +284,7 @@ function openOverdueStatements(): void {
   const late = [...owing().entries()]
     .filter(([, sums]) => sums.pastDue > 0)
     .map(([key, sums]) => {
-      const named = [...invoiceBalanceMap().values()].find((b) => contactKey(b.invoice.contact) === key)?.invoice.contact ?? key;
+      const named = [...invoiceBalanceMap().values()].find((b) => contactKey(documentContactName(held(), b.invoice)) === key)?.invoice.contact ?? key;
       const contact = held().find((c) => contactKey(c.name) === key);
       const email = contact?.email ?? emailForContact(state.ledger.invoices ?? [], named) ?? "";
       return { name: contact?.name ?? named, email, sums };
@@ -642,14 +649,16 @@ function form(existing: Contact | null): HTMLElement {
     };
     editing = null;
     if (existing === null) {
-      void keep(mergeContacts(held(), [fields]), `Added ${said}`);
+      const next = mergeContacts(held(), [fields]);
+      const added = next.find((c) => contactKey(c.name) === contactKey(said));
+      void keep(next, `Added ${said}`, added === undefined ? [] : [{ contact: added, names: [said] }]);
     } else {
       const next = held().map((c) =>
         c.id === existing.id
           ? { id: c.id, ...(c.active === false ? { active: false } : {}), ...(c.source !== undefined ? { source: c.source } : {}), ...fields }
           : c,
       );
-      void keep(next as Contact[], `Changed ${said}`);
+      void keep(next as Contact[], `Changed ${said}`, [{ contact: existing, names: [existing.name, said] }]);
     }
   });
   const cancel = document.createElement("button");
@@ -687,7 +696,7 @@ function form(existing: Contact | null): HTMLElement {
   box.append(row);
   // A supplier's payments, said where their details are.
   if (existing !== null && existing.kind !== "customer") {
-    const paid = paidToThem(existing.name);
+    const paid = paidToThem(existing);
     if (paid.payments > 0) {
       box.append(
         note(
@@ -767,8 +776,11 @@ export function renderContacts(): void {
   // one go: the list started empty while six customers were on invoices.
   const listed = new Set(held().map((c) => contactKey(c.name)));
   const named = new Map<string, { name: string; kinds: Set<ContactKind> }>();
+  const ids = new Set(held().map((c) => c.id));
   for (const doc of state.ledger.invoices ?? []) {
     const name = doc.contact.trim();
+    // A document linked to a contact belongs to it under its name now.
+    if (doc.contactId !== undefined && ids.has(doc.contactId)) continue;
     if (name === "" || listed.has(contactKey(name))) continue;
     const key = contactKey(name);
     const entry = named.get(key) ?? { name, kinds: new Set<ContactKind>() };
@@ -794,7 +806,12 @@ export function renderContacts(): void {
         name: n.name,
         kind: (n.kinds.size > 1 ? "both" : [...n.kinds][0] ?? "customer") as ContactKind,
       }));
-      void keep(mergeContacts(held(), incoming), `Added ${incoming.length} contact${incoming.length === 1 ? "" : "s"} named on invoices and bills`);
+      const next = mergeContacts(held(), incoming);
+      const links = incoming.flatMap((one) => {
+        const made = next.find((c) => contactKey(c.name) === contactKey(one.name));
+        return made === undefined ? [] : [{ contact: made, names: [one.name] }];
+      });
+      void keep(next, `Added ${incoming.length} contact${incoming.length === 1 ? "" : "s"} named on invoices and bills`, links);
     });
     offer.append(addAll);
     body.append(offer);
@@ -848,7 +865,7 @@ export function renderContacts(): void {
       [sums !== undefined && sums.weOwe !== 0 ? booksMoney(sums.weOwe) : "", "report-amount"],
       ...(vendors
         ? ((): [string, string][] => {
-            const paid = paidToThem(contact.name);
+            const paid = paidToThem(contact);
             return [
               [paid.period === 0 ? "" : booksMoney(paid.period), "report-amount"],
               [paid.allTime === 0 ? "" : booksMoney(paid.allTime), "report-amount"],

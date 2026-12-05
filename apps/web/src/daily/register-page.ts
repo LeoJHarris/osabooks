@@ -43,17 +43,33 @@ let editing: string | null = null;
 const today = (): IsoDate => localToday() as IsoDate;
 const NOTE = "Entered in the register";
 
-/** Every account a register can show: those holding lines, and those just started. */
+/**
+ * Every account a register can show: those typed into, those just started,
+ * and those with no lines yet. An account fed from the bank is left out: its
+ * lines come from the bank and are coded on Reconcile, and listing it here
+ * read as an invitation to type its lines in a second time.
+ */
 function registerAccounts(): { id: string; label: string }[] {
-  const ids = new Set(banks().accounts);
+  const typed = new Set<string>();
+  const fed = new Set<string>();
+  for (const t of state.ledger.transactions) (isRegisterEntry(t) ? typed : fed).add(t.account);
+  const ids = new Set([...banks().accounts].filter((id) => typed.has(id) || !fed.has(id)));
   for (const id of started.keys()) ids.add(id);
   return [...ids]
     .map((id) => ({ id, label: started.get(id) ?? bankLabel(id) }))
     .sort((a, b) => {
       // Accounts already typed into first: they are the ones a register is for.
-      const typed = (id: string): number => (state.ledger.transactions.some((t) => t.account === id && isRegisterEntry(t)) || started.has(id) ? 0 : 1);
-      return typed(a.id) - typed(b.id) || a.label.localeCompare(b.label);
+      const first = (id: string): number => (typed.has(id) || started.has(id) ? 0 : 1);
+      return first(a.id) - first(b.id) || a.label.localeCompare(b.label);
     });
+}
+
+/** Accounts left off the list because their lines come from the bank. */
+function bankFedCount(): number {
+  const typed = new Set<string>();
+  const fed = new Set<string>();
+  for (const t of state.ledger.transactions) (isRegisterEntry(t) ? typed : fed).add(t.account);
+  return [...fed].filter((id) => !typed.has(id) && !started.has(id)).length;
 }
 
 function labelled(text: string, control: HTMLElement, className = ""): HTMLLabelElement {
@@ -129,7 +145,9 @@ async function startRegister(): Promise<void> {
       }
       const id = accountId(label);
       if (banks().accounts.has(id) || started.has(id)) {
-        said.textContent = `${label} is already here.`;
+        said.textContent = registerAccounts().some((a) => a.id === id)
+          ? `${label} is already here.`
+          : `${label} is already an account fed from the bank: its lines are coded on Reconcile.`;
         return;
       }
       started.set(id, label);
@@ -441,7 +459,12 @@ export function renderRegister(): void {
   pick.hidden = accounts.length === 0;
 
   if (chosen === "") {
-    body.append(note("No accounts yet. Start a register for cash or petty cash, or import a bank statement."));
+    const fed = bankFedCount();
+    body.append(note(
+      fed === 0
+        ? "No accounts yet. Start a register for cash or petty cash, or import a bank statement."
+        : `No registers yet. Start one for cash, petty cash, or an account with no bank feed. Accounts fed from the bank (${fed}) are coded on Reconcile.`,
+    ));
     return;
   }
 

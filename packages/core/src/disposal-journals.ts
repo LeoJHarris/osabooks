@@ -40,6 +40,12 @@ export interface DisposalJournalsOptions {
   yearEnd?: FinancialYearOptions;
   /** Share the year out by days held, as Australia does, not by whole months. */
   byDays?: boolean;
+  /**
+   * Financial years the books reach other than through bank lines (invoices,
+   * journals, posted depreciation, a sale already happened): disposals in them
+   * are posted too.
+   */
+  alsoYears?: readonly number[];
 }
 
 export function disposalJournals(options: DisposalJournalsOptions): PostedJournal[] {
@@ -47,7 +53,13 @@ export function disposalJournals(options: DisposalJournalsOptions): PostedJourna
   if (assets.length === 0 || Object.keys(proceeds).length === 0) return [];
 
   const yearEnd = options.yearEnd ?? {};
-  const years = [...new Set(transactions.map((t) => financialYearOf(t.date, yearEnd)))];
+  // The years to look for disposals in: those the bank lines reach, and any
+  // the caller says the books reach otherwise. Bank lines alone missed a sale
+  // dated in a year no bank file had reached yet (invoices and depreciation
+  // already in it): it was saved, and never posted.
+  const years = [
+    ...new Set([...transactions.map((t) => financialYearOf(t.date, yearEnd)), ...(options.alsoYears ?? [])]),
+  ];
   const accumulated = chart.filter((a) => /accumulated depreciation/i.test(a.name));
   const fixed = chart.filter(
     (a) => /fixed asset/i.test(a.type) && !/accumulated depreciation/i.test(a.name),
@@ -98,7 +110,17 @@ export function disposalJournals(options: DisposalJournalsOptions): PostedJourna
             lossCode: loss.code,
             lossName: loss.name,
           },
-          options.posting ?? {},
+          {
+            ...(options.posting ?? {}),
+            // Where the proceeds were put, where the disposal says and the
+            // chart holds it; otherwise the asset's own account, as before.
+            ...(row.asset.proceedsAccountCode !== undefined && chart.some((a) => a.code === row.asset.proceedsAccountCode)
+              ? {
+                  proceedsCode: row.asset.proceedsAccountCode,
+                  proceedsName: chart.find((a) => a.code === row.asset.proceedsAccountCode)!.name,
+                }
+              : {}),
+          },
         ),
       );
     }
