@@ -4127,8 +4127,19 @@ export function yearEndWaiting(now: IsoDate): { year: number; count: number } | 
  */
 let postedSyncBaseline: StoredLedger | null = null;
 
+/**
+ * The books to compare the next save with, with a payroll of their own. The
+ * Payroll page changes `state.ledger.payroll` in place, so a baseline sharing
+ * that object already held every new pay run and the save posted none of
+ * them, while the page said "In the books" (P5, P7).
+ */
+function remembered(ledger: StoredLedger): StoredLedger {
+  if (ledger.payroll === undefined || !isPersistedGl(ledger)) return ledger;
+  return { ...ledger, payroll: structuredClone(ledger.payroll) };
+}
+
 export function resetPostedSyncBaseline(ledger: StoredLedger): void {
-  postedSyncBaseline = ledger;
+  postedSyncBaseline = remembered(ledger);
 }
 
 /** The keys whose value differs between two maps. */
@@ -4154,7 +4165,7 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
     return ledger;
   }
   if (postedSyncBaseline === null || postedSyncBaseline.posted?.migratedAt !== ledger.posted?.migratedAt) {
-    postedSyncBaseline = ledger;
+    postedSyncBaseline = remembered(ledger);
     return ledger;
   }
   const prev = postedSyncBaseline;
@@ -4211,7 +4222,7 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
   for (const number of changedKeys(disposalOf(prev), disposalOf(ledger))) want(`disposal:${number}`, `disp:${number}`);
 
   if (refs.size === 0) {
-    postedSyncBaseline = ledger;
+    postedSyncBaseline = remembered(ledger);
     return ledger;
   }
 
@@ -4321,7 +4332,7 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
   }
   state.ledger = held;
 
-  postedSyncBaseline = current;
+  postedSyncBaseline = remembered(current);
   // Keep in-memory state.ledger in sync with the newly committed `posted` part.
   if (current !== ledger) state.ledger = current;
   return current;

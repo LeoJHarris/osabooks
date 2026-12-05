@@ -1589,7 +1589,10 @@ function renderPayRunCreator(container: HTMLElement): void {
       history: payroll.payRuns,
     });
 
-    payroll.payRuns.unshift(payRun);
+    // A new list, never the old one changed in place: the save posts the pay
+    // runs that differ from the last save's, and the last save holds this
+    // same list, so a run added to it in place was never posted (P5, P7).
+    payroll.payRuns = [payRun, ...payroll.payRuns];
     // Annual leave paid out on leaving comes off the balance, tied to this run
     // so that deleting the run gives it back.
     const cashedUp: LeaveTaken[] = [];
