@@ -63,6 +63,7 @@ import {
   parseXeroAllocations,
   parseXeroInvoices,
   parseXeroJournalReport,
+  standardAccounts,
   starterChartFor,
 } from "@nzosa/core";
 import type { Account, Entity } from "@nzosa/core";
@@ -539,27 +540,35 @@ function pickXeroBankList(): void {
   input.click();
 }
 
-let cachedStarterAccounts: Account[] | null = null;
-
-function defaultStarterAccounts(): Account[] {
-  if (!cachedStarterAccounts) {
-    cachedStarterAccounts = starterChartFor(booksCountry().id);
-  }
-  return cachedStarterAccounts;
-}
-
+/**
+ * Whether the chart is still one the app made, not one brought in.
+ *
+ * The app's own starter is not one chart: a New Zealand company's has its
+ * Shareholder Current Account and Share Capital, a partnership's its
+ * partners' accounts, books not registered for GST no GST account. Only the
+ * plain one was recognised, so new books for a company coming from Xero had
+ * "Chart of accounts" ticked before any chart was loaded. Compared as code
+ * and name, in any order: a chart brought in has accounts the app never makes.
+ */
 function isDefaultStarterChart(chart: Account[]): boolean {
-  const starter = defaultStarterAccounts();
-  if (chart.length !== starter.length) return false;
-  for (let i = 0; i < chart.length; i++) {
-    const mine = chart[i];
-    const theirs = starter[i];
-    if (mine === undefined || theirs === undefined) return false;
-    if (mine.code !== theirs.code || mine.name !== theirs.name) {
-      return false;
-    }
-  }
-  return true;
+  const country = booksCountry().id;
+  const key = (a: Account): string => `${a.code.trim()}|${a.name.trim()}`;
+  const mine = new Set(chart.map(key));
+  const same = (made: Account[]): boolean => made.length === mine.size && made.every((a) => mine.has(key(a)));
+  if (same(starterChartFor(country))) return true;
+  const entities = state.ledger.entities?.entities ?? [];
+  return entities.some(
+    (entity) =>
+      (entity.kind ?? "business") === "business" &&
+      same(
+        standardAccounts("business", {
+          gstRegistered: entity.gstRegistered !== false,
+          structure: entity.structure,
+          partners: (entity.owners ?? []).map((o) => o.name),
+          country,
+        }),
+      ),
+  );
 }
 
 function hasLoadedChart(): boolean {
