@@ -440,7 +440,7 @@ function bankAccountsUnlinked(): boolean {
  * Which of the chart's bank rows a bank account in these books is: the same
  * link the chart's own picker sets, asked from the bank account's side.
  */
-function chartLinkCell(account: string, chartBanks: Account[]): HTMLTableCellElement {
+function chartLinkCell(account: string, chartBanks: Account[], after?: () => void): HTMLTableCellElement {
   const cell = document.createElement("td");
   const pick = document.createElement("select");
   pick.className = "bank-link";
@@ -481,9 +481,35 @@ function chartLinkCell(account: string, chartBanks: Account[]): HTMLTableCellEle
       await setLedgerAccount(live, account);
     }
     if (scroller) scroller.scrollTop = at;
+    after?.();
   });
   cell.append(pick);
   return cell;
+}
+
+/**
+ * The chart picker for some bank accounts only, for Start here: the same
+ * picker as on Entities & accounts, boxed the same while unchosen, so the
+ * accounts still to link stand out there too rather than as a list of names.
+ * Null when the chart has no bank rows to choose from.
+ */
+export function bankChartLinks(accounts: readonly string[], after?: () => void): HTMLElement | null {
+  const chartBanks = state.chart.filter((a) => canonicalType(a.type) === "bank");
+  if (chartBanks.length === 0 || accounts.length === 0) return null;
+  const table = document.createElement("table");
+  table.className = "entity-table";
+  table.innerHTML = "<thead><tr><th>Bank account</th><th>In the chart</th></tr></thead>";
+  const body = document.createElement("tbody");
+  for (const account of accounts) {
+    const tr = document.createElement("tr");
+    const label = document.createElement("td");
+    label.className = "entity-left";
+    label.textContent = bankLabel(account);
+    tr.append(label, chartLinkCell(account, chartBanks, after));
+    body.append(tr);
+  }
+  table.append(body);
+  return table;
 }
 
 /**

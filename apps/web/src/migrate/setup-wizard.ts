@@ -34,7 +34,7 @@ import {
   ruleSuggestions,
   unmatchedCodingNames,
 } from "../migrate/coding-reconciliation.js";
-import { bankEntityTable, loadXeroBankAccounts } from "../daily/entities.js";
+import { bankChartLinks, bankEntityTable, loadXeroBankAccounts } from "../daily/entities.js";
 import {
   dailyFileBalances,
   dayBeforeBooks,
@@ -513,7 +513,7 @@ export async function applyChosenStandardAccounts(root: HTMLElement): Promise<bo
   return true;
 }
 
-export function bankLinkState(): { rows: number; held: number; unlinked: string[] } {
+export function bankLinkState(): { rows: number; held: number; unlinked: string[]; unlinkedIds: string[] } {
   const rows = accountsForEditing().filter(
     ({ account }) => account.type.trim().toLowerCase() === "bank",
   );
@@ -523,8 +523,8 @@ export function bankLinkState(): { rows: number; held: number; unlinked: string[
       .filter((id): id is string => id !== null),
   );
   const held = [...banks().accounts];
-  const unlinked = held.filter((id) => !linked.has(id)).map((id) => bankLabel(id));
-  return { rows: rows.length, held: held.length, unlinked };
+  const unlinkedIds = held.filter((id) => !linked.has(id));
+  return { rows: rows.length, held: held.length, unlinked: unlinkedIds.map((id) => bankLabel(id)), unlinkedIds };
 }
 
 /** Pick Xero's bank account list, and link by the numbers in it. */
@@ -928,6 +928,11 @@ export function setupSteps(
   const entities = led.entities?.entities ?? [];
   const typed = state.chart.filter((a) => a.type.trim() !== "").length;
   const bankLinks = bankLinkState();
+  // A link chosen in a step: both pages that show the steps say so at once.
+  const relink = (): void => {
+    redraw("setup");
+    redraw("migration");
+  };
   const chartLoaded = fromNew ? state.chart.length > 0 : hasLoadedChart();
 
   // Renaming the one entity these books belong to is the smallest useful act
@@ -1003,6 +1008,13 @@ export function setupSteps(
               "No bank feed reaches them: connect each with a key, and its payments, fees and payouts come in the same way."
             : "Only if the business takes card payments through Stripe or holds money in Wise. No bank feed reaches them: each is connected with a key.",
       unlocks: "Card payments at what the customer paid, the fees as expenses, and each payout as a transfer to the bank",
+      // Connected but not yet a row on the chart: boxed here as on Entities &
+      // accounts, not left as a name in a sentence.
+      ...(() => {
+        const toLink = connected.filter((a) => bankLinks.unlinkedIds.includes(a));
+        const picker = contentFor("Stripe and Wise accounts") ? bankChartLinks(toLink, relink) : null;
+        return picker !== null ? { extra: picker } : {};
+      })(),
       links: [
         { label: "Connect Stripe", action: goTo("import-stripe") },
         { label: "Connect Wise", action: goTo("import-wise") },
@@ -1128,6 +1140,10 @@ export function setupSteps(
                 "accounts \u2192 Uncoded statement lines \u2192 Export, for all bank accounts."
               : ""),
       unlocks: "Opening balances and transfers land on the right bank account",
+      ...(() => {
+        const picker = contentFor("Link bank accounts on chart of accounts") ? bankChartLinks(bankLinks.unlinkedIds, relink) : null;
+        return picker !== null ? { extra: picker } : {};
+      })(),
       links: [
         ...(source === "xero" && bankLinks.unlinked.length > 0
           ? [{ label: "Load Xero's bank account list", action: () => pickXeroBankList() }]
