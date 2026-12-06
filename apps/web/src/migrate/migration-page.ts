@@ -2307,7 +2307,16 @@ function checklistQuestion(number: number, held: Onboarding): HTMLElement {
   // The step's own line as well as the walk's explanation: it is where the
   // step says what is left -- "Joint personal has no accounts yet" -- and the
   // walk's general words cannot.
-  if (said === null) inner.append(advice(step.detail));
+  // Drawn as the step's lead line, not in advice's barred box, which read as
+  // a quoted reply rather than what the step is about.
+  if (said === null) {
+    if (step.detail.trim() !== "") {
+      const lead = document.createElement("p");
+      lead.className = "migration-step-lead";
+      lead.textContent = step.detail;
+      inner.append(lead);
+    }
+  }
   else if (step.done || step.what === "Chart of accounts") inner.append(said, note(step.detail));
   else inner.append(said);
   // And what the step holds -- the standard accounts buttons, the bank ticks,

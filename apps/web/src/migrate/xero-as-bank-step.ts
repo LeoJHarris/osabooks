@@ -205,7 +205,7 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
   const table = document.createElement("table");
   table.className = "report-table owner-table";
   table.innerHTML =
-    "<thead><tr><th></th><th>Account in Xero</th><th>Lines in Xero</th><th>Bank lines here</th><th>Would take from Xero</th></tr></thead>";
+    "<thead><tr><th></th><th>Account in Xero</th><th>Lines in Xero</th><th>Bank lines already in OsaBooks</th><th>Would take from Xero</th></tr></thead>";
   const body = document.createElement("tbody");
   const ticks = new Map<XeroAccountPlan, HTMLInputElement>();
   for (const plan of found) {

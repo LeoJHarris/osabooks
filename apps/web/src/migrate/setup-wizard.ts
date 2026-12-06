@@ -758,6 +758,17 @@ function migrationStepContent(source: string): HTMLElement {
 
   const box = document.createElement("div");
   box.className = "setup-files";
+  if (source === "xero") {
+    // Said here, before anything is exported, not only on Accounts to take
+    // from Xero, by when the export has already been made.
+    const reconcile = document.createElement("p");
+    reconcile.className = "journal-out";
+    reconcile.textContent =
+      "Before exporting: reconcile every bank account in Xero, to the last day you will export. " +
+      "Xero's Account Transactions export holds only what was reconciled there, so a line still waiting " +
+      "on Xero's Reconcile screen is left out, and nothing says so.";
+    wrap.append(reconcile);
+  }
   for (const file of files) {
     const row = document.createElement("div");
     row.className = file.have ? "setup-file have" : "setup-file";
