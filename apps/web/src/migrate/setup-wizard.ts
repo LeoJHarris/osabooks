@@ -75,7 +75,7 @@ import { savePart } from "../store.js";
 import { anyModuleOn, applyModules, moduleOn, modulesHere, modulesPanel, previousSystem } from "../modules.js";
 import { booksStartDate, chosenStartDate, forgetOnboarding, onboarding, rememberSource, sourceForTheseBooks } from "./onboarding-state.js";
 import { xeroAgentPrompt } from "./xero-agent-prompt.js";
-import { accountsTakenFromXero, xeroAsBankContent } from "./xero-as-bank-step.js";
+import { accountsTakenFromXero, overlapWithBank, xeroAsBankContent } from "./xero-as-bank-step.js";
 import { booksLocale, moneyPlaces } from "../country.js";
 import { shipped } from "../shipped.js";
 
@@ -1259,12 +1259,16 @@ export function setupSteps(
           ((): SetupStep => {
             const taken = accountsTakenFromXero();
             const lines = [...taken.values()].reduce((sum, n) => sum + n, 0);
+            const twice = overlapWithBank();
+            const twiceLines = twice.reduce((sum, o) => sum + o.lines, 0);
             return {
               what: "Accounts to take from Xero",
               optional: true,
-              done: taken.size > 0,
+              done: taken.size > 0 && twice.length === 0,
               detail:
-                taken.size > 0
+                twice.length > 0
+                  ? `${twiceLines} line${twiceLines === 1 ? "" : "s"} taken from Xero fall on days a bank file now covers: keep one copy of each`
+                  : taken.size > 0
                   ? `${lines} line${lines === 1 ? "" : "s"} taken from Xero for ${taken.size} account${taken.size === 1 ? "" : "s"}`
                   : "Only for an account with no bank file, or for the days before its bank file starts, and only where everything was reconciled in Xero.",
               unlocks: "Accounts with no bank statements, like a credit card, come in as Xero had them",

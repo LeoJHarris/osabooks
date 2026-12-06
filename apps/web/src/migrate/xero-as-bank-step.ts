@@ -66,6 +66,28 @@ export function accountsTakenFromXero(): Map<string, number> {
   return out;
 }
 
+/**
+ * Lines taken from Xero on days a bank file came to cover afterwards: a bank
+ * file imported later that starts earlier than the cut-off did. Said, not
+ * undone here: the bank import's duplicate check holds the matching copies
+ * for review, and removing a line that is already coded is that page's to do.
+ */
+export function overlapWithBank(): { account: string; from: IsoDate; lines: number }[] {
+  const firstBank = new Map<string, IsoDate>();
+  for (const t of state.ledger.transactions) {
+    if (t.source.importer === "xero-bank") continue;
+    const was = firstBank.get(t.account);
+    if (was === undefined || t.date < was) firstBank.set(t.account, t.date);
+  }
+  const over = new Map<string, number>();
+  for (const t of state.ledger.transactions) {
+    if (t.source.importer !== "xero-bank") continue;
+    const from = firstBank.get(t.account);
+    if (from !== undefined && t.date >= from) over.set(t.account, (over.get(t.account) ?? 0) + 1);
+  }
+  return [...over].map(([account, lines]) => ({ account, from: firstBank.get(account) as IsoDate, lines }));
+}
+
 const WARNING =
   "Only for an account whose every bank line was reconciled in Xero. Xero's export holds only what was " +
   "reconciled there: a line still waiting on Xero's Reconcile screen is in no export, so it would be missing " +
@@ -126,6 +148,20 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
           ".",
       ),
     );
+  }
+
+  const overlap = overlapWithBank();
+  if (overlap.length > 0) {
+    const said = document.createElement("p");
+    said.className = "journal-out";
+    said.textContent =
+      "A bank file now covers days already taken from Xero, so those days are in the books twice: " +
+      overlap
+        .map((o) => `${bankLabel(o.account)}, ${o.lines} line${o.lines === 1 ? "" : "s"} from Xero on or after ${SAID_DATE(o.from)}`)
+        .join("; ") +
+      ". Bank import's Differences & review holds the bank's copies that matched as duplicates: keep one copy of each " +
+      "day, and remove any Xero line left on a day the bank file has.";
+    wrap.append(said);
   }
 
   if (chosen === null) return wrap;
