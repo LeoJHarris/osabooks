@@ -194,6 +194,8 @@ export interface BookSettings {
   reminders?: { on: boolean; days: number[]; minimum?: number };
   /** Fetch new Wise lines when the books open. On unless turned off. */
   wiseFetchOnOpen?: boolean;
+  /** Fetch new lines from connected Stripe accounts when the books open. On unless turned off. */
+  stripeFetchOnOpen?: boolean;
 }
 
 export interface StoredLedger {

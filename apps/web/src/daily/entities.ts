@@ -2163,7 +2163,7 @@ async function addChartAccount(
  * setup and survives a browser being cleared, the same way the entity
  * assignment and the GST treatment do.
  */
-async function setLedgerAccount(account: Account, to: string): Promise<void> {
+export async function setLedgerAccount(account: Account, to: string): Promise<void> {
   const chart = [...state.chart];
   const index = chart.findIndex((a) => a.code === account.code && a.name === account.name);
   if (index < 0) return;

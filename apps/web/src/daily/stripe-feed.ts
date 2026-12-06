@@ -1,5 +1,5 @@
 import { addTransactions } from "./bank-import.js";
-import { autoLinkBankRows } from "./entities.js";
+import { autoLinkBankRows, setLedgerAccount } from "./entities.js";
 import { stripePossible } from "./stripe-ui.js";
 import { state } from "../state.js";
 import { callFunction } from "../cloud.js";
@@ -7,8 +7,10 @@ import { askOnPage, note } from "../ui.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
 import { booksCountry, booksCurrency, booksLocale, countryTimeZone } from "../country.js";
 import { bookSettings } from "../book-settings.js";
-import { booksReadOnly, openCloudBookId } from "../store.js";
-import { fromStripe, onOrAfter, stripePayoutDeposits } from "@nzosa/core";
+import { booksReadOnly, openCloudBookId, save as saveLedger } from "../store.js";
+import type { BookSettings } from "../store.js";
+import { record } from "../books.js";
+import { canonicalType, fromStripe, onOrAfter, stripePayoutDeposits } from "@nzosa/core";
 import type { IsoDate, StripeBalanceRow } from "@nzosa/core";
 
 /**
@@ -84,6 +86,7 @@ export async function renderStripeFeeds(): Promise<void> {
     body.append(note(answer.message));
     return;
   }
+  if (answer.feeds.length > 0) body.append(fetchOnOpenChoice());
   for (const feed of answer.feeds) body.append(feedBlock(feed));
   body.append(connectForm(answer.feeds.length > 0));
 }
@@ -97,10 +100,10 @@ function feedBlock(feed: Feed): HTMLElement {
   strong.textContent = feedLabel(feed);
   head.append(
     strong,
-    ` · key ${feed.key}${feed.live ? "" : " (test mode)"}` +
+    ` · ${feed.account.startsWith("acct_") ? `account …${feed.account.slice(-6)} · ` : ""}key ${feed.key}${feed.live ? "" : " (test mode)"}` +
       (feed.lastFetch ? ` · last fetched ${new Date(feed.lastFetch).toLocaleString(booksLocale())}` : ""),
   );
-  box.append(head);
+  box.append(head, chartChoice(feed));
   const said = document.createElement("p");
   said.className = "feed-said";
   said.textContent = lastSaid.get(feed.id) ?? "";
@@ -251,11 +254,12 @@ async function fetchFeed(
 }
 
 /**
- * New lines from every connected Stripe account as the books open, once it
- * has been fetched by hand from the day chosen. Quiet on failure.
+ * New lines from every connected Stripe account as the books open, as Wise's
+ * are: on unless turned off on the Stripe section, and only for an account
+ * fetched by hand once, from the day chosen. Quiet on failure.
  */
 export async function autoFetchFromStripe(): Promise<number> {
-  if (!stripePossible() || booksReadOnly()) return 0;
+  if (!stripePossible() || bookSettings().stripeFetchOnOpen === false || booksReadOnly()) return 0;
   try {
     const { feeds } = await call<{ feeds: Feed[] }>("feeds");
     let added = 0;
@@ -273,4 +277,63 @@ export async function autoFetchFromStripe(): Promise<number> {
     lastSaid.set("", (error as Error).message);
     return 0;
   }
+}
+
+/** The tick for fetching on opening, kept in the books' settings, as Wise's. */
+function fetchOnOpenChoice(): HTMLElement {
+  const label = document.createElement("label");
+  label.className = "feed-auto";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = bookSettings().stripeFetchOnOpen !== false;
+  box.disabled = booksReadOnly();
+  box.addEventListener("change", async () => {
+    const before = state.ledger.settings ?? {};
+    const settings: BookSettings = { ...before };
+    // On is the usual, so only "off" is written down.
+    if (box.checked) delete settings.stripeFetchOnOpen;
+    else settings.stripeFetchOnOpen = false;
+    state.ledger = { ...state.ledger, settings };
+    state.persistent = await saveLedger(state.ledger);
+    await record("settings", box.checked ? "Stripe: fetch when the books open" : "Stripe: do not fetch when the books open", before, settings);
+  });
+  label.append(box, " Fetch new transactions when OsaBooks opens");
+  return label;
+}
+
+/**
+ * Which bank row on the chart this Stripe account is. Two Stripe accounts of
+ * one business carry the same name in Stripe, so a match by name cannot tell
+ * them apart; the person can, by what is in each.
+ */
+function chartChoice(feed: Feed): HTMLElement {
+  const id = stripeFeedAccountId(feed);
+  const label = document.createElement("label");
+  label.className = "field-hint";
+  const pick = document.createElement("select");
+  const rows = state.chart.filter((a) => canonicalType(a.type) === "bank");
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "Not linked yet";
+  pick.append(none);
+  for (const [i, row] of rows.entries()) {
+    const linked = (row.ledgerAccount ?? "").trim();
+    // A row linked to another account is not offered: it is that account.
+    if (linked !== "" && linked !== id) continue;
+    const option = document.createElement("option");
+    option.value = String(i);
+    option.textContent = `${row.code ? `${row.code} ` : ""}${row.name}`;
+    option.selected = linked === id;
+    pick.append(option);
+  }
+  pick.disabled = booksReadOnly();
+  pick.addEventListener("change", async () => {
+    const was = rows.find((a) => (a.ledgerAccount ?? "").trim() === id);
+    if (was !== undefined) await setLedgerAccount(was, "");
+    const row = pick.value === "" ? undefined : rows[Number(pick.value)];
+    if (row !== undefined) await setLedgerAccount(row, id);
+    void renderStripeFeeds();
+  });
+  label.append("On your chart: ", pick);
+  return label;
 }
