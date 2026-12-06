@@ -506,6 +506,13 @@ export async function addTransactions(
   // A chart loaded before the bank lines had rows naming these accounts that
   // could not be linked until they existed.
   await autoLinkBankRows();
+  // Payouts Xero's export described, now that their bank lines are here:
+  // split as Xero recorded them (see applyPayoutsFromXero). Loaded when
+  // needed, as the Reconcile page is not otherwise needed to import.
+  if ((state.ledger.payouts ?? []).length > 0) {
+    const { applyPayoutsFromXero } = await import("./reconcile-page.js");
+    await applyPayoutsFromXero();
+  }
   render();
   return { skippedAsRemoved };
 }

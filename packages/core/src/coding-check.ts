@@ -112,6 +112,13 @@ export interface ReferenceLine {
    */
   combined?: number;
   /**
+   * A card processor's payout: the lines are the invoice payment, surcharge
+   * and fee that share one charge id, and reached the bank as this line.
+   * Kept as its parts, receivable part included, because the way to take it
+   * is the payout's own split -- which settles the invoice from that part.
+   */
+  payout?: boolean;
+  /**
    * The invoices the lines taken together paid, where they were invoice
    * payments: a customer's two invoices paid in one deposit, or two customers'
    * paid in one cash deposit at the branch. The accounting system's own record
@@ -976,6 +983,16 @@ export interface CodingCheckOptions {
    * every line it was ever used.
    */
   aliases?: Readonly<Record<string, string>>;
+  /**
+   * Bank lines known to be card processor payouts, to the charge ids each
+   * holds (Stripe's `ch_...`), from the payouts read out of the export.
+   *
+   * The charge id ties the rows together exactly, so these are paired on it
+   * before anything is paired by date: Stripe pays out a week or more after
+   * the charge, past the usual window, and one transfer can hold charges
+   * made on different days.
+   */
+  chargeGroups?: ReadonlyMap<string, readonly string[]>;
 }
 
 /**
@@ -1352,7 +1369,7 @@ export function compareCodings(
   };
 
   /** Several reference lines taken as the one bank line they add up to. */
-  const combine = (found: ReferenceLine[], amount: Cents): ReferenceLine => {
+  const combine = (found: ReferenceLine[], amount: Cents, asPayout = false): ReferenceLine => {
     for (const line of found) used.add(line);
     const principal = found.reduce((a, b) => (Math.abs(b.amount) > Math.abs(a.amount) ? b : a));
     const settled = found.some((l) => CONTROL.test(l.code) || CONTROL.test(l.label));
@@ -1365,15 +1382,32 @@ export function compareCodings(
     }));
     // Which invoices, by the number each payment names: Xero puts it in the
     // reference of a payment, or the invoice number column where there is one.
-    const settles = found
-      .filter((l) => CONTROL.test(l.code) || CONTROL.test(l.label))
-      .map((l) => (l.invoiceNumber ?? "").trim() || (l.reference ?? "").trim())
-      .filter((number) => number !== "");
+    // Or, for a card payment, the number its surcharge or fee names: Xero
+    // puts the charge id in the payment's reference and the invoice number on
+    // the rows beside it ("Transaction fees for ch_..., Inv: INV-0107").
+    const named = (l: ReferenceLine): string => {
+      const own = (l.invoiceNumber ?? "").trim();
+      if (own !== "") return own;
+      const reference = (l.reference ?? "").trim();
+      const sibling = reference === ""
+        ? undefined
+        : found.find((o) => o !== l && (o.reference ?? "").trim() === reference && (o.invoiceNumber ?? "").trim() !== "");
+      return (sibling?.invoiceNumber ?? "").trim() || reference;
+    };
+    const settles = [
+      ...new Set(
+        found
+          .filter((l) => CONTROL.test(l.code) || CONTROL.test(l.label))
+          .map(named)
+          .filter((number) => number !== ""),
+      ),
+    ];
     return {
       ...principal,
       amount,
       combined: found.length,
-      ...(settled ? {} : { parts }),
+      ...(settled && !asPayout ? {} : { parts }),
+      ...(asPayout ? { payout: true } : {}),
       ...(settles.length > 0 ? { settles } : {}),
     };
   };
@@ -1417,10 +1451,34 @@ export function compareCodings(
     return best;
   };
 
+  /**
+   * A payout's rows, by the charge ids it holds: before anything else, since
+   * the id says which rows they are and the date does not (see
+   * `chargeGroups`). All the rows of those charges on that account, adding
+   * up to the bank line exactly; anything less is left to the passes below.
+   */
+  const payouts = new Map<CodedTransaction, ReferenceLine>();
+  for (const entry of inOrder) {
+    const ids = options.chargeGroups?.get(entry.transaction.id);
+    if (ids === undefined || ids.length === 0) continue;
+    const wanted = new Set(ids.map((id) => id.trim()));
+    const rows = reference.filter(
+      (l) =>
+        !used.has(l) &&
+        wanted.has((l.reference ?? "").trim()) &&
+        (l.account === undefined ||
+          options.accountMatches === undefined ||
+          options.accountMatches(entry.transaction, l)),
+    );
+    if (rows.length < 2) continue;
+    if (rows.reduce((sum, l) => sum + l.amount, 0) !== entry.transaction.amount) continue;
+    payouts.set(entry, combine(rows, entry.transaction.amount, true));
+  }
+
   const chosen = new Map<CodedTransaction, ReferenceLine>();
   const named: { entry: CodedTransaction; line: ReferenceLine; score: number; gap: number; agree: number }[] = [];
   for (const entry of inOrder) {
-    if (entry.code === null) continue;
+    if (entry.code === null || payouts.has(entry)) continue;
     for (const line of openTo(entry)) {
       const score = evidence(line, entry);
       if (score > 0) named.push({ entry, line, score, gap: near(line, entry), agree: agrees(line, entry) });
@@ -1444,9 +1502,9 @@ export function compareCodings(
    * to a bank line whose payee they name are taken together; a sum on a name
    * is evidence, where a sum on a date is chance.
    */
-  const grouped = new Map<CodedTransaction, ReferenceLine>();
+  const grouped = new Map<CodedTransaction, ReferenceLine>(payouts);
   for (const entry of inOrder) {
-    if (chosen.has(entry)) continue;
+    if (chosen.has(entry) || grouped.has(entry)) continue;
     const groups = new Map<string, ReferenceLine[]>();
     for (const line of reference) {
       if (used.has(line) || near(line, entry) > windowDays) continue;

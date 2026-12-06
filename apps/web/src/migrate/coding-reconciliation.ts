@@ -86,7 +86,7 @@ import type {
 } from "@nzosa/core";
 import { clearCheck } from "../migrate/file-intake.js";
 import { journalLinesFor } from "../daily/balance-diagnostics.js";
-import { linesThatMaySettle, settleInvoicesExactly } from "../daily/reconcile-page.js";
+import { applyPayoutFor, applyPayoutsFromXero, linesThatMaySettle, payoutChargeGroups, settleInvoicesExactly } from "../daily/reconcile-page.js";
 import { accountsForEditing, saveManualJournals, tidyStaleTreatments } from "../books.js";
 import { booksCountry, booksLocale, gstPercent, noSalesTax } from "../country.js";
 import { isUnusedStarterChart } from "../new-books-country.js";
@@ -866,6 +866,8 @@ function compareAfresh() {
     accountMatches: sameAccount,
     aliases: (state.rules as { aliases?: Record<string, string> } | undefined)?.aliases ?? {},
     gstRateOf: ourGstRate,
+    // Stripe's payouts, paired on their charge ids rather than by date.
+    chargeGroups: payoutChargeGroups(),
   });
 
   /**
@@ -1200,10 +1202,14 @@ function xeroSettlesOne(line: ReferenceLine | null | undefined): string[] {
 }
 
 export async function settleInvoicesFromXero(): Promise<number> {
-  if (state.reference.length === 0 || state.ledger.transactions.length === 0) return 0;
+  // Payouts first: their invoices are settled by the payout's own split, from
+  // the part that paid them, not by matching the whole payout to the invoice.
+  // They need only the payouts read from the export, not its coded lines.
+  let settled = await applyPayoutsFromXero();
+  if (state.reference.length === 0 || state.ledger.transactions.length === 0) return settled;
   const { result } = compareWithReference();
-  let settled = 0;
   for (const row of [...result.agreed, ...result.differed, ...result.uncoded]) {
+    if (row.theirs?.payout === true) continue;
     // Several invoices in one deposit, or one payment naming its bill or
     // invoice: both are Xero saying which, and both are settled here when
     // the amounts agree exactly. One-for-one payments were left to be
@@ -3338,7 +3344,16 @@ async function acceptSplitsBulk(
   const mismatchIds = new Set<string>();
   let applied = 0;
 
+  let payouts = 0;
+  // Only this loop's own splits are written back: a payout split along the
+  // way is saved by itself, and the copy taken above predates it.
+  const changed = new Set<string>();
   for (const item of items) {
+    // A payout goes as the payout (see acceptSplit).
+    if (await applyPayoutFor(item.transaction)) {
+      payouts += 1;
+      continue;
+    }
     const mapped: SplitPart[] = [];
     const unmapped: string[] = [];
     const side = item.transaction.amount < 0 ? "purchases" : "sales";
@@ -3367,6 +3382,7 @@ async function acceptSplitsBulk(
 
     const before = splits[item.transaction.id];
     splits[item.transaction.id] = mapped;
+    changed.add(item.transaction.id);
     applied++;
 
     if (items.length === 1) {
@@ -3392,11 +3408,15 @@ async function acceptSplitsBulk(
   }
 
   if (applied === 0) {
+    if (payouts > 0) reclassify();
     redraw("check");
     return;
   }
 
-  state.ledger = { ...state.ledger, splits };
+  state.ledger = {
+    ...state.ledger,
+    splits: { ...(state.ledger.splits ?? {}), ...Object.fromEntries([...changed].map((id) => [id, splits[id]!])) },
+  };
   state.persistent = await savePart(state.ledger);
   if (items.length > 1) {
     await record(
@@ -3499,6 +3519,13 @@ async function acceptCode(
  * the whole thing is refused unless they still sum to the bank line.
  */
 async function acceptSplit(transaction: Transaction, parts: readonly ReferencePart[]): Promise<void> {
+  // A card payout: split as the payout, whose receivable part settles the
+  // invoice. Taken as a plain split, that part was coded to receivables with
+  // no invoice behind it.
+  if (await applyPayoutFor(transaction)) {
+    redraw("check");
+    return;
+  }
   const mapped: SplitPart[] = [];
   const unmapped: string[] = [];
 

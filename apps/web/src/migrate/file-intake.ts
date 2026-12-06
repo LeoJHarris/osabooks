@@ -494,7 +494,7 @@ async function loadEach(
   const settled = await settleInvoicesFromXero();
   if (settled > 0) {
     say(
-      `${settled} deposit${settled === 1 ? "" : "s"} holding several invoice payments ` +
+      `${settled} deposit${settled === 1 ? "" : "s"} holding several invoice payments, or card payouts, ` +
         `settled as Xero recorded them.`,
     );
   }

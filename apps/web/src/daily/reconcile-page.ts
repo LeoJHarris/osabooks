@@ -1,4 +1,4 @@
-import { businessOf, isCostType, canonicalType } from "@nzosa/core";
+import { businessOf, heldByLock, isCostType, canonicalType } from "@nzosa/core";
 import { keepAsCustomerCredit } from "./invoices.js";
 import { accountingLines, exchangeAccounts } from "../fx-books.js";
 import { changesByLine } from "../events.js";
@@ -1055,6 +1055,64 @@ function payoutsToApply(): PayoutTransfer[] {
 }
 
 /**
+ * Payouts split as Xero recorded them, without waiting for the button.
+ *
+ * Run when the export or the bank lines arrive, as invoices are settled from
+ * Xero then too: the charge id says exactly which rows a payout is, so there
+ * is nothing to guess. Until now it waited for "Split" on Reconcile, and in
+ * the meantime a rule suggested the whole payout as sales and Coding
+ * reconciliation could accept it to receivables with no invoice.
+ *
+ * Only lines nobody has decided -- not confirmed, matched, a transfer or
+ * split already -- outside the locks, and only where every invoice the payout
+ * names is here and still owes what its part pays. The rest stay on the
+ * banner, for a person.
+ */
+export async function applyPayoutsFromXero(): Promise<number> {
+  if ((state.ledger.payouts ?? []).length === 0) return 0;
+  const overrides = state.ledger.overrides ?? {};
+  const matches = state.ledger.invoiceMatches ?? {};
+  const transfers = state.ledger.transfers ?? {};
+  const balances = invoiceBalanceMap();
+  const owing = new Map(
+    invoicesInPlay()
+      .filter((i) => i.kind === "sales")
+      .map((i) => [i.number.trim().toLowerCase(), balances.get(documentKey(i))?.remaining ?? i.total]),
+  );
+  let done = 0;
+  for (const { payouts, transaction } of payoutsToApply()) {
+    if (overrides[transaction.id]?.confirmed === true) continue;
+    if (transaction.id in matches || transaction.id in transfers) continue;
+    if (heldByLock(state.ledger.lockDates, state.ledger.entities, transaction)) continue;
+    const payable = payouts.every((payout) => {
+      const invoice = payout.invoices[0];
+      const paying = payout.parts.filter((p) => /receivable/i.test(p.account)).reduce((sum, p) => sum + p.amount, 0);
+      if (paying === 0) return true;
+      if (invoice === undefined) return false;
+      return (owing.get(invoice.trim().toLowerCase()) ?? 0) >= paying;
+    });
+    if (!payable) continue;
+    await applyPayout(payouts, transaction);
+    done += 1;
+  }
+  if (done > 0) redraw("reconcile");
+  return done;
+}
+
+/** The payout a bank line is, split as Xero recorded it; false when it is not one. */
+export async function applyPayoutFor(transaction: Transaction): Promise<boolean> {
+  const found = payoutMatches().find((m) => m.transaction.id === transaction.id);
+  if (found === undefined) return false;
+  await applyPayout(found.payouts, transaction);
+  return true;
+}
+
+/** Bank lines that are payouts, to the charge ids each holds: for Coding reconciliation. */
+export function payoutChargeGroups(): Map<string, string[]> {
+  return new Map(payoutMatches().map((m) => [m.transaction.id, m.payouts.map((p) => p.reference)]));
+}
+
+/**
  * Turn one payout into a split on its bank line.
  *
  * Each part keeps the account the export gave it, and the part that clears the
@@ -1238,6 +1296,21 @@ async function applyAllPayouts(button: HTMLButtonElement): Promise<void> {
     w.payouts.some((p) => p.invoices.length > 0),
   ).length;
   const shared = waiting.filter((w) => w.payouts.length > 1).length;
+  // Lines already confirmed some other way -- most often the whole payout to
+  // receivables from the imported coding, with no invoice -- are named, since
+  // splitting them changes what was confirmed.
+  const overrides = state.ledger.overrides ?? {};
+  const confirmed = waiting.filter((w) => overrides[w.transaction.id]?.confirmed === true);
+  const confirmedSaid =
+    confirmed.length === 0
+      ? ""
+      : `${confirmed.length} of them ${confirmed.length === 1 ? "is" : "are"} already confirmed, and will be split instead:\n` +
+        confirmed
+          .slice(0, 12)
+          .map((w) => `  ${w.transaction.date}  ${formatAmount(w.transaction.amount)}  as ${overrides[w.transaction.id]?.code ?? ""}`)
+          .join("\n") +
+        (confirmed.length > 12 ? `\n  and ${confirmed.length - 12} more` : "") +
+        "\n\n";
   // Asked on the page: a browser that answers confirm() by itself refused the
   // split without a word.
   const ok = await askOnPage(
@@ -1247,6 +1320,7 @@ async function applyAllPayouts(button: HTMLButtonElement): Promise<void> {
         ? `${shared} arrived as one transfer covering several charges.\n`
         : "") +
       "Fees go to the fee account named in the export and surcharges to sales.\n\n" +
+      confirmedSaid +
       "Each bank line keeps its total.",
     `Split ${waiting.length}`,
     "Not now",

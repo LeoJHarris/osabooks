@@ -1,4 +1,4 @@
-import { isCostOfSalesType, canonicalType, invoiceTaxShares, isProfitAndLossType } from "@nzosa/core";
+import { isCostOfSalesType, canonicalType, invoiceTaxShares, isProfitAndLossType, matchPayoutTransfers } from "@nzosa/core";
 import { redraw, showPage } from "./app.js";
 import { filedByPeriod, filedKey, sameRegistration,
   betweenEntityJournals,
@@ -267,10 +267,29 @@ export function sameEntityBanks(account: string): { accounts: Set<string>; scope
  */
 export function ruleCaution(one: Suggestion): string | undefined {
   if (one.confirmed || one.code === null || one.code === "") return undefined;
+  // A payout in Xero's export is the invoice payment, surcharge and fee, not
+  // one account: a rule naming Stripe offered the whole of it as sales.
+  if (payoutLineIds().has(one.transaction.id) && (state.ledger.splits ?? {})[one.transaction.id] === undefined) {
+    return "A card payout in Xero's export: split it into the invoice payment, surcharge and fee rather than coding it to one account.";
+  }
   const code = splitAccountLabel(one.code).code;
   const account = state.chart.find((a) => a.code.trim() === code);
   if (account === undefined) return undefined;
   return directionCaution(one.transaction.amount > 0 ? "money in" : "money out", account.type);
+}
+
+let payoutIdsCache: { ledger: unknown; ids: Set<string> } | null = null;
+
+/** Bank lines that are payouts described in Xero's export (see `matchPayoutTransfers`). */
+export function payoutLineIds(): Set<string> {
+  if (payoutIdsCache !== null && payoutIdsCache.ledger === state.ledger) return payoutIdsCache.ids;
+  const payouts = state.ledger.payouts ?? [];
+  const ids =
+    payouts.length === 0
+      ? new Set<string>()
+      : new Set(matchPayoutTransfers({ payouts, transactions: state.ledger.transactions }).map((m) => m.transaction.id));
+  payoutIdsCache = { ledger: state.ledger, ids };
+  return ids;
 }
 
 export function transferSuggestions(): Set<string> {
