@@ -98,6 +98,19 @@ export function overlapWithBank(): { account: string; from: IsoDate; lines: numb
   return [...over].map(([account, lines]) => ({ account, from: firstBank.get(account) as IsoDate, lines }));
 }
 
+/**
+ * Lines Xero has before the cut-off that are already in OsaBooks, dated a day
+ * apart (Stripe's days differ between the two), said with how each was known.
+ */
+function alreadyHereSaid(plan: XeroAccountPlan): string {
+  if (plan.alreadyHere.length === 0) return "";
+  const shown = plan.alreadyHere
+    .map((m) => `${SAID_DATE(m.line.date)} ${m.line.otherParty || m.line.particulars} ${(m.line.amount / 100).toFixed(2)}: ${m.why}`)
+    .join("; ");
+  const n = plan.alreadyHere.length;
+  return `. ${n} line${n === 1 ? " is" : "s are"} already in OsaBooks, where Stripe dates them up to a day later, so not taken (${shown})`;
+}
+
 const WARNING =
   "Only for an account whose every bank line was reconciled in Xero. Xero's export holds only what was " +
   "reconciled there: a line still waiting on Xero's Reconcile screen is in no export, so it would be missing " +
@@ -221,14 +234,17 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
       plan.xeroName,
       `${plan.inFile}, ${SAID_DATE(plan.first)} to ${SAID_DATE(plan.last)}`,
       plan.bankFrom === "" ? "none" : `from ${SAID_DATE(plan.bankFrom)}`,
-      plan.take.length === 0
-        ? plan.bankFrom !== ""
-          ? "nothing: the bank's lines cover it"
-          : "nothing in the books' years"
+      (plan.take.length === 0
+        ? plan.alreadyHere.length > 0
+          ? "nothing"
+          : plan.bankFrom !== ""
+            ? "nothing: the bank's lines cover it"
+            : "nothing in the books' years"
         : `${plan.take.length} line${plan.take.length === 1 ? "" : "s"}, ${SAID_DATE(plan.take[0]?.date ?? "")} to ` +
           `${SAID_DATE(plan.take[plan.take.length - 1]?.date ?? "")}` +
           (plan.bankFrom !== "" ? " (the bank's from then)" : "") +
-          (plan.alreadyFromXero > 0 ? `; ${plan.alreadyFromXero} already taken, not taken twice` : ""),
+          (plan.alreadyFromXero > 0 ? `; ${plan.alreadyFromXero} already taken, not taken twice` : "")) +
+        alreadyHereSaid(plan),
     ];
     tr.append(tickCell);
     for (const text of cells) {
