@@ -4541,20 +4541,20 @@ function wireAiButton(): void {
                 // than one each, and it refills only when the owner says. Kept
                 // short: the demo's books are invented, so there is nothing
                 // here a visitor needs warning about before pressing it.
-                // The model named as the key has it, so the wording follows
-                // the key rather than going stale when the model changes.
-                `You can try AI Suggestions using a paid key, currently set up with ${modelName(shared.model)}, `
+                // Gemini, not the model: the model behind the key changes and
+                // its name went stale on the page.
+                "You can try AI Suggestions using a paid key with Google's Gemini, "
               : // A downloaded copy, and books kept in the browser, share one allowance.
                 aiRoute() === "folder" || aiRoute() === "demo"
                 ? // Named by the host it is on: a local or self-hosted copy is
                   // not osabooks.app, and saying so would be wrong there.
                   "AI suggestions: no key on these books, so they can use a shared key belonging to whoever " +
-                  `runs ${/(^|\.)osabooks\.app$/.test(location.hostname) ? "osabooks.app" : "this site"} — ${shared.model || "a flash model"}, with ` +
+                  `runs ${/(^|\.)osabooks\.app$/.test(location.hostname) ? "osabooks.app" : "this site"}, using Google's Gemini, with ` +
                   `${shared.left} transactions left in one allowance shared by everybody ` +
                   "without a key, asked twenty at a time. What you send goes to Google through " +
                   "their account, so add a key of your own for a client's books. "
                 : "You can try AI suggestions without a key of your own. This site offers a shared one — " +
-                  `${shared.model || "a flash model"}, ${shared.left} transactions left on ` +
+                  `using Google's Gemini, ${shared.left} transactions left on ` +
                   "your account — asked twenty at a time. What you send goes to Google under " +
                   "the site owner's account, so add a key of your own for a client's books. ",
           ),
@@ -4885,12 +4885,3 @@ async function keepOurCoding(transaction: Transaction, code: string): Promise<vo
   redraw("check");
 }
 
-/** `gemini-3.6-flash` as `Gemini 3.6 Flash`, for saying which model a key uses. */
-function modelName(model: string): string {
-  if (model.trim() === "") return "a Gemini Flash model";
-  return model
-    .split(/[-_\s]+/)
-    .filter((word) => word !== "")
-    .map((word) => (/^[a-z]/.test(word) ? word[0]!.toUpperCase() + word.slice(1) : word))
-    .join(" ");
-}
