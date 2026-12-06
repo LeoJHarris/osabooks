@@ -166,10 +166,31 @@ export function renderMigration(): void {
 
   steps.forEach((step, index) => {
     if (index < reached) body.append(summary(step, held));
-    else if (index === reached) body.append(question(index + 1, step, held));
+    else if (index === reached) body.append(withBack(question(index + 1, step, held), steps[index - 1]));
   });
 
   if (held.at !== undefined) body.append(startAgain());
+}
+
+/**
+ * A way back to the question before, on the card itself.
+ *
+ * "Change" on each answered line above already does it, but it reads as
+ * changing an answer rather than going back, and the only button on the card
+ * was Start again. A card with its own Back (the walk through the rest of
+ * the set-up, past its first step) keeps that one.
+ */
+function withBack(box: HTMLElement, previous: Step | undefined): HTMLElement {
+  if (previous === undefined) return box;
+  // The card's own row of buttons, not one inside a panel it borrowed.
+  const inner = box.lastElementChild;
+  const rows = [...(inner?.children ?? [])].filter((e): e is HTMLElement => e instanceof HTMLElement && e.classList.contains("migration-actions"));
+  const row = rows[rows.length - 1];
+  if (row !== undefined && [...row.querySelectorAll("button")].some((b) => b.textContent === "Back")) return box;
+  const back = button("Back", () => answer({ at: previous }));
+  if (row !== undefined) row.append(back);
+  else inner?.append(actions(back));
+  return box;
 }
 
 /**
@@ -1875,10 +1896,6 @@ function filesQuestion(number: number, held: Onboarding): HTMLElement {
       // Under the list of what to get, rather than above it: there is nothing
       // to drop until you have read what to export.
       dropZone(),
-      folded(
-        "The full Xero guide: what to finish first, what to export, how to check the figures",
-        xeroGuide(held),
-      ),
     );
   } else {
     inner.append(
@@ -2149,12 +2166,15 @@ function guidance(what: string, held: Onboarding): HTMLElement | null {
     );
     return wrap;
   }
+  const starter = isStarterChart(state.chart, booksCountry().id);
   wrap.append(
     advice(
       "These are the accounts you reconcile transactions to. " +
-        (isStarterChart(state.chart, booksCountry().id)
+        (starter
           ? "A standard chart of accounts is preloaded, for example:"
-          : "These books have their chart of accounts, for example:"),
+          : held.source === "xero" || held.source === "sheet"
+            ? `Your chart of accounts from ${previousSystem()} is in: ${state.chart.length} accounts, for example:`
+            : "These books have their own chart of accounts, for example:"),
     ),
   );
 
@@ -2172,13 +2192,20 @@ function guidance(what: string, held: Onboarding): HTMLElement | null {
   }
   wrap.append(examples);
 
+  // Once their own chart is in, the starter chart's invitation to import one
+  // read as if the import had not worked.
   wrap.append(
-    advice(
-      "If you would like to add more, or import a chart of accounts, you can do it here now " +
-        "or at any time in the future.",
-      "There is no need to enter bank accounts or credit cards on the chart of accounts. " +
-        "They are picked up from your transactions.",
-    ),
+    starter
+      ? advice(
+          "If you would like to add more, or import a chart of accounts, you can do it here now " +
+            "or at any time in the future.",
+          "There is no need to enter bank accounts or credit cards on the chart of accounts. " +
+            "They are picked up from your transactions.",
+        )
+      : advice(
+          "Nothing more to do on this step. Accounts can be added or changed on the Chart of " +
+            "accounts page at any time; Review opens it.",
+        ),
   );
   return wrap;
 }
@@ -2244,7 +2271,14 @@ function checklistQuestion(number: number, held: Onboarding): HTMLElement {
 
   const place = document.createElement("p");
   place.className = "migration-place";
-  place.textContent = `Step ${where + 1} of ${total}` + (step.optional === true ? " · optional" : "");
+  place.textContent = `Step ${where + 1} of ${total}`;
+  if (step.optional === true && !step.done) {
+    box.classList.add("optional");
+    const badge = document.createElement("span");
+    badge.className = "migration-optional-badge";
+    badge.textContent = "Optional";
+    place.append(" ", badge);
+  }
   if (step.done) {
     // Plain to see: the card turns green with a tick for its number, and a
     // badge says so beside the count, rather than a small tick at its end.
@@ -2365,8 +2399,9 @@ function doneQuestion(number: number, held: Onboarding): HTMLElement {
     );
   }
 
+  inner.append(advice(...points));
+  if (fromXero) inner.append(folded("How to check the new books against Xero, and what changes after", xeroChecks()));
   inner.append(
-    advice(...points),
     actions(
       button("Continue to Initial set-up →", () => showPage("setup", "top"), true),
       ...(several ? [button("Entities & accounts", () => showPage("entities"))] : []),
@@ -2652,7 +2687,14 @@ function table(head: readonly string[], rows: readonly (readonly string[])[]): H
  * report hangs on, what to finish in Xero first, and how to prove the figures
  * arrived intact before Xero stops being the record.
  */
-function xeroGuide(held: Onboarding): HTMLElement {
+/**
+ * How to prove the new books agree with Xero, and what changes after.
+ *
+ * What was left of "the full Xero guide" once Start here asked for the rest
+ * itself: what to finish first and what to export are on the files step, and
+ * the guide said them a second time in other words.
+ */
+function xeroChecks(): HTMLElement {
   const guide = document.createElement("div");
   guide.className = "migration-guide";
   const add = (tag: "h3" | "h4" | "p", text: string): void => {
@@ -2670,71 +2712,7 @@ function xeroGuide(held: Onboarding): HTMLElement {
     guide.append(list);
   };
 
-  add(
-    "p",
-    "Xero stays the record until the checks at the end of this agree. Keep it open until " +
-      "they do.",
-  );
-
-  add("h4", "1. Pick a conversion date");
-  if (held.startDate !== undefined) {
-    add("p", `You chose ${held.startDate}. Run the Xero reports below for the day before it.`);
-  }
-  add(
-    "p",
-    `The day OsaBooks takes over. The first day of a financial year (${yearStartSaid()} for most) is the ` +
-      `cleanest: the whole year's reports, depreciation and ${taxReturnWord()} then come from one system, ` +
-      "and the opening balances are year-end figures your accountant has already signed off.",
-  );
-  add(
-    "p",
-    `You can also start part way through a year. Choose the first day of a ${gstPeriodWord()}, so ` +
-      "no return is split between two systems, and load the year so far as coded history.",
-  );
-
-  add("h4", "2. Export from Xero");
-  add(
-    "p",
-    "Export each of these as CSV or Excel. The chart of accounts and the account transactions " +
-      "are enough to start; each of the others fills in more of the books, and Setup ticks " +
-      "each one off as it arrives. Run the trial balance dated the year end before the books " +
-      "start, with all columns selected and Compare with set to 4 years.",
-  );
-  guide.append(
-    table(
-      ["Export", "Where in Xero", "What it gives OsaBooks"],
-      xeroMigrationFiles().map((f) => [f.have ? `✓ ${f.what}` : f.what, f.where, f.why]),
-    ),
-  );
-  add(
-    "p",
-    "Bank transactions do not come from Xero. OsaBooks reads them from the bank itself, through " +
-      "a bank feed or the bank's own CSV exports, so they are the bank's record rather than " +
-      "Xero's copy of it.",
-  );
-
-  add("h4", "3. Load the files");
-  add(
-    "p",
-    "Drop them on Initial set-up all at once, with your bank's exports. Each file is recognised and " +
-      "sorted before it is read (bank statements first, then the chart and account " +
-      "transactions, then journals, invoices and assets, and the trial balance last), so the " +
-      "order you pick them in does not matter.",
-  );
-  add("p", "Loading them one at a time on their own pages works too. Two orders matter there:");
-  items("ul", [
-    "The chart of accounts before the trial balance. A trial balance read first recognises " +
-      "none of its account codes, and the opening balances land under names nothing else uses.",
-    "Bank transactions and the chart before linking bank accounts on Entities & accounts, " +
-      "because the link joins the two.",
-  ]);
-  add(
-    "p",
-    "Afterwards, link each bank account in the chart to the account the bank import found, " +
-      "on Entities & accounts. Setup lists it as a step of its own.",
-  );
-
-  add("h4", "4. Check the conversion");
+  add("h4", "Check the conversion");
   add(
     "p",
     "Before trusting the new books, prove they agree with the old ones. Run each Xero report " +
@@ -2790,7 +2768,7 @@ function xeroGuide(held: Onboarding): HTMLElement {
     ),
   );
 
-  add("h4", "5. After the conversion date");
+  add("h4", "After the conversion date");
   items("ul", [
     "Code new transactions in OsaBooks only. Entering them in both is how the two drift apart " +
       "without anybody noticing.",

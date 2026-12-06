@@ -1057,6 +1057,47 @@ function compareAfresh() {
 }
 
 /** How many lines the page is still asking about, or 0 with nothing to compare. */
+/**
+ * The lines coded here exactly as the other system coded them, accepted in
+ * one go: the button on this page, and on its step in Start here.
+ */
+function agreedBar(agreedToConfirm: ReturnType<typeof compareWithReference>["agreedToConfirm"], after?: () => void): HTMLElement | null {
+  if (agreedToConfirm.length === 0) return null;
+  const bar = document.createElement("div");
+  bar.className = "check-agree-confirm";
+  const accept = document.createElement("button");
+  accept.type = "button";
+  accept.className = "primary";
+  accept.textContent = `Accept the ${agreedToConfirm.length} that agree with ${imported()} (recommended)`;
+  accept.addEventListener("click", () => {
+    accept.disabled = true;
+    accept.classList.add("working");
+    void acceptCodesBulk(
+      agreedToConfirm.map((r) => ({
+        transaction: r.transaction,
+        code: r.ours ?? "",
+        kind: "agreed",
+      })),
+    ).then(() => after?.());
+  });
+  bar.append(
+    accept,
+    note(
+      `${agreedToConfirm.length} line${agreedToConfirm.length === 1 ? " is" : "s are"} suggested ` +
+        "here exactly as the file coded them, but not yet confirmed on Reconcile. Accepting " +
+        "confirms them as they are. Splits, GST rate differences, invoice payments and " +
+        "transfers are left for you.",
+    ),
+  );
+  return bar;
+}
+
+/** For the Coding reconciliation step in Start here. */
+export function agreedLinesBar(after: () => void): HTMLElement | null {
+  if (state.reference.length === 0 || state.ledger.transactions.length === 0) return null;
+  return agreedBar(compareWithReference().agreedToConfirm, after);
+}
+
 export function codingReconciliationWaiting(): number {
   if (state.reference.length === 0 || state.ledger.transactions.length === 0) return 0;
   const { splitsToDo, differed, adoptable, gstFlags, agreedToConfirm, transferDiffers, fileSaysTransfer } =
@@ -1351,35 +1392,8 @@ export function renderCheck(): void {
   }
   body.append(summary);
 
-  if (agreedToConfirm.length > 0) {
-    const bar = document.createElement("div");
-    bar.className = "check-agree-confirm";
-    const accept = document.createElement("button");
-    accept.type = "button";
-    accept.className = "primary";
-    accept.textContent = `Accept the ${agreedToConfirm.length} that agree with ${imported()} (recommended)`;
-    accept.addEventListener("click", () => {
-      accept.disabled = true;
-      accept.classList.add("working");
-      void acceptCodesBulk(
-        agreedToConfirm.map((r) => ({
-          transaction: r.transaction,
-          code: r.ours ?? "",
-          kind: "agreed",
-        })),
-      );
-    });
-    bar.append(
-      accept,
-      note(
-        `${agreedToConfirm.length} line${agreedToConfirm.length === 1 ? " is" : "s are"} suggested ` +
-          "here exactly as the file coded them, but not yet confirmed on Reconcile. Accepting " +
-          "confirms them as they are. Splits, GST rate differences, invoice payments and " +
-          "transfers are left for you.",
-      ),
-    );
-    body.append(bar);
-  }
+  const bar = agreedBar(agreedToConfirm);
+  if (bar !== null) body.append(bar);
 
   body.append(
     note(

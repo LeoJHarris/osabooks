@@ -2,7 +2,7 @@ import { looksLikeBankFile } from "../daily/bank-columns.js";
 import { chosenStartDate } from "./onboarding-state.js";
 import { documentKey, filedKey, isCreditNote, sameRegistration, storedFor, xeroNumberOf } from "@nzosa/core";
 import { redraw, showPage } from "../app.js";
-import { asCsvText, invoiceBalanceMap, recomputeVariance, saveManualJournals, record, syncExpenseClaims } from "../books.js";
+import { asCsvText, booksStartKnown, invoiceBalanceMap, invoicesInPlay, recomputeVariance, saveManualJournals, record, syncExpenseClaims } from "../books.js";
 import { checkBankBalances, handleFiles } from "../daily/bank-import.js";
 import { loadOpeningBalances } from "../daily/opening-balances.js";
 import { loadXeroBankAccounts } from "../daily/entities.js";
@@ -36,7 +36,7 @@ import {
   validateInvoices,
   xeroHistoryWorthKeeping,
 } from "@nzosa/core";
-import type { Identified, Journal } from "@nzosa/core";
+import type { Identified, Invoice, Journal } from "@nzosa/core";
 
 /**
  * Taking whatever the old system produced, in one go.
@@ -341,10 +341,13 @@ async function loadEach(
     "trial-balance": 0.5,
     "journal-report": 1,
     "general-ledger-detail": 1,
+    // The aged lists before the invoices and bills: they say which of those
+    // dated before the books start were still open, so a file of every bill
+    // ever can be loaded and the ones paid before the start are left out.
+    "aged-detail": 1.5,
     invoices: 2,
     allocations: 2,
     "fixed-assets": 2,
-    "aged-detail": 2,
   };
   rest.sort((a, b) => (ORDER[a.identified.kind] ?? 2) - (ORDER[b.identified.kind] ?? 2));
 
@@ -746,6 +749,7 @@ export async function loadInvoices(file: File): Promise<string> {
     .filter((x) => x !== "")
     .join(" and ");
   const issues = validateInvoices(parsed.invoices);
+  const early = earlyDocumentsSaid(parsed.invoices);
   state.invoiceMessage =
     issues.length > 0
       ? `${what} loaded. ${issues.length} look wrong: ` + issues.slice(0, 3).map((i) => i.message).join("; ")
@@ -759,7 +763,45 @@ export async function loadInvoices(file: File): Promise<string> {
     (settled > 0 ? ` ${settled} payment${settled === 1 ? "" : "s"} matched as Xero recorded them.` : "") +
     (credited > 0 ? ` ${credited} credit note${credited === 1 ? "" : "s"} put against the document ${credited === 1 ? "it credits" : "they credit"}.` : "") +
     (newContacts > 0 ? ` ${newContacts} ${bills > 0 && sales === 0 ? "vendor" : bills === 0 ? "customer" : "customer and vendor"} record${newContacts === 1 ? "" : "s"} added.` : "");
-  return (issues.length > 0 ? `${what}; ${issues.length} look wrong, see Invoices.` : `${what}.`) + paid;
+  if (early !== "") state.invoiceMessage = `${state.invoiceMessage} ${early}`;
+  return (issues.length > 0 ? `${what}; ${issues.length} look wrong, see Invoices.` : `${what}.`) + paid + (early === "" ? "" : ` ${early}`);
+}
+
+/**
+ * What became of the documents in the file dated before the books start.
+ *
+ * All of them can be exported, paid or not: with the aged receivables or
+ * payables as at the day before loaded, those not on it were settled before
+ * the books began and are left out (`documentsInPlay`), and this says how
+ * many. Without that list nothing says which were paid then -- Xero's export
+ * has what is paid now, not when -- so it asks for the list.
+ */
+function earlyDocumentsSaid(loaded: readonly Invoice[]): string {
+  const start = booksStartKnown();
+  if (start === undefined) return "";
+  const inPlay = new Set(invoicesInPlay().map((i) => documentKey(i)));
+  const out: string[] = [];
+  for (const kind of ["sales", "purchase"] as const) {
+    const early = loaded.filter((i) => i.kind === kind && i.issued < start);
+    if (early.length === 0) continue;
+    const words = kind === "purchase" ? ["bill", "bills", "Aged Payables Detail"] : ["invoice", "invoices", "Aged Receivables Detail"];
+    const listed = (state.ledger.openingDocuments ?? []).some((list) => list.kind === kind);
+    if (listed) {
+      const left = early.filter((i) => !inPlay.has(documentKey(i))).length;
+      if (left > 0) {
+        out.push(
+          `${left} ${left === 1 ? words[0] : words[1]} dated before the books start ${left === 1 ? "is" : "are"} left out: ` +
+            `not on the ${words[2]}, so settled before then.`,
+        );
+      }
+    } else {
+      out.push(
+        `${early.length} ${early.length === 1 ? words[0] : words[1]} ${early.length === 1 ? "is" : "are"} dated before the books start. ` +
+          `Load the ${words[2]} as at the day before, so the ones already paid then are left out.`,
+      );
+    }
+  }
+  return out.join(" ");
 }
 
 /**

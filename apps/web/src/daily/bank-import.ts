@@ -6,7 +6,7 @@ import { morningChoice } from "../nightly-ui.js";
 import type { Morning } from "../nightly.js";
 import { PreviousSystem, previousSystem } from "../modules.js";
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, asCsvText, bankLabel, ensureDefaultEntity, reclassify, settleBankOpeningBalances } from "../books.js";
+import { accountsForEditing, asCsvText, bankLabel, booksStartKnown, ensureDefaultEntity, reclassify, settleBankOpeningBalances } from "../books.js";
 import { bankConvertPanel } from "./bank-convert-prompt.js";
 import { balanceMovementSection, openingBalancesFromFeed, renderBalanceChecks } from "../daily/opening-balances.js";
 import type { RuleFileShape } from "../rules-ui.js";
@@ -1130,6 +1130,9 @@ function fillFeed(body: HTMLElement, status: FeedStatus | null): void {
     body.append(failed);
   }
 
+  const short = feedHistoryShort();
+  if (short !== null) body.append(short);
+
   const auto = document.createElement("label");
   auto.className = "feed-auto";
   const box = document.createElement("input");
@@ -1158,6 +1161,53 @@ function fillFeed(body: HTMLElement, status: FeedStatus | null): void {
 
   body.append(accountMappingSection(status.accounts));
   body.append(justBeforeSection(status.accounts ?? {}));
+}
+
+/**
+ * Accounts whose feed does not reach back to the day the books start.
+ *
+ * A bank feed brings only as much history as the bank gives it -- often a
+ * year or two, and it differs by bank -- so books started earlier than that
+ * are short of lines with nothing to say so. Judged on each account's own
+ * earliest feed line, not a fixed number of years, and only where nothing
+ * else (a statement file) already reaches back before it.
+ */
+export function feedHistoryShort(): HTMLElement | null {
+  const start = booksStartKnown();
+  if (start === undefined || start === "") return null;
+  const firstFeed = new Map<string, string>();
+  const firstAny = new Map<string, string>();
+  for (const t of state.ledger.transactions) {
+    const any = firstAny.get(t.account);
+    if (any === undefined || t.date < any) firstAny.set(t.account, t.date);
+    if (t.source?.importer !== "akahu") continue;
+    const feed = firstFeed.get(t.account);
+    if (feed === undefined || t.date < feed) firstFeed.set(t.account, t.date);
+  }
+  const day = (iso: string): string =>
+    new Date(`${iso}T00:00:00`).toLocaleDateString(booksLocale(), { day: "numeric", month: "short", year: "numeric" });
+  // A month's grace: a new account's first line is seldom on the first day.
+  const grace = new Date(`${start}T00:00:00Z`);
+  grace.setUTCDate(grace.getUTCDate() + 31);
+  const late = grace.toISOString().slice(0, 10);
+  const short = [...firstFeed]
+    .filter(([account, feed]) => feed > late && (firstAny.get(account) ?? feed) >= feed)
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (short.length === 0) return null;
+  const wrap = document.createElement("div");
+  wrap.className = "variance-problems feed-history-short";
+  const said = document.createElement("p");
+  said.textContent =
+    `These books start ${day(start)}, but the bank feed goes back only so far. ` +
+    "Import the bank's statement files for the days before the feed's first line:";
+  const list = document.createElement("ul");
+  for (const [account, feed] of short) {
+    const item = document.createElement("li");
+    item.textContent = `${bankLabel(account)}: the feed starts ${day(feed)}`;
+    list.append(item);
+  }
+  wrap.append(said, list);
+  return wrap;
 }
 
 /**

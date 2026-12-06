@@ -27,8 +27,10 @@ import {
   wipe,
 } from "../books.js";
 import {
+  agreedLinesBar,
   applyChartColumns,
   codingMatches,
+  codingReconciliationWaiting,
   ruleSuggestions,
   unmatchedCodingNames,
 } from "../migrate/coding-reconciliation.js";
@@ -69,7 +71,7 @@ import { taxYearEndSaid, taxYearOf, taxYearStart } from "../tax-year.js";
 import { DEMO_SEEDED, ensureBetweenAccounts, markDemoSeeded, persistRules, record } from "../books.js";
 import { isDemoBuild } from "../ai-consent.js";
 import { savePart } from "../store.js";
-import { anyModuleOn, applyModules, moduleOn, modulesHere, modulesPanel } from "../modules.js";
+import { anyModuleOn, applyModules, moduleOn, modulesHere, modulesPanel, previousSystem } from "../modules.js";
 import { booksStartDate, chosenStartDate, forgetOnboarding, onboarding, rememberSource, sourceForTheseBooks } from "./onboarding-state.js";
 import { xeroAgentPrompt } from "./xero-agent-prompt.js";
 import { booksLocale, moneyPlaces } from "../country.js";
@@ -598,14 +600,14 @@ export function xeroMigrationFiles(): SourceFile[] {
     },
     {
       what: "Invoices",
-      where: "Sales → Invoices → All → Export, from the date of the oldest invoice still unpaid when the books start (all dates when they start with the business)",
+      where: "Sales → Invoices → All → Export, all dates (with the Aged Receivables Detail loaded, those paid before the books start are left out)",
       why: "Accrual income & receipt allocations",
       have: (led.invoices ?? []).some((i) => i.kind === "sales"),
       page: "invoices",
     },
     {
       what: "Bills",
-      where: "Purchases → Bills → All → Export, from the date of the oldest bill still unpaid when the books start (all dates when they start with the business)",
+      where: "Purchases → Bills → All → Export, all dates (with the Aged Payables Detail loaded, those paid before the books start are left out)",
       why: "Accrual expenses, and what each supplier payment paid",
       have: (led.invoices ?? []).some((i) => i.kind === "purchase"),
       page: "invoices",
@@ -633,7 +635,7 @@ export function xeroMigrationFiles(): SourceFile[] {
       page: "entities",
     },
     {
-      what: "Journal report",
+      what: "Journal Report",
       where: "Reporting → All Reports → Journal Report, from the day the books start to today, all columns",
       why: "Accountant year-end journals",
       have: (led.journals ?? []).length > 0,
@@ -1191,6 +1193,34 @@ export function setupSteps(
           })()
         : {}),
     },
+    // Lining up the coding with the file's, as a step: it was only a banner
+    // on Reconcile, met after the walk said the set-up was done. Only with a
+    // coded history loaded; without one there is nothing to line up.
+    ...(state.reference.length > 0 && led.transactions.length > 0
+      ? [
+          ((): SetupStep => {
+            const waiting = codingReconciliationWaiting();
+            const bar = waiting > 0 && contentFor("Coding reconciliation")
+              ? agreedLinesBar(() => {
+                  redraw("migration");
+                  redraw("setup");
+                })
+              : null;
+            return {
+              what: "Coding reconciliation",
+              done: waiting === 0,
+              detail:
+                waiting === 0
+                  ? `Nothing waiting: the coding here and ${previousSystem()}'s are lined up.`
+                  : `${waiting} line${waiting === 1 ? "" : "s"} to resolve. Where OsaBooks codes a line as ` +
+                    `${previousSystem()} did, accept them all at once; where they differ, you choose on the page.`,
+              unlocks: "Reconcile starts from coding that agrees with the books you came from",
+              links: [{ label: waiting === 0 ? "Review" : "Go", page: "check" }],
+              ...(bar !== null ? { extra: bar } : {}),
+            };
+          })(),
+        ]
+      : []),
     {
       what: "Rules",
       done: ((state.rules as RuleFileShape | undefined)?.rules ?? []).length > 0,

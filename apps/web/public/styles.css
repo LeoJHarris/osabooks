@@ -2151,6 +2151,12 @@ details.fold-section > :last-child { margin-bottom: 0; }
 .migration-done-badge { display: inline-block; margin-left: 0.4rem; padding: 0.1rem 0.6rem;
   border-radius: 999px; background: var(--in); color: var(--surface); font-size: 0.8rem; font-weight: 700;
   vertical-align: middle; }
+/* Optional, said the way Done is: a badge and a tint, in amber. */
+.migration-card.optional:not(.done) { border-color: color-mix(in srgb, var(--review) 35%, transparent);
+  background: var(--review-bg); }
+.migration-optional-badge { display: inline-block; margin-left: 0.4rem; padding: 0.1rem 0.6rem;
+  border-radius: 999px; background: var(--review-bg); color: var(--review); font-size: 0.8rem; font-weight: 700;
+  border: 1px solid color-mix(in srgb, var(--review) 45%, transparent); vertical-align: middle; }
 .migration-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
   gap: 0.5rem; margin: 0.5rem 0; }
 .migration-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem;

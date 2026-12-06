@@ -159,6 +159,10 @@ export function renderReconcile(): void {
     return;
   }
 
+  // First: it says not to start yet, which the rest below assumes you have.
+  const codingWarning = codingReconciliationWarning();
+  if (codingWarning) body.append(codingWarning);
+
   const pendingBanner = pendingFeedBanner();
   if (pendingBanner) body.append(pendingBanner);
 
@@ -166,9 +170,6 @@ export function renderReconcile(): void {
   // that might be counted twice is worth knowing about before coding it.
   const unresolved = unresolvedNote();
   if (unresolved) body.append(unresolved);
-
-  const codingWarning = codingReconciliationWarning();
-  if (codingWarning) body.append(codingWarning);
 
   // Payouts before anything else, because coding one as it arrives is the
   // mistake this page is most likely to make: it looks like an ordinary
