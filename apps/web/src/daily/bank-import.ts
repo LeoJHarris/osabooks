@@ -531,7 +531,11 @@ export function mergeIncoming(
 ): { skippedAsRemoved: number } {
   const counts = new Map<string, number>();
   for (const transaction of incoming) {
-    const key = dedupeKey(transaction);
+    // Counted without the occurrence a line arrives with: keyed with it,
+    // rows alike that an importer had already numbered 1, 2, 3 (Xero's five
+    // purchases of 50.00 on one day) each counted as the first, all became 1,
+    // took one id, and all but one were dropped as copies.
+    const key = dedupeKey({ ...transaction, occurrence: 0 });
     const next = (counts.get(key) ?? 0) + 1;
     counts.set(key, next);
     transaction.occurrence = next;
