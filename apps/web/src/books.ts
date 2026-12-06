@@ -1737,6 +1737,32 @@ export function invoiceBalanceMap(): Map<DocumentKey, InvoiceBalance> {
 }
 
 /**
+ * What each document still owes by the answers alone -- what people accepted
+ * and what the accounting system said -- with no matcher's guesses. A payment
+ * Xero names an invoice for is weighed against this: an invoice a guess gave
+ * to the wrong line still owes, as far as Xero is concerned.
+ */
+export function firmInvoiceBalanceMap(): Map<DocumentKey, InvoiceBalance> {
+  const inCurrency = paymentInDocumentCurrency();
+  const firm = coreInvoiceAssignments({
+    invoices: invoicesToMatch(),
+    transactions: state.ledger.transactions,
+    accepted: state.ledger.invoiceMatches ?? {},
+    splits: state.ledger.splits ?? {},
+    guess: false,
+  });
+  return invoiceBalancesFor({
+    invoices: invoicesInPlay(),
+    transactions: state.ledger.transactions,
+    splits: state.ledger.splits ?? {},
+    assignments: firm,
+    credits: state.ledger.creditNotes ?? {},
+    allocations: state.ledger.creditAllocations ?? [],
+    ...(inCurrency !== undefined ? { inCurrency } : {}),
+  });
+}
+
+/**
  * Exchange differences: on each payment of a document in another currency,
  * and on each balance date for a bank account held in one. None for books
  * with nothing foreign, or with no exchange account in the chart yet.

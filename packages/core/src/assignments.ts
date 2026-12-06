@@ -14,7 +14,8 @@ import type { DocumentKey } from "./document-key.js";
  *  1. **What a person accepted.** Recorded, and it wins. Somebody looked.
  *  2. **What a split part says.** A payment divided across several invoices
  *     has answered the question more precisely than any matcher could.
- *  3. **What the matcher found**, for everything still unanswered.
+ *  3. **What the matcher found**, for everything still unanswered: lines
+ *     nobody has answered, against documents the answers have not paid.
  *
  * The second beats the third for a reason that costs money. A payment whose
  * parts each settle an invoice is already assigned; if the matcher is also
@@ -39,6 +40,13 @@ export interface AssignmentOptions {
   /** Assignments a person has accepted, and refusals recorded as empty. */
   accepted: Readonly<Record<string, string>>;
   splits: Splits;
+  /**
+   * False for the answers alone, with no matcher's guesses: what is owed on
+   * each document by what people and the accounting system have said, for
+   * deciding whether a payment the accounting system names can still settle
+   * one that a guess has taken.
+   */
+  guess?: boolean;
 }
 
 export function invoiceAssignments(options: AssignmentOptions): Map<string, DocumentKey> {
@@ -56,17 +64,31 @@ export function invoiceAssignments(options: AssignmentOptions): Map<string, Docu
     if (key !== undefined) settled.set(id, key);
   }
 
-  if (invoices.length > 0) {
-    const found = matchInvoices({
-      invoices,
-      transactions,
-      ...(allocations ? { allocations } : {}),
-    });
-
+  if (invoices.length > 0 && options.guess !== false) {
     const splitAcross = new Set<string>();
     for (const [id, parts] of Object.entries(splits)) {
       if (parts.some((_, i) => answered.has(splitPartId(id, i)))) splitAcross.add(id);
     }
+
+    // The matcher is given only what is still a question: the lines nobody has
+    // answered, and the documents the answers have not already paid. Shown an
+    // answered line, it gave that line's invoice to nothing and then paired the
+    // invoice's own payment elsewhere; shown a paid invoice, it found a second
+    // payment of the same amount and the invoice read as paid twice -- a card
+    // payment accepted against INV-0149, and a transfer the same day naming
+    // INV-0148 guessed to INV-0149 as well.
+    const paidSoFar = new Map<DocumentKey, number>();
+    for (const [id, key] of settled) {
+      const amount = amountOf.get(id);
+      if (amount !== undefined) paidSoFar.set(key, (paidSoFar.get(key) ?? 0) + Math.abs(amount));
+    }
+    const open = invoices.filter((i) => (paidSoFar.get(documentKey(i)) ?? 0) < Math.abs(i.total));
+    const unanswered = transactions.filter((t) => !answered.has(t.id) && !splitAcross.has(t.id));
+    const found = matchInvoices({
+      invoices: open,
+      transactions: unanswered,
+      ...(allocations ? { allocations } : {}),
+    });
 
     for (const match of found.matched) {
       for (const t of match.transactions) {

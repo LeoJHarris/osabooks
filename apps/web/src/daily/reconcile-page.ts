@@ -16,6 +16,7 @@ import {
   codingProgress,
   invoiceAssignments,
   invoiceBalanceMap,
+  firmInvoiceBalanceMap,
   persistRules,
   reclassify,
   reconcileRows,
@@ -88,6 +89,7 @@ import type {
   InvoiceKind,
   Payout,
   PayoutTransfer,
+  ReferencePart,
   RuleSet,
   SplitPart,
   Transaction,
@@ -2549,20 +2551,105 @@ function shareOf(transaction: Transaction, key: DocumentKey): number {
  * line, and what they still owe comes to the payment to the cent; anything
  * less certain is left for a person to match. True when it settled them.
  */
-export async function settleInvoicesExactly(transaction: Transaction, said: readonly string[]): Promise<boolean> {
-  const assigned = invoiceAssignments();
-  if (assigned.has(transaction.id) || (state.ledger.splits ?? {})[transaction.id] !== undefined) return false;
+export async function settleInvoicesExactly(
+  transaction: Transaction,
+  said: readonly string[],
+  paidWith?: readonly ReferencePart[],
+): Promise<boolean> {
+  // Answered already, by a person or by an earlier settling: left as it is.
+  const matches = state.ledger.invoiceMatches ?? {};
+  if ((matches[transaction.id] ?? "") !== "" || (state.ledger.splits ?? {})[transaction.id] !== undefined) return false;
   // Taken off a document by a person (kept as ""): never put back on one by
   // this. The assignments drop a refusal, so it read as never matched, and
   // the next settling from Xero matched it again -- every time the books
   // opened, the coding chosen on Coding reconciliation was overwritten.
-  if ((state.ledger.invoiceMatches ?? {})[transaction.id] === "") return false;
+  if (matches[transaction.id] === "") return false;
+  // A guess is not an answer: Xero naming the invoice replaces it. The guess
+  // paired payments by amount and date alone, and two 150.00 receipts a week
+  // apart went to the invoices either side of the ones Xero paid with them.
+  // Not on a line already confirmed, or in a locked period.
+  const guessed = invoiceAssignments().get(transaction.id);
+  if (guessed !== undefined || paidWith !== undefined) {
+    if ((state.ledger.overrides ?? {})[transaction.id]?.confirmed === true) return false;
+    if (heldByLock(state.ledger.lockDates, state.ledger.entities, transaction)) return false;
+  }
+  // Part invoice payment, part something else: split as Xero split it.
+  if (paidWith !== undefined && paidWith.some((p) => (p.invoice ?? "") === "")) {
+    return settleMixedFromXero(transaction, paidWith);
+  }
   const keys = resolveSettlement(transaction, said);
   if (keys === null) return false;
+  if (keys.length === 1 && keys[0] === guessed) return false;
   // One is a match of its own: the split that settles several needs two parts
   // or more, and given one it did nothing at all.
   if (keys.length === 1) await matchToInvoice(transaction, keys[0] as DocumentKey);
   else await matchToInvoices(transaction, keys);
+  return true;
+}
+
+/**
+ * A deposit that was invoice payments and something else, split the way Xero
+ * recorded it: a part for each payment, settling the invoice it paid, and a
+ * part for each other entry, coded to its account.
+ *
+ * Only where every invoice is found here owing at least its part, and the parts
+ * add up to the deposit to the cent. Anything less is left for a person.
+ */
+async function settleMixedFromXero(transaction: Transaction, paidWith: readonly ReferencePart[]): Promise<boolean> {
+  if (paidWith.reduce((sum, p) => sum + p.amount, 0) !== transaction.amount) return false;
+  const known = knownCodes(state.rules, state.ledger.overrides ?? {});
+  const parts: SplitPart[] = [];
+  const invoiceOf = new Map<number, DocumentKey>();
+  for (const part of paidWith) {
+    if (part.amount === 0) continue;
+    const number = (part.invoice ?? "").trim();
+    if (number !== "") {
+      const keys = resolveSettlement({ ...transaction, amount: part.amount }, [number]);
+      const key = keys?.length === 1 ? keys[0] : undefined;
+      if (key === undefined || [...invoiceOf.values()].includes(key)) return false;
+      const invoice = invoicesInPlay().find((i) => documentKey(i) === key);
+      invoiceOf.set(parts.length, key);
+      parts.push({
+        amount: part.amount,
+        treatment: "standard",
+        side: part.amount > 0 ? "sales" : "purchases",
+        note: `Settles ${documentNumberOf(key)}${invoice ? ` (${invoice.contact})` : ""}, as in Xero`,
+        ...(invoice !== undefined && codeFromInvoice(invoice) !== null ? { code: codeFromInvoice(invoice) as string } : {}),
+      });
+      continue;
+    }
+    const account = part.label || part.code;
+    const code = matchAccountName(account, known) ?? chartLabelFor(account);
+    parts.push({
+      amount: part.amount,
+      note: `${part.description || account}, as in Xero`,
+      ...(code !== null ? { code } : {}),
+      // The rate where Xero gave one; with none, left for a person to say.
+      ...(part.gstRate.trim() !== "" ? gstFor({ gstRate: part.gstRate, hasGst: false }, part.amount) : {}),
+    });
+  }
+  if (parts.length < 2 || invoiceOf.size === 0) return false;
+
+  const before = {
+    split: (state.ledger.splits ?? {})[transaction.id] ?? null,
+    match: (state.ledger.invoiceMatches ?? {})[transaction.id] ?? null,
+    parts: {},
+  };
+  const splits = { ...(state.ledger.splits ?? {}), [transaction.id]: parts };
+  const invoiceMatches = { ...(state.ledger.invoiceMatches ?? {}) };
+  delete invoiceMatches[transaction.id];
+  for (const [index, key] of invoiceOf) invoiceMatches[splitPartId(transaction.id, index)] = key;
+  state.ledger = { ...state.ledger, splits, invoiceMatches };
+  state.persistent = await save(state.ledger);
+  const settled = [...invoiceOf.values()].map(documentNumberOf);
+  await record(
+    "invoiceMatch",
+    `${transaction.date} ${formatAmount(transaction.amount)} split as in Xero, settling ${settled.join(", ")}`,
+    before,
+    { split: parts, matches: [...invoiceOf.values()] },
+    transaction.id,
+  );
+  reclassify();
   return true;
 }
 
@@ -2588,7 +2675,9 @@ export async function settleInvoicesExactly(transaction: Transaction, said: read
 export function resolveSettlement(transaction: Transaction, said: readonly string[]): DocumentKey[] | null {
   if (said.length === 0) return null;
   const invoices = invoicesInPlay();
-  const balances = invoiceBalanceMap();
+  // Owing by the answers alone: Xero's word is weighed against what people and
+  // Xero have said, not against a guess that gave the invoice to another line.
+  const balances = firmInvoiceBalanceMap();
   const owingOn = (invoice: Invoice): number =>
     Math.max(balances.get(documentKey(invoice))?.remaining ?? invoice.total, 0);
   const kind = transaction.amount < 0 ? "purchase" : "sales";

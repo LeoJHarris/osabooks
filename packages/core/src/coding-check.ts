@@ -125,6 +125,14 @@ export interface ReferenceLine {
    * of what the money settled, so the deposit can settle the same invoices.
    */
   settles?: string[];
+  /**
+   * Every entry behind a deposit that was part invoice payment and part
+   * something else -- a $220 invoice and a $20 sale banked together as $240 --
+   * each payment with the invoice it paid. What the deposit is, split the way
+   * the accounting system split it. Only where the entries were combined and
+   * some of them settle invoices.
+   */
+  paidWith?: ReferencePart[];
 }
 
 export interface ReferencePart {
@@ -134,6 +142,8 @@ export interface ReferencePart {
   amount: Cents;
   gstRate: string;
   description: string;
+  /** The invoice this part paid, where it is a payment to receivables or payables. */
+  invoice?: string;
 }
 
 /** The bank's fields on a line, as its statement export names them. */
@@ -1466,6 +1476,11 @@ export function compareCodings(
           .filter((number) => number !== ""),
       ),
     ];
+    const paidWith: ReferencePart[] = found.map((l, i) => {
+      const control = CONTROL.test(l.code) || CONTROL.test(l.label);
+      const number = control ? named(l) : "";
+      return { ...parts[i]!, ...(number !== "" ? { invoice: number } : {}) };
+    });
     return {
       ...principal,
       amount,
@@ -1473,6 +1488,7 @@ export function compareCodings(
       ...(settled && !asPayout ? {} : { parts }),
       ...(asPayout ? { payout: true } : {}),
       ...(settles.length > 0 ? { settles } : {}),
+      ...(settled && !asPayout && settles.length > 0 ? { paidWith } : {}),
     };
   };
 

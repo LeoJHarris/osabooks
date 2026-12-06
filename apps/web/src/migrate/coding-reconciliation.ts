@@ -24,6 +24,8 @@ import {
   accountsFor,
   ensureDefaultEntity,
   invoiceAssignments,
+  invoiceBalanceMap,
+  invoicesToMatch,
   unpairTransfer,
   mapToOurVocabulary,
   persistRules,
@@ -1233,6 +1235,63 @@ function xeroSettlesOne(line: ReferenceLine | null | undefined): string[] {
   return [(line.invoiceNumber ?? "").trim() || (line.reference ?? "").trim()];
 }
 
+/**
+ * Invoices whose balance here is not what Xero says it is: paid in Xero and
+ * still owing here, or paid here twice. Each with the payments Xero recorded
+ * against it, so the line that paid it can be found. Null when they all agree,
+ * or the books have nothing from Xero to say.
+ */
+function invoicesOwingApart(): HTMLElement | null {
+  const allocations = state.ledger.allocations ?? [];
+  const balances = invoiceBalanceMap();
+  const apart = invoicesToMatch()
+    // Imported ones only: one made here has no figure from Xero to differ from.
+    .filter((i) => i.enteredHere !== true && i.status !== "Voided")
+    .map((i) => ({ invoice: i, here: balances.get(documentKey(i))?.remaining ?? i.total }))
+    // Owing more here than in Xero, or paid more than in full. Owing less is
+    // left out: a payment here after the export was taken is not a mistake.
+    .filter(({ invoice, here }) => here > Math.max(invoice.outstanding, 0) || here < 0)
+    .sort((a, b) => a.invoice.issued.localeCompare(b.invoice.issued));
+  if (apart.length === 0) return null;
+  const box = document.createElement("div");
+  box.className = "loose-ends";
+  const head = document.createElement("p");
+  head.className = "loose-ends-title";
+  head.textContent = `${apart.length} invoice${apart.length === 1 ? "" : "s"} not settled here as in ${imported()}`;
+  box.append(
+    head,
+    note(
+      `Loading ${imported()}'s Account Transactions settles each payment against the invoice ${imported()} names. ` +
+        "These are left: find the bank line that paid each on the date shown and match it on Reconcile.",
+    ),
+  );
+  const table = document.createElement("table");
+  table.className = "report-table";
+  const tbody = document.createElement("tbody");
+  for (const { invoice, here } of apart) {
+    const paid = allocations
+      .filter((a) => a.invoiceNumber === invoice.number)
+      .map((a) => `${a.date} ${formatAmount(a.amount)}`)
+      .join(", ");
+    const tr = document.createElement("tr");
+    const cells = [
+      `${invoice.number} ${invoice.contact}`,
+      here < 0 ? `paid twice here (${formatAmount(-here)} over)` : `owing here ${formatAmount(here)}`,
+      `${imported()}: ${invoice.outstanding === 0 ? "paid" : `owing ${formatAmount(invoice.outstanding)}`}`,
+      paid === "" ? "" : `paid ${paid}`,
+    ];
+    for (const text of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  box.append(table);
+  return box;
+}
+
 export async function settleInvoicesFromXero(): Promise<number> {
   // Payouts first: their invoices are settled by the payout's own split, from
   // the part that paid them, not by matching the whole payout to the invoice.
@@ -1240,16 +1299,22 @@ export async function settleInvoicesFromXero(): Promise<number> {
   let settled = await applyPayoutsFromXero();
   if (state.reference.length === 0 || state.ledger.transactions.length === 0) return settled;
   const { result } = compareWithReference();
-  for (const row of [...result.agreed, ...result.differed, ...result.uncoded]) {
-    if (row.theirs?.payout === true) continue;
-    // Several invoices in one deposit, or one payment naming its bill or
-    // invoice: both are Xero saying which, and both are settled here when
-    // the amounts agree exactly. One-for-one payments were left to be
-    // matched by hand, and a bill Xero had numbered like last month's could
-    // not be found at all.
-    const numbers = row.theirs?.settles ?? xeroSettlesOne(row.theirs);
-    if (numbers.length === 0) continue;
-    if (await settleInvoicesExactly(row.transaction, numbers)) settled += 1;
+  // Several invoices in one deposit, or one payment naming its bill or
+  // invoice: both are Xero saying which, and both are settled here when the
+  // amounts agree exactly. One-for-one payments were left to be matched by
+  // hand, and a bill Xero had numbered like last month's could not be found
+  // at all.
+  const said = [...result.agreed, ...result.differed, ...result.uncoded]
+    .filter((row) => row.theirs?.payout !== true)
+    .map((row) => ({ row, numbers: row.theirs?.settles ?? xeroSettlesOne(row.theirs) }))
+    .filter(({ numbers }) => numbers.length > 0);
+  // One payment for one invoice first: each puts the invoice it names back on
+  // its own line, off whichever line a guess had given it to, so a deposit
+  // paying that invoice and another together finds both still owing.
+  const single = ({ row, numbers }: (typeof said)[number]): boolean =>
+    numbers.length === 1 && row.theirs?.paidWith === undefined;
+  for (const { row, numbers } of [...said.filter(single), ...said.filter((one) => !single(one))]) {
+    if (await settleInvoicesExactly(row.transaction, numbers, row.theirs?.paidWith)) settled += 1;
   }
   return settled;
 }
@@ -1450,6 +1515,9 @@ export function renderCheck(): void {
       ),
     );
   }
+
+  const owingApart = invoicesOwingApart();
+  if (owingApart !== null) body.append(owingApart);
 
   // The order is the order somebody should work in.
   //

@@ -165,7 +165,14 @@ export function namesInvoice(text: string, number: string): boolean {
   const digits = splitInvoiceNumber(invoiceNumber)?.digits ?? "";
   if (digits.length < 3) return false;
   const runs: readonly string[] = said.match(/\d+/g) ?? [];
-  return runs.includes(digits);
+  if (runs.includes(digits)) return true;
+  // The prefix written beside the number without its zeros: "Inv148" and
+  // "INV 148" for INV-0148. Only with the prefix there -- a bare "148" is as
+  // likely an amount or part of an account number.
+  const split = splitInvoiceNumber(invoiceNumber);
+  if (split === null || split.prefix.replace(/[^A-Z]/gi, "") === "") return false;
+  const letters = split.prefix.replace(/[^A-Z]/gi, "").toUpperCase();
+  return new RegExp(String.raw`(?:^|[^A-Z])${letters}\s*[-#:]?\s*0*${split.value}(?!\d)`).test(said);
 }
 
 /**
