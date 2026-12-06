@@ -248,7 +248,9 @@ export function aiKeyPanel(options: KeyPanelOptions): HTMLElement {
 function keyEntry(page: PageName, label: string): HTMLElement {
   const input = document.createElement("input");
   input.type = "password";
-  input.autocomplete = "off";
+  // "off" is ignored for a password box: the browser filled a saved login
+  // password in, which then failed as a key. "new-password" keeps it empty.
+  input.autocomplete = "new-password";
   input.placeholder = "Paste the key here";
   input.className = "ai-key-input";
 
@@ -259,21 +261,46 @@ function keyEntry(page: PageName, label: string): HTMLElement {
   save.type = "button";
   save.className = "primary";
   save.textContent = label;
+  // A refused key used to stay in the box as dots, so the next one pasted
+  // went on the end of it and failed too. Typing or pasting a new one clears
+  // the last refusal and makes sure the button can be pressed again.
+  input.addEventListener("input", () => {
+    save.disabled = false;
+    if (trouble.dataset["refused"] === "yes") {
+      trouble.textContent = "";
+      delete trouble.dataset["refused"];
+    }
+  });
   save.addEventListener("click", () => {
     const key = input.value.trim();
-    if (key === "") return;
+    if (key === "") {
+      input.focus();
+      return;
+    }
     save.disabled = true;
+    delete trouble.dataset["refused"];
     trouble.textContent = "Checking the key…";
-    void aiSetKey(key).then((answer) => {
+    const refused = (said: string): void => {
       save.disabled = false;
-      if (!answer.ok) {
-        trouble.textContent = answer.error;
-        return;
-      }
-      // Out of this page the moment it is somewhere better.
       input.value = "";
-      void refreshAiStatus(page);
-    });
+      trouble.dataset["refused"] = "yes";
+      // The provider's refusal ends by sending people here; they are here.
+      const plain = said.replace(/,? and paste it in on AI set-up\.$/, ".");
+      trouble.textContent = `${plain} Paste a different key in the box and press ${label} again.`;
+      input.focus();
+    };
+    aiSetKey(key)
+      .then((answer) => {
+        if (!answer.ok) {
+          refused(answer.error);
+          return;
+        }
+        save.disabled = false;
+        // Out of this page the moment it is somewhere better.
+        input.value = "";
+        void refreshAiStatus(page);
+      })
+      .catch((error: unknown) => refused(`The key could not be checked: ${(error as Error).message ?? String(error)}.`));
   });
 
   const row = document.createElement("div");

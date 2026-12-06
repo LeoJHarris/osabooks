@@ -1,5 +1,6 @@
 import { redraw } from "../app.js";
-import { bankLabel, banks, record } from "../books.js";
+import { bankLabel, banks, gstLookups, linesWithUncodedPart, record, unregisteredCode } from "../books.js";
+import { suggest } from "../reconcile.js";
 import { booksMoney, booksCurrency } from "../country.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
@@ -53,6 +54,44 @@ function dayOf(at: string): string {
   return Number.isNaN(when.getTime()) ? at.slice(0, 10) : localToday(when);
 }
 
+/**
+ * What the bank wrote about a line beyond the payee: its particulars, code and
+ * reference, as the statement prints them. Three lines from one payee looked
+ * the same with the payee alone, and this is what tells them apart on the
+ * statement. Read the same way as on the Bank reconciliation report.
+ */
+function describe(t: Transaction): string {
+  const payee = t.otherParty || t.particulars || "";
+  const parts = [t.particulars, t.code, t.reference, String(t.extras?.["description"] ?? "")]
+    .map((x) => (x ?? "").replace(/\s+/g, " ").trim())
+    .filter((x) => x !== "" && x !== payee);
+  return [...new Set(parts)].join(" · ");
+}
+
+/**
+ * What each line on the account is coded to, as Reconcile shows it: a
+ * suggestion not yet accepted says so. Shown, never changed, here -- a wrong
+ * code is spotted while ticking and fixed on Reconcile.
+ */
+function codedTo(lines: readonly Transaction[], id: string): Map<string, string> {
+  const splits = state.ledger.splits ?? {};
+  const out = new Map<string, string>();
+  for (const one of suggest(lines, state.rules, state.ledger.overrides ?? {}, [id], unregisteredCode(), gstLookups(), linesWithUncodedPart())) {
+    const parts = splits[one.transaction.id] ?? [];
+    out.set(
+      one.transaction.id,
+      parts.length > 1
+        ? `Split in ${parts.length}`
+        : one.code === null || one.code === ""
+          ? "Not coded"
+          : one.confirmed
+            ? one.code
+            : `${one.code} (suggested)`,
+    );
+  }
+  return out;
+}
+
 export function renderStatements(): void {
   const body = $("statements-body");
   body.textContent = "";
@@ -67,6 +106,7 @@ export function renderStatements(): void {
     ticked.clear();
   }
   const transactions = state.ledger.transactions.filter((t) => t.account === account);
+  const coding = codedTo(transactions, account);
   const finished = clearedLines(done(), account);
   const last = [...done()].filter((r) => r.account === account).sort((a, b) => b.statementDate.localeCompare(a.statementDate))[0];
   if (statementDate === "") {
@@ -180,7 +220,7 @@ export function renderStatements(): void {
     const table = document.createElement("table");
     table.className = "report-table owner-table";
     const head = document.createElement("thead");
-    head.innerHTML = "<tr><th></th><th>Date</th><th>Payee</th><th>Money in</th><th>Money out</th></tr>";
+    head.innerHTML = "<tr><th></th><th>Date</th><th>Payee</th><th>Description</th><th>Coded to</th><th>Money in</th><th>Money out</th></tr>";
     const tbody = document.createElement("tbody");
     for (const t of open) {
       const tr = document.createElement("tr");
@@ -199,6 +239,8 @@ export function renderStatements(): void {
       for (const [text, cls] of [
         [t.date, "report-name"],
         [t.otherParty || t.particulars, "report-name"],
+        [describe(t), "report-name"],
+        [coding.get(t.id) ?? "", "report-name"],
         [t.amount > 0 ? booksMoney(t.amount) : "", "report-amount"],
         [t.amount < 0 ? booksMoney(-t.amount) : "", "report-amount"],
       ] as const) {
@@ -292,13 +334,15 @@ export function renderStatements(): void {
         const cleared = r.cleared.map((id) => byId.get(id)).filter((t): t is Transaction => t !== undefined).sort((x, y) => x.date.localeCompare(y.date));
         const table = document.createElement("table");
         table.className = "report-table";
-        table.innerHTML = "<thead><tr><th>Date</th><th>Payee</th><th>Money in</th><th>Money out</th></tr></thead>";
+        table.innerHTML = "<thead><tr><th>Date</th><th>Payee</th><th>Description</th><th>Coded to</th><th>Money in</th><th>Money out</th></tr></thead>";
         const tbody = document.createElement("tbody");
         for (const t of cleared) {
           const tr = document.createElement("tr");
           for (const [text, cls] of [
             [t.date, "report-name"],
             [t.otherParty || t.particulars, "report-name"],
+            [describe(t), "report-name"],
+            [coding.get(t.id) ?? "", "report-name"],
             [t.amount > 0 ? booksMoney(t.amount) : "", "report-amount"],
             [t.amount < 0 ? booksMoney(-t.amount) : "", "report-amount"],
           ] as const) {
@@ -316,7 +360,10 @@ export function renderStatements(): void {
         save.className = "small";
         save.textContent = "Save as CSV";
         save.addEventListener("click", () => {
-          const rows = [["Date", "Payee", "Amount"], ...cleared.map((t) => [t.date, t.otherParty || t.particulars, (t.amount / 100).toFixed(2)])];
+          const rows = [
+            ["Date", "Payee", "Description", "Coded to", "Amount"],
+            ...cleared.map((t) => [t.date, t.otherParty || t.particulars, describe(t), coding.get(t.id) ?? "", (t.amount / 100).toFixed(2)]),
+          ];
           download(rows.map((row) => row.map(spreadsheetCell).join(",")).join("\r\n") + "\r\n", `reconciliation-${r.statementDate}.csv`, "text/csv");
         });
         lines.append(table, ...(missing > 0 ? [note(`${missing} of the lines it cleared are no longer in the books.`)] : []), save);
