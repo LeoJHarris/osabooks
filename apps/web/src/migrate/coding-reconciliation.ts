@@ -52,7 +52,7 @@ import { autoLinkBankRows, startNewAccount } from "../daily/entities.js";
 import { knownCodes, rateLabel, rateToClassification, suggest, transferCandidates } from "../reconcile.js";
 import type { Suggestion } from "../reconcile.js";
 import type { AiSuggestion, GstSide, GstTreatment } from "@nzosa/core";
-import { heldByLock, settlesInDirection } from "@nzosa/core";
+import { heldByLock, settlesInDirection, splitPartId } from "@nzosa/core";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
 import { save, savePart } from "../store.js";
@@ -1267,11 +1267,13 @@ function xeroDisagreements(): XeroDisagreement[] {
     if (heldByLock(state.ledger.lockDates, state.ledger.entities, t)) continue;
     const want = theirs.map((i) => documentKey(i!)).sort();
     const here = settledByLine(t);
-    const mixed = row.theirs.paidWith?.some((p) => (p.invoice ?? "") === "") === true;
-    const same =
-      here.length === want.length &&
-      [...here].sort().every((k, i) => k === want[i]) &&
-      (!mixed || (state.ledger.splits ?? {})[t.id] !== undefined);
+    // A deposit Xero split must be split here with nothing left uncoded: a
+    // part "not accounted for" is a deposit not settled as Xero settled it.
+    const parts = (state.ledger.splits ?? {})[t.id];
+    const splitAsXero =
+      row.theirs.paidWith === undefined ||
+      (parts !== undefined && parts.length === row.theirs.paidWith.length && parts.every((p, i) => (p.code ?? "") !== "" || invoiceAssignments().has(splitPartId(t.id, i))));
+    const same = here.length === want.length && [...here].sort().every((k, i) => k === want[i]) && splitAsXero;
     if (same) continue;
     out.push({
       transaction: t,

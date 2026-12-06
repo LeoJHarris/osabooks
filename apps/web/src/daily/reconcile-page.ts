@@ -2573,10 +2573,12 @@ export async function settleInvoicesExactly(
     if ((state.ledger.overrides ?? {})[transaction.id]?.confirmed === true) return false;
     if (heldByLock(state.ledger.lockDates, state.ledger.entities, transaction)) return false;
   }
-  // Part invoice payment, part something else: split as Xero split it.
-  if (paidWith !== undefined && paidWith.some((p) => (p.invoice ?? "") === "")) {
-    return settleMixedFromXero(transaction, paidWith);
-  }
+  // A deposit Xero recorded as several entries -- invoice payments, with or
+  // without something else -- split as Xero split it, each invoice taking the
+  // amount Xero paid on it. Taken from what each still owed here instead, an
+  // invoice a guess had paid elsewhere got nothing: 199.00 paying INV-0047 and
+  // INV-0050 became 49.00 to INV-0050 and 150.00 "not accounted for".
+  if (paidWith !== undefined) return settleMixedFromXero(transaction, paidWith);
   const keys = resolveSettlement(transaction, said);
   if (keys === null) return false;
   if (keys.length === 1 && keys[0] === guessed) return false;
@@ -2632,7 +2634,7 @@ export async function settleAsXero(
   // Held, not saved, until Xero's version is in: each writer below saves.
   state.ledger = { ...original, invoiceMatches: matches, splits, overrides };
   let done = false;
-  if (paidWith !== undefined && paidWith.some((p) => (p.invoice ?? "") === "")) {
+  if (paidWith !== undefined) {
     done = await settleMixedFromXero(transaction, paidWith);
   } else {
     const keys = resolveSettlement(transaction, said);
@@ -2664,9 +2666,9 @@ export async function settleAsXero(
 }
 
 /**
- * A deposit that was invoice payments and something else, split the way Xero
- * recorded it: a part for each payment, settling the invoice it paid, and a
- * part for each other entry, coded to its account.
+ * A deposit Xero recorded as several entries, split the way Xero recorded it:
+ * a part for each payment, settling the invoice it paid with the amount Xero
+ * paid on it, and a part for each other entry, coded to its account.
  *
  * Only where every invoice is found here owing at least its part, and the parts
  * add up to the deposit to the cent. Anything less is left for a person.
