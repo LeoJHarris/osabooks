@@ -52,6 +52,7 @@ import { autoLinkBankRows, startNewAccount } from "../daily/entities.js";
 import { knownCodes, rateLabel, rateToClassification, suggest, transferCandidates } from "../reconcile.js";
 import type { Suggestion } from "../reconcile.js";
 import type { AiSuggestion, GstSide, GstTreatment } from "@nzosa/core";
+import { heldByLock, settlesInDirection } from "@nzosa/core";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
 import { save, savePart } from "../store.js";
@@ -88,7 +89,7 @@ import type {
 } from "@nzosa/core";
 import { clearCheck } from "../migrate/file-intake.js";
 import { journalLinesFor } from "../daily/balance-diagnostics.js";
-import { applyPayoutFor, applyPayoutsFromXero, linesThatMaySettle, payoutChargeGroups, settleInvoicesExactly } from "../daily/reconcile-page.js";
+import { applyPayoutFor, applyPayoutsFromXero, linesThatMaySettle, payoutChargeGroups, settleAsXero, settledByLine, settleInvoicesExactly } from "../daily/reconcile-page.js";
 import { accountsForEditing, saveManualJournals, tidyStaleTreatments } from "../books.js";
 import { booksCountry, booksLocale, gstPercent, noSalesTax } from "../country.js";
 import { isUnusedStarterChart } from "../new-books-country.js";
@@ -1236,10 +1237,79 @@ function xeroSettlesOne(line: ReferenceLine | null | undefined): string[] {
 }
 
 /**
+ * Lines Xero says paid an invoice, settling something else here: matched to
+ * another invoice, to none, or not split where Xero split the deposit. Most
+ * often an answer accepted before Xero's word was read, which the settling on
+ * load leaves alone -- so each is offered, to be put right by a person.
+ */
+interface XeroDisagreement {
+  transaction: Transaction;
+  numbers: string[];
+  paidWith?: ReferencePart[];
+  here: string[];
+}
+
+function xeroDisagreements(): XeroDisagreement[] {
+  if (state.reference.length === 0 || state.ledger.transactions.length === 0) return [];
+  const invoices = invoicesToMatch();
+  const { result } = compareWithReference();
+  const out: XeroDisagreement[] = [];
+  for (const row of [...result.agreed, ...result.differed, ...result.uncoded]) {
+    if (row.theirs === null || row.theirs.payout === true) continue;
+    const numbers = row.theirs.settles ?? xeroSettlesOne(row.theirs);
+    if (numbers.length === 0 || numbers.some((n) => n === "")) continue;
+    const t = row.transaction;
+    const theirs = numbers.map(
+      (n) => invoices.find((i) => i.number === n && settlesInDirection(i, t.amount)),
+    );
+    // Only invoices found here by Xero's own number: anything less is not certain.
+    if (theirs.some((i) => i === undefined)) continue;
+    if (heldByLock(state.ledger.lockDates, state.ledger.entities, t)) continue;
+    const want = theirs.map((i) => documentKey(i!)).sort();
+    const here = settledByLine(t);
+    const mixed = row.theirs.paidWith?.some((p) => (p.invoice ?? "") === "") === true;
+    const same =
+      here.length === want.length &&
+      [...here].sort().every((k, i) => k === want[i]) &&
+      (!mixed || (state.ledger.splits ?? {})[t.id] !== undefined);
+    if (same) continue;
+    out.push({
+      transaction: t,
+      numbers,
+      ...(row.theirs.paidWith !== undefined ? { paidWith: row.theirs.paidWith } : {}),
+      here: here.map(documentNumberOf),
+    });
+  }
+  return out.sort((a, b) => a.transaction.date.localeCompare(b.transaction.date));
+}
+
+/**
+ * Settle every line as Xero did, in passes: putting one right frees the
+ * invoice the next one needs (a receipt taken off INV-0068 for INV-0069 lets
+ * the receipt Xero paid INV-0068 with have it). Stops when a pass does nothing.
+ */
+async function settleAllAsXero(lines: readonly XeroDisagreement[]): Promise<number> {
+  let left = [...lines];
+  let done = 0;
+  for (let pass = 0; pass < 6 && left.length > 0; pass += 1) {
+    const still: XeroDisagreement[] = [];
+    for (const one of left) {
+      if (await settleAsXero(one.transaction, one.numbers, one.paidWith)) done += 1;
+      else still.push(one);
+    }
+    if (still.length === left.length) break;
+    left = still;
+  }
+  return done;
+}
+
+/**
  * Invoices whose balance here is not what Xero says it is: paid in Xero and
  * still owing here, or paid here twice. Each with the payments Xero recorded
- * against it, so the line that paid it can be found. Null when they all agree,
- * or the books have nothing from Xero to say.
+ * against it, so the line that paid it can be found -- and above them the
+ * lines Xero says paid an invoice that settle something else here, each with
+ * a button to settle it as Xero did. Null when they all agree, or the books
+ * have nothing from Xero to say.
  */
 function invoicesOwingApart(): HTMLElement | null {
   const allocations = state.ledger.allocations ?? [];
@@ -1252,43 +1322,111 @@ function invoicesOwingApart(): HTMLElement | null {
     // left out: a payment here after the export was taken is not a mistake.
     .filter(({ invoice, here }) => here > Math.max(invoice.outstanding, 0) || here < 0)
     .sort((a, b) => a.invoice.issued.localeCompare(b.invoice.issued));
-  if (apart.length === 0) return null;
+  const lines = xeroDisagreements();
+  if (apart.length === 0 && lines.length === 0) return null;
   const box = document.createElement("div");
   box.className = "loose-ends";
-  const head = document.createElement("p");
-  head.className = "loose-ends-title";
-  head.textContent = `${apart.length} invoice${apart.length === 1 ? "" : "s"} not settled here as in ${imported()}`;
-  box.append(
-    head,
-    note(
-      `Loading ${imported()}'s Account Transactions settles each payment against the invoice ${imported()} names. ` +
-        "These are left: find the bank line that paid each on the date shown and match it on Reconcile.",
-    ),
-  );
-  const table = document.createElement("table");
-  table.className = "report-table";
-  const tbody = document.createElement("tbody");
-  for (const { invoice, here } of apart) {
-    const paid = allocations
-      .filter((a) => a.invoiceNumber === invoice.number)
-      .map((a) => `${a.date} ${formatAmount(a.amount)}`)
-      .join(", ");
+  const cellsRow = (cells: readonly (string | HTMLElement)[]): HTMLTableRowElement => {
     const tr = document.createElement("tr");
-    const cells = [
-      `${invoice.number} ${invoice.contact}`,
-      here < 0 ? `paid twice here (${formatAmount(-here)} over)` : `owing here ${formatAmount(here)}`,
-      `${imported()}: ${invoice.outstanding === 0 ? "paid" : `owing ${formatAmount(invoice.outstanding)}`}`,
-      paid === "" ? "" : `paid ${paid}`,
-    ];
-    for (const text of cells) {
+    for (const cell of cells) {
       const td = document.createElement("td");
-      td.textContent = text;
+      td.append(cell);
       tr.append(td);
     }
-    tbody.append(tr);
+    return tr;
+  };
+  const table = (rows: HTMLTableRowElement[]): HTMLTableElement => {
+    const t = document.createElement("table");
+    t.className = "report-table";
+    const tbody = document.createElement("tbody");
+    tbody.append(...rows);
+    t.append(tbody);
+    return t;
+  };
+
+  if (lines.length > 0) {
+    const head = document.createElement("p");
+    head.className = "loose-ends-title";
+    head.textContent = `${lines.length} payment${lines.length === 1 ? "" : "s"} settling something other than what ${imported()} says`;
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "small";
+    all.textContent = lines.length === 1 ? `Settle it as in ${imported()}` : `Settle all ${lines.length} as in ${imported()}`;
+    all.addEventListener("click", () => {
+      all.disabled = true;
+      void settleAllAsXero(lines).then((done) => {
+        tellOnPage(
+          `${done} of ${lines.length} settled as in ${imported()}.` +
+            (done < lines.length ? " The rest could not be: an invoice each names is paid by another line here." : ""),
+        );
+        redraw("check");
+      });
+    });
+    box.append(
+      head,
+      note(
+        `Each was matched here before ${imported()}'s word was read, or by hand, and the settling when the file loads leaves ` +
+          "your own answers alone. Settling one as in " + imported() + " replaces what it settles here; a deposit " +
+          imported() + " split is split the same way. Each change is in History.",
+      ),
+      all,
+      table(
+        lines.map((one) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "small";
+          button.textContent = `Settle as in ${imported()}`;
+          button.addEventListener("click", () => {
+            button.disabled = true;
+            void settleAsXero(one.transaction, one.numbers, one.paidWith).then((ok) => {
+              if (!ok) tellOnPage(`Could not: an invoice ${imported()} names for this line is paid by another line here. Settle that one first.`);
+              redraw("check");
+            });
+          });
+          const xero =
+            one.paidWith !== undefined && one.paidWith.some((p) => (p.invoice ?? "") === "")
+              ? one.paidWith.map((p) => `${formatAmount(p.amount)} ${p.invoice ?? p.label}`).join(" + ")
+              : one.numbers.join(", ");
+          return cellsRow([
+            one.transaction.date,
+            formatAmount(one.transaction.amount),
+            one.transaction.otherParty || one.transaction.particulars || "",
+            `here: ${one.here.length > 0 ? one.here.join(", ") : "nothing"}`,
+            `${imported()}: ${xero}`,
+            button,
+          ]);
+        }),
+      ),
+    );
   }
-  table.append(tbody);
-  box.append(table);
+
+  if (apart.length > 0) {
+    const head = document.createElement("p");
+    head.className = "loose-ends-title";
+    head.textContent = `${apart.length} invoice${apart.length === 1 ? "" : "s"} not settled here as in ${imported()}`;
+    box.append(
+      head,
+      note(
+        lines.length > 0
+          ? "Settling the payments above should clear most of these. For any left, find the bank line that paid it on the date shown and match it on Reconcile."
+          : "Find the bank line that paid each on the date shown and match it on Reconcile.",
+      ),
+      table(
+        apart.map(({ invoice, here }) => {
+          const paid = allocations
+            .filter((a) => a.invoiceNumber === invoice.number)
+            .map((a) => `${a.date} ${formatAmount(a.amount)}`)
+            .join(", ");
+          return cellsRow([
+            `${invoice.number} ${invoice.contact}`,
+            here < 0 ? `paid twice here (${formatAmount(-here)} over)` : `owing here ${formatAmount(here)}`,
+            `${imported()}: ${invoice.outstanding === 0 ? "paid" : `owing ${formatAmount(invoice.outstanding)}`}`,
+            paid === "" ? "" : `paid ${paid}`,
+          ]);
+        }),
+      ),
+    );
+  }
   return box;
 }
 

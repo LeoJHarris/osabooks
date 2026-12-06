@@ -2588,6 +2588,82 @@ export async function settleInvoicesExactly(
 }
 
 /**
+ * What this line settles here now, by key: its own match, its parts' matches,
+ * or the matcher's guess. Empty when it settles nothing.
+ */
+export function settledByLine(transaction: Transaction): DocumentKey[] {
+  const matches = state.ledger.invoiceMatches ?? {};
+  const parts = (state.ledger.splits ?? {})[transaction.id];
+  if (parts !== undefined) {
+    return parts
+      .map((_, i) => invoiceAssignments().get(splitPartId(transaction.id, i)))
+      .filter((k): k is DocumentKey => k !== undefined);
+  }
+  if (matches[transaction.id] === "") return [];
+  const key = invoiceAssignments().get(transaction.id);
+  return key === undefined ? [] : [key];
+}
+
+/**
+ * Settle a line as Xero did, replacing what it settles here -- even an answer
+ * a person accepted or confirmed, because a person asked for this, line by
+ * line or all at once. Never in a locked period. What it settled before is
+ * taken off only when Xero's version can be put on: where that cannot be done
+ * (an invoice Xero names already paid by another line here, say), the line is
+ * left exactly as it was and false comes back.
+ */
+export async function settleAsXero(
+  transaction: Transaction,
+  said: readonly string[],
+  paidWith?: readonly ReferencePart[],
+): Promise<boolean> {
+  if (heldByLock(state.ledger.lockDates, state.ledger.entities, transaction)) return false;
+  const original = state.ledger;
+  const was = settledByLine(transaction);
+  const matches = { ...(original.invoiceMatches ?? {}) };
+  delete matches[transaction.id];
+  for (const key of Object.keys(matches)) if (key.startsWith(`${transaction.id}:`)) delete matches[key];
+  const splits = { ...(original.splits ?? {}) };
+  delete splits[transaction.id];
+  const overrides = { ...(original.overrides ?? {}) };
+  // Coded from the old invoice: the new answer codes it again.
+  const held = overrides[transaction.id];
+  if (held?.confirmed === true) overrides[transaction.id] = { ...held, confirmed: false };
+  // Held, not saved, until Xero's version is in: each writer below saves.
+  state.ledger = { ...original, invoiceMatches: matches, splits, overrides };
+  let done = false;
+  if (paidWith !== undefined && paidWith.some((p) => (p.invoice ?? "") === "")) {
+    done = await settleMixedFromXero(transaction, paidWith);
+  } else {
+    const keys = resolveSettlement(transaction, said);
+    if (keys !== null && keys.length === 1) {
+      await matchToInvoice(transaction, keys[0] as DocumentKey);
+      done = (state.ledger.invoiceMatches ?? {})[transaction.id] === keys[0];
+    } else if (keys !== null) {
+      await matchToInvoices(transaction, keys);
+      done = (state.ledger.splits ?? {})[transaction.id] !== undefined;
+    }
+  }
+  if (!done) {
+    state.ledger = original;
+    return false;
+  }
+  // Saved whole: a writer that saves only the matches would leave the split
+  // and the coding taken off still stored.
+  state.persistent = await save(state.ledger);
+  if (was.length > 0) {
+    await record(
+      "invoiceMatch",
+      `${transaction.date} ${formatAmount(transaction.amount)} taken off ${was.map(documentNumberOf).join(", ")} to settle as in Xero`,
+      { matches: original.invoiceMatches?.[transaction.id] ?? null, split: original.splits?.[transaction.id] ?? null },
+      null,
+      transaction.id,
+    );
+  }
+  return true;
+}
+
+/**
  * A deposit that was invoice payments and something else, split the way Xero
  * recorded it: a part for each payment, settling the invoice it paid, and a
  * part for each other entry, coded to its account.
