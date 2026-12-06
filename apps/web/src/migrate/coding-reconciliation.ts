@@ -655,8 +655,25 @@ export async function loadCheckFiles(files: File[]): Promise<void> {
  * excluded -- too few sightings to be sure is a reason to stay quiet, not a
  * reason to drop every line on that account.
  */
+/**
+ * Whether the chart says this ledger account is the file's account: a bank
+ * row linked to it, under the name the file uses. A link somebody made is
+ * surer than a pairing inferred from the lines, and an account with a few
+ * lines -- a Stripe account just connected -- infers nothing.
+ */
+function linkedOnChart(account: string, theirs: string): boolean {
+  const tidy = (text: string): string => text.trim().toLowerCase().replace(/\s+/g, " ");
+  const want = tidy(theirs);
+  return state.chart.some(
+    (a) =>
+      (a.ledgerAccount ?? "").trim() === account &&
+      (tidy(a.name) === want || tidy(`${a.code} ${a.name}`) === want || tidy(`${a.code} - ${a.name}`) === want),
+  );
+}
+
 function sameAccount(ours: Transaction, theirs: ReferenceLine): boolean {
   if (theirs.account === undefined) return true;
+  if (linkedOnChart(ours.account, theirs.account)) return true;
   const expected = state.accountMap.get(ours.account);
   if (expected !== undefined) return expected === theirs.account;
   // The account's own name, where the line came from a file that names its
@@ -3834,6 +3851,7 @@ function codedExamples(): CodedExample[] {
   const mapping = inferAccountMapping(coded, state.reference);
   const sameAccount = (ours: Transaction, theirs: { account?: string }) => {
     if (theirs.account === undefined) return true;
+    if (linkedOnChart(ours.account, theirs.account)) return true;
     const expected = mapping.get(ours.account);
     if (expected === undefined && (ours as Transaction).extras?.accountLabel === theirs.account) return true;
     return expected !== undefined ? expected === theirs.account : mapping.size === 0;

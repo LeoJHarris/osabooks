@@ -164,8 +164,9 @@ function connectForm(another: boolean): HTMLElement {
     "Connect",
     () => {
       said.textContent = "Checking the key with Stripe…";
-      void call<{ currency: string }>("feed-connect", { key: input.value.trim() })
-        .then(() => {
+      void call<{ id: string; currency: string }>("feed-connect", { key: input.value.trim() })
+        .then((connected) => {
+          justConnected = String(connected.id ?? "");
           input.value = "";
           void renderStripeFeeds();
         })
@@ -308,6 +309,8 @@ function fetchOnOpenChoice(): HTMLElement {
  */
 function chartChoice(feed: Feed): HTMLElement {
   const id = stripeFeedAccountId(feed);
+  const wrap = document.createElement("div");
+  wrap.className = "stripe-feed-link";
   const label = document.createElement("label");
   label.className = "field-hint";
   const pick = document.createElement("select");
@@ -335,5 +338,31 @@ function chartChoice(feed: Feed): HTMLElement {
     void renderStripeFeeds();
   });
   label.append("On your chart: ", pick);
-  return label;
+  wrap.append(label);
+  // Asked as the account is connected, not found out later: unlinked, its
+  // lines are on an account with no name the other system knows, Coding
+  // reconciliation cannot compare them, and it reads as a second account
+  // beside the chart's own row.
+  const linked = rows.some((a) => (a.ledgerAccount ?? "").trim() === id);
+  if (!linked && pick.options.length > 1) {
+    wrap.classList.add("unlinked");
+    wrap.prepend(
+      note(
+        "Which account on your chart is this Stripe account? Choose it here, before fetching: " +
+          "with two Stripe accounts, their names in Stripe are often the same, and only you can say which is which " +
+          `(this one is account …${feed.account.slice(-6)}).`,
+      ),
+    );
+    if (feed.id === justConnected) {
+      justConnected = "";
+      setTimeout(() => {
+        wrap.scrollIntoView({ block: "center" });
+        pick.focus();
+      }, 0);
+    }
+  }
+  return wrap;
 }
+
+/** The Stripe account just connected, whose chart row is asked for at once. */
+let justConnected = "";

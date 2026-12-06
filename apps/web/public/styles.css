@@ -5120,3 +5120,7 @@ summary:focus-visible,
 
 /* A chart row's options: the reason Remove is off sits under it, not beside. */
 .chart-row-menu .entity-menu-items .cell-said-elsewhere { display: block; padding: 0 0.5rem 0.3rem; font-size: 0.75rem; max-width: 18rem; white-space: normal; }
+
+/* A Stripe account not yet linked to its row on the chart: asked for at once. */
+.stripe-feed-link.unlinked select { border-color: var(--review); color: var(--review); background-color: var(--review-bg); }
+.stripe-feed-link.unlinked .page-hint, .stripe-feed-link.unlinked p { color: var(--review); }
