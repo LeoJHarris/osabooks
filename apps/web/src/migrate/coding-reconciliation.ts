@@ -52,7 +52,7 @@ import { autoLinkBankRows, startNewAccount } from "../daily/entities.js";
 import { knownCodes, rateLabel, rateToClassification, suggest, transferCandidates } from "../reconcile.js";
 import type { Suggestion } from "../reconcile.js";
 import type { AiSuggestion, GstSide, GstTreatment } from "@nzosa/core";
-import { heldByLock, settlesInDirection, splitPartId } from "@nzosa/core";
+import { heldByLock, importFile, settlesInDirection, splitPartId } from "@nzosa/core";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
 import { save, savePart } from "../store.js";
@@ -90,7 +90,8 @@ import type {
 import { clearCheck } from "../migrate/file-intake.js";
 import { journalLinesFor } from "../daily/balance-diagnostics.js";
 import { applyPayoutFor, applyPayoutsFromXero, linesThatMaySettle, payoutChargeGroups, settleAsXero, settledByLine, settleInvoicesExactly } from "../daily/reconcile-page.js";
-import { accountsForEditing, saveManualJournals, tidyStaleTreatments } from "../books.js";
+import { accountsForEditing, asCsvText, saveManualJournals, tidyStaleTreatments } from "../books.js";
+import { keepExport } from "./xero-export-store.js";
 import { booksCountry, booksLocale, gstPercent, noSalesTax } from "../country.js";
 import { isUnusedStarterChart } from "../new-books-country.js";
 import { trialBalanceFinding } from "./quickbooks.js";
@@ -525,6 +526,24 @@ export async function acceptAllShown(): Promise<void> {
   });
 }
 
+/**
+ * The Account Transactions exports among these files, kept in this browser
+ * for Start here's "Accounts to take from Xero", which reads their bank side:
+ * otherwise it asked for the file just loaded here. Only a file read as bank
+ * lines is kept. Never part of the books.
+ */
+async function keepXeroExports(files: File[]): Promise<void> {
+  for (const file of files) {
+    try {
+      const text = await asCsvText(file.name, new Uint8Array(await file.arrayBuffer()));
+      const read = importFile(text, { file: file.name, importer: "xero-bank", dayFirst: true });
+      if (read.transactions.length > 0) await keepExport({ file: file.name, text });
+    } catch {
+      // Not an Account Transactions export: nothing to keep.
+    }
+  }
+}
+
 export async function loadCheckFiles(files: File[]): Promise<void> {
   // The journal report the ledger already holds goes in with the files, so an
   // Account Transactions export loaded on its own is still read knowing which
@@ -562,6 +581,7 @@ export async function loadCheckFiles(files: File[]): Promise<void> {
   // loaded again after every reload.
   state.ledger = { ...state.ledger, reference: state.reference };
   state.persistent = await savePart(state.ledger, "reference");
+  await keepXeroExports(files);
   if (loaded.chart.length > 0) {
     // A starter chart nothing has been coded to yet is replaced outright: its
     // accounts' entity, and the tax treatments and names it left on its

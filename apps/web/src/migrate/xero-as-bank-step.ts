@@ -7,7 +7,9 @@ import { openReport } from "../menu.js";
 import { state } from "../state.js";
 import { askOnPage, note, tellOnPage } from "../ui.js";
 import { fileAccountHere } from "./coding-reconciliation.js";
-import { chosenStartDate } from "./onboarding-state.js";
+import { booksKey, chosenStartDate } from "./onboarding-state.js";
+import { keepExport, keptExports } from "./xero-export-store.js";
+import type { KeptExport } from "./xero-export-store.js";
 
 /**
  * Start here's choice, account by account, of Xero's lines for the bank's.
@@ -29,22 +31,30 @@ import { chosenStartDate } from "./onboarding-state.js";
  */
 
 /**
- * The export chosen here. Planned again on every draw, so a bank file
+ * The exports read here: those kept in this browser when the coded history
+ * was loaded, or one picked here. Planned again on every draw, so a bank file
  * imported since moves where Xero's lines stop.
  */
-let chosen: { file: string; text: string } | null = null;
+let chosen: KeptExport[] | null = null;
+/** Which books the kept exports were looked for, so another set's are not shown. */
+let lookedFor = "";
+/** A look in this browser's store is under way. */
+let looking = false;
 
 const SAID_DATE = (iso: string): string =>
   iso === "" ? "" : new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 function plans(): XeroAccountPlan[] {
   if (chosen === null) return [];
-  const fileLines = importFile(chosen.text, {
-    file: chosen.file,
-    importer: "xero-bank",
-    defaultCurrency: booksCurrency(),
-    dayFirst: true,
-  }).transactions;
+  const fileLines = chosen.flatMap(
+    (one) =>
+      importFile(one.text, {
+        file: one.file,
+        importer: "xero-bank",
+        defaultCurrency: booksCurrency(),
+        dayFirst: true,
+      }).transactions,
+  );
   const start = (chosenStartDate() ?? state.ledger.openingBalances?.asAt) as IsoDate | undefined;
   return planXeroAsBank({
     fileLines,
@@ -95,6 +105,27 @@ const WARNING =
   "to the last day you are taking, and check Xero's balance on that day against the bank statement.";
 
 export function xeroAsBankContent(redraw: () => void): HTMLElement {
+  // The exports kept when the coded history was loaded: looked for on each
+  // draw until found, since the coded history can be loaded after this step
+  // was first drawn. Found, the table is drawn from them with no file to pick;
+  // nothing found draws nothing again, so this cannot go round.
+  if (lookedFor !== booksKey()) {
+    lookedFor = booksKey();
+    chosen = null;
+  }
+  if (chosen === null && !looking) {
+    looking = true;
+    const books = booksKey();
+    void keptExports()
+      .then((kept) => {
+        if (kept.length === 0 || chosen !== null || books !== booksKey()) return;
+        chosen = kept;
+        redraw();
+      })
+      .finally(() => {
+        looking = false;
+      });
+  }
   const wrap = document.createElement("div");
   wrap.className = "xero-as-bank";
   const warning = document.createElement("p");
@@ -116,14 +147,18 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
   input.type = "file";
   input.accept = ".csv,.xlsx";
   pick.append(
-    document.createTextNode("Xero's Account Transactions export (the one loaded for the coded history): "),
+    document.createTextNode(
+      chosen !== null
+        ? `Read from ${chosen.map((k) => k.file).join(", ")}, kept in this browser when the coded history was loaded. A newer export instead: `
+        : "Xero's Account Transactions export (the one loaded for the coded history): ",
+    ),
     input,
   );
   input.addEventListener("change", async () => {
     const file = input.files?.[0];
     if (file === undefined) return;
     const text = await asCsvText(file.name, new Uint8Array(await file.arrayBuffer()));
-    chosen = { file: file.name, text };
+    chosen = [{ file: file.name, text }];
     let read: XeroAccountPlan[] = [];
     try {
       read = plans();
@@ -135,6 +170,7 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
       chosen = null;
       await tellOnPage("That file has no bank account rows. Export Account Transactions with all columns and grouping None.");
     }
+    if (chosen !== null) await keepExport({ file: file.name, text });
     redraw();
   });
   wrap.append(pick);
@@ -224,9 +260,8 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
       "Cancel",
     );
     if (!yes) return;
-    const file = chosen?.file ?? "Xero Account Transactions";
+    const file = chosen?.map((k) => k.file).join(", ") || "Xero Account Transactions";
     await addTransactions(lines, { importer: "xero-bank", file, problems: [] });
-    chosen = null;
     await tellOnPage(
       `${lines.length} line${lines.length === 1 ? "" : "s"} taken from Xero. Next: on the Coding reconciliation step, ` +
         "Accept everything that agrees with Xero codes them as Xero did. Then check each account's balance on the last day taken against " +

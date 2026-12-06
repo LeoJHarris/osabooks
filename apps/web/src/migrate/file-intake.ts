@@ -1,5 +1,6 @@
 import { looksLikeBankFile } from "../daily/bank-columns.js";
 import { chosenStartDate } from "./onboarding-state.js";
+import { forgetExports } from "./xero-export-store.js";
 import { documentKey, filedKey, isCreditNote, sameRegistration, storedFor, xeroNumberOf } from "@nzosa/core";
 import { redraw, showPage } from "../app.js";
 import { asCsvText, booksStartKnown, invoiceBalanceMap, invoicesInPlay, recomputeVariance, saveManualJournals, record, syncExpenseClaims } from "../books.js";
@@ -541,6 +542,8 @@ export function clearCheck(): void {
   state.checkProblems = [];
   state.ledger = { ...state.ledger, reference: [] };
   void savePart(state.ledger, "reference");
+  // And the export kept for Start here: it goes with the history it came in with.
+  void forgetExports();
   redraw("check");
 }
 
