@@ -27,7 +27,8 @@ import type { KeptExport } from "./xero-export-store.js";
  * Only safe where everything was reconciled in Xero first: an Account
  * Transactions export holds only what Xero reconciled, and a statement line
  * still waiting in Xero's Reconcile screen is in no export at all. Said
- * before anything is chosen, not after.
+ * before the files are exported (the files step, setup-wizard), and asked
+ * again when lines are taken, not as a paragraph here.
  */
 
 /**
@@ -111,12 +112,6 @@ function alreadyHereSaid(plan: XeroAccountPlan): string {
   return `. ${n} line${n === 1 ? " is" : "s are"} already in OsaBooks, where Stripe dates them up to a day later, so not taken (${shown})`;
 }
 
-const WARNING =
-  "Only for an account whose every bank line was reconciled in Xero. Xero's export holds only what was " +
-  "reconciled there: a line still waiting on Xero's Reconcile screen is in no export, so it would be missing " +
-  "here, and nothing would say so. Before taking an account from Xero, open it in Xero, reconcile everything " +
-  "to the last day you are taking, and check Xero's balance on that day against the bank statement.";
-
 export function xeroAsBankContent(redraw: () => void): HTMLElement {
   // The exports kept when the coded history was loaded: looked for on each
   // draw until found, since the coded history can be loaded after this step
@@ -141,9 +136,6 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
   }
   const wrap = document.createElement("div");
   wrap.className = "xero-as-bank";
-  const warning = document.createElement("p");
-  warning.className = "journal-out";
-  warning.textContent = WARNING;
   wrap.append(
     note(
       "Usually each account's bank lines are imported and Xero's coding is checked against them, which shows Xero " +
@@ -151,7 +143,6 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
         "file starts after the books do, Xero's lines can stand in for the bank's: from the books' start to the day " +
         "before the account's first bank line, so no day is counted twice.",
     ),
-    warning,
   );
 
   const pick = document.createElement("label");
