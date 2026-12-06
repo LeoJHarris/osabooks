@@ -831,6 +831,35 @@ export function parseAccountTransactionsSheet(
     isBankAccount(posting.account, posting.accountCode, posting.accountType);
   for (const postings of regroupByJournal(groups, options.journals, isBank)) {
     const bank = postings.filter((p) => isBankAccount(p.account, p.accountCode, p.accountType));
+    if (bank.length > 1) {
+      // A block nothing could take apart: several payments to one payee on one
+      // day -- eighteen pieces of gear bought from the owners, some the same
+      // price -- that neither the journal report nor arithmetic can divide.
+      // Dropped whole, as it used to be, none of them could be compared or
+      // learnt from. But each bank row names its own other side in `Related
+      // account`, which is Xero's word on that one payment, not an inference:
+      // so each is read alone, on its own account. Only an account with a
+      // code is taken -- a transfer's other side is a bank account, which has
+      // none, and stays left out as before. No GST rate or parts: which ledger
+      // row is whose is exactly what could not be told.
+      for (const one of bank) {
+        const code = relatedLedgerAccount(one.related, isStructural);
+        if (code === undefined) continue;
+        out.push({
+          date: one.date,
+          amount: one.amount,
+          code,
+          label: code,
+          source,
+          account: one.account,
+          ...(one.invoiceNumber ? { invoiceNumber: one.invoiceNumber } : {}),
+          ...(one.reference ? { reference: one.reference } : {}),
+          ...(one.contact ? { contact: one.contact } : {}),
+          ...(one.description ? { description: one.description } : {}),
+        });
+      }
+      continue;
+    }
     if (bank.length !== 1) continue;
     const first = bank[0];
     if (!first) continue;
@@ -915,6 +944,24 @@ export function parseAccountTransactionsSheet(
   }
 
   return out;
+}
+
+/**
+ * The ledger account a bank row's `Related account` names: `730 - Paragliding
+ * Equipment, 820 - GST` is 730. Only a part with an account code, so another
+ * bank account -- a transfer's other side -- is never taken; a real account
+ * before a structural one, but GST alone where that is all there is.
+ */
+function relatedLedgerAccount(related: string, isStructural: (name: string) => boolean): string | undefined {
+  const coded = related
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => new RegExp(String.raw`^${ACCOUNT_CODE}\s*-\s*\S`).test(part));
+  if (coded.length === 0) return undefined;
+  const chosen = coded.find((part) => !isStructural(stripCode(part))) ?? coded[0];
+  if (chosen === undefined) return undefined;
+  // `730 - Paragliding Equipment` -> `730 Paragliding Equipment`, as every other line is written.
+  return chosen.replace(new RegExp(String.raw`^(${ACCOUNT_CODE})\s*-\s*`), "$1 ").trim();
 }
 
 /** `820 - GST` -> `GST`, so a name test works on either form. */

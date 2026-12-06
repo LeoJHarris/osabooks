@@ -138,3 +138,34 @@ test("an ordinary single payment is untouched by either path", () => {
   assert.equal(plain.length, 1);
   assert.deepEqual(plain, withJournals, "the journal changes nothing where the export was already right");
 });
+
+// Gear bought from the owners in one day: many payments to one payee, some the
+// same price, too many for arithmetic and with journal keys that repeat. The
+// block cannot be taken apart, but each bank row names its own other side.
+const owners = (amount, gst) => [
+  row({ date: "2024-08-24", contact: "Purchase from owners", credit: amount, gross: -amount, net: -amount, account: "BNZ 01", type: "Asset", related: `"730 - Paragliding Equipment${gst ? ", 820 - GST" : ""}"` }),
+];
+const ownersLedger = (amount, gst) => [
+  row({ date: "2024-08-24", contact: "Purchase from owners", description: "Purchase from owners - gear", debit: gst ? +(amount / 1.15).toFixed(2) : amount, gross: amount, net: gst ? +(amount / 1.15).toFixed(2) : amount, gstRate: gst ? "15% GST on Expenses" : "No GST", code: "730", account: "Paragliding Equipment", type: "Asset", related: "BNZ 01" }),
+];
+
+test("payments to one payee on one day that nothing can divide are each read from their own Related account", () => {
+  const amounts = [5000, 50, 50, 50, 500, 500, 3000, 1700];
+  const rows = [
+    ...amounts.flatMap((a, i) => owners(a, i > 0)),
+    ...amounts.flatMap((a, i) => ownersLedger(a, i > 0)),
+  ];
+  const lines = read(rows);
+  assert.equal(lines.length, amounts.length, "every payment, none dropped");
+  assert.deepEqual(lines.map((l) => l.amount).sort((a, b) => a - b), amounts.map((a) => -a * 100).sort((a, b) => a - b));
+  assert.ok(lines.every((l) => l.code === "730 Paragliding Equipment"), "the account, not GST");
+  assert.ok(lines.every((l) => l.gstRate === undefined && l.parts === undefined), "no rate or parts: which ledger row is whose cannot be told");
+});
+
+test("two bank sides naming each other, a transfer, are still left out", () => {
+  const lines = read([
+    row({ date: "2024-09-01", source: "Bank Transfer", contact: "", description: "Transfer", credit: 100, gross: -100, account: "BNZ 01", type: "Asset", related: "BNZ Visa" }),
+    row({ date: "2024-09-01", source: "Bank Transfer", contact: "", description: "Transfer", debit: 100, gross: 100, account: "BNZ Visa", type: "Asset", related: "BNZ 01" }),
+  ]);
+  assert.equal(lines.length, 0);
+});
