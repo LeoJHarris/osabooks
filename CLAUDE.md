@@ -18,3 +18,16 @@ Every code change touching ledger posting, transactions, invoices, bills, payrol
 ## Verification
 
 Always run `npm test` (which executes `packages/core/test/accounting-principles.test.js`) before finishing any change.
+
+## Releases
+
+A go-live (the owner's go-ahead, given for each change) means **all six places** below. Anything left out is named in the report to the owner, never skipped quietly. Each go-live ends with `node tools/release-check.mjs`, its output shown to the owner; anything it calls BEHIND is either done or explained.
+
+1. **osabooks.app and demo.osabooks.app**: `git push -q origin main && gh workflow run deploy.yml --ref main -f target=both`, then `gh run watch <id> --exit-status`.
+2. **pro.osabooks.app**: in `osabooks-pro`, `git fetch -q upstream && git merge -q --no-edit upstream/main && npm run build -w @nzosa/core && npm test`, then `git push -q origin` and `powershell -ExecutionPolicy Bypass -File pro/web/deploy.ps1`.
+3. **The owner's local copy** (`osabooks-pro`, port 3210, started with `OsaBooks.cmd`): the merge in step 2 updates the page, which rebuilds itself. If server code changed (`apps/web/server.js`, `packages/core`, and the rest of `SERVER` in the check), restart it with `Stop OsaBooks.cmd` then `OsaBooks.cmd`. Fixes built but not yet live can be merged here from the local open checkout (`git fetch <open checkout> main`) so the owner can see them first.
+4. **OsaBooks for Windows**: `gh workflow run desktop-installer.yml -f tag=vYYYY.MM.DD` (a second that day `-2`). It makes a draft release; publish it only with the owner's go-ahead (`gh release edit <tag> --draft=false`). Installed copies update from the published release.
+5. **OsaBooks Pro for Windows**: built and signed on the owner's computer, published to `hidicker/osabooks-pro-releases`: the steps in `pro/README.md`, "Releases and updates". Never without its `.sig`.
+6. **Server functions and database migrations**: only those that changed, each with the owner's approval (`deploy-functions.yml`; migrations by hand). The check lists functions changed since the last deploy. It cannot see migrations: say which were applied.
+
+A Windows release is needed only when app code changed (`apps/web`, `packages/core`, `packages/mcp`, `desktop`), which is nearly every release. If the owner says to leave the Windows programs for a batch, say so in the report, and the check keeps showing them BEHIND until they are done.

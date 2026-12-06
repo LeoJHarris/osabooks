@@ -42,6 +42,8 @@ demoHtml = demoHtml.replace('id="demo-import-privacy-notice" class="demo-privacy
 writeFileSync(join(demoDir, "index.html"), demoHtml, "utf-8");
 cpSync(join(webDist, "styles.css"), join(demoDir, "styles.css"));
 cpSync(join(webDist, "app.js"), join(demoDir, "app.js"));
+// Which commit the demo was built from, for tools/release-check.mjs.
+if (existsSync(join(webDist, "build.json"))) cpSync(join(webDist, "build.json"), join(demoDir, "build.json"));
 // Images the page shows, such as the OpenAccountants logo on the AI check.
 for (const file of readdirSync(webDist)) {
   if (/\.(png|svg|jpg)$/i.test(file)) cpSync(join(webDist, file), join(demoDir, file));

@@ -1,6 +1,6 @@
 import { build } from "esbuild";
-import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { startServer, watch } from "./server.js";
@@ -194,4 +194,19 @@ ${message}
   void running;
 } else {
   await Promise.all([build(options), build(portalOptions)]);
+  // Which commit this build is, so a live site can be asked whether it is the
+  // latest (tools/release-check.mjs). Nothing in it a visitor should not see:
+  // the repository is public, and Pro's commit names nothing but itself.
+  writeFileSync(join(outdir, "build.json"), `${JSON.stringify(buildStamp())}\n`);
+}
+
+function buildStamp() {
+  const git = (...args) => {
+    try {
+      return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      return "";
+    }
+  };
+  return { commit: git("rev-parse", "HEAD"), dirty: git("status", "--porcelain", "--untracked-files=no") !== "", builtAt: new Date().toISOString() };
 }
