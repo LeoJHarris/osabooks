@@ -72,6 +72,9 @@ export function disposalJournals(options: DisposalJournalsOptions): PostedJourna
       if (!row.disposedInPeriod) continue;
       const sold = proceeds[row.asset.number];
       if (sold === undefined) continue;
+      // Cost nothing and went for nothing: there is nothing to move, and a
+      // journal of zeros is no journal at all.
+      if (row.asset.cost === 0 && sold === 0) continue;
 
       const assetAccount = bestAccountMatch(fixed, row.asset.type);
       // Prefer explicit accumulated depreciation account stored on the asset (Principle P4 & P7).

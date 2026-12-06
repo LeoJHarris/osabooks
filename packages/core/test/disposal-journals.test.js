@@ -52,6 +52,12 @@ test("nothing is posted for an asset whose proceeds are unknown", () => {
   assert.deepEqual(run({ proceeds: { "FA-9999": 1 } }), [], "proceeds for a different asset");
 });
 
+test("an asset that cost nothing and went for nothing posts nothing", () => {
+  // Xero keeps a gift at 0.00 and posts no disposal for it. A journal here
+  // would be one line of zero, which is not a journal.
+  assert.deepEqual(run({ assets: [asset({ cost: 0 })], proceeds: { "FA-0036": 0 } }), []);
+});
+
 test("no assets at all, nothing to post", () => {
   assert.deepEqual(run({ assets: [] }), []);
 });

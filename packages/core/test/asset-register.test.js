@@ -61,6 +61,9 @@ test("an asset needs a name, an unused number, a date, a cost and a rate", () =>
   assert.ok(fixedAssetProblems({ ...laptop, rate: 0 }, []).some((p) => /rate/.test(p)));
   assert.deepEqual(fixedAssetProblems({ ...laptop, rate: 0, method: "No Depreciation" }, []), [], "no rate without depreciation");
   assert.ok(fixedAssetProblems({ ...laptop, disposed: "2025-01-01" }, []).some((p) => /before it was bought/.test(p)));
+  assert.deepEqual(fixedAssetProblems({ ...laptop, cost: 0 }, []), [], "an asset that cost nothing can be kept, as Xero keeps one");
+  assert.ok(fixedAssetProblems({ ...laptop, cost: -1 }, []).some((p) => /cost/.test(p)));
+  assert.ok(fixedAssetProblems({ ...laptop, cost: Number.NaN }, []).some((p) => /cost/.test(p)));
 });
 
 test("a name that starts like a formula is kept as text in the file", () => {

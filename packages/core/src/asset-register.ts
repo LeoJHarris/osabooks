@@ -151,7 +151,10 @@ export function fixedAssetProblems(
     problems.push(`${asset.number} is already another asset's number`);
   }
   if (asset.purchased === null) problems.push("give the date it was bought");
-  if (!(asset.cost > 0)) problems.push("give what it cost");
+  // Nothing is a cost too: Xero keeps a gift or a write-off at 0.00, and its
+  // disposal has to be recorded here to clear it. Only a missing or negative
+  // cost is wrong.
+  if (!(asset.cost >= 0)) problems.push("give what it cost");
   if (!isNoDepreciation(asset.method) && !(asset.rate > 0 && asset.rate <= 100)) {
     problems.push("give a depreciation rate above 0 and up to 100 percent");
   }
