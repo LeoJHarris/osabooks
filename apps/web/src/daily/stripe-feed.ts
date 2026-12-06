@@ -1,13 +1,13 @@
 import { addTransactions } from "./bank-import.js";
 import { autoLinkBankRows, setLedgerAccount } from "./entities.js";
-import { stripePossible } from "./stripe-ui.js";
+import { stripeFeedsPossible } from "./stripe-ui.js";
 import { state } from "../state.js";
 import { callFunction } from "../cloud.js";
 import { askOnPage, note } from "../ui.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
 import { booksCountry, booksCurrency, booksLocale, countryTimeZone } from "../country.js";
 import { bookSettings } from "../book-settings.js";
-import { booksReadOnly, openCloudBookId, save as saveLedger } from "../store.js";
+import { backendKind, booksReadOnly, openCloudBookId, save as saveLedger } from "../store.js";
 import type { BookSettings } from "../store.js";
 import { record } from "../books.js";
 import { canonicalType, fromStripe, onOrAfter, stripePayoutDeposits } from "@nzosa/core";
@@ -19,7 +19,8 @@ import type { IsoDate, StripeBalanceRow } from "@nzosa/core";
  * A business can have several: one Xero made for invoice payments, another
  * behind a web shop whose sales Xero only ever saw as the payout. Each is
  * connected with a key made in that Stripe account, kept in the server's
- * vault and never shown again. Its lines come in as Wise's do -- from the
+ * vault -- or, for books in a folder, by the app's own server on this
+ * computer -- and never shown again. Its lines come in as Wise's do -- from the
  * books' start, or a later day chosen -- through the same import as any bank
  * line: each payment gross, Stripe's fee a line of its own, each payout a
  * line that pairs with the bank's deposit as a transfer.
@@ -39,8 +40,25 @@ interface Feed {
   live: boolean;
 }
 
-function call<T>(action: string, extra: Record<string, unknown> = {}): Promise<T> {
-  return callFunction<T>("stripe", { action, book: openCloudBookId(), ...extra });
+/** Whether the keys are on this computer, with the app's own server, rather than online. */
+function keptHere(): boolean {
+  return backendKind() === "folder";
+}
+
+/**
+ * Ask the hosted `stripe` function, or for books in a folder the app's own
+ * server: the same actions and the same answers either way.
+ */
+async function call<T>(action: string, extra: Record<string, unknown> = {}): Promise<T> {
+  if (!keptHere()) return callFunction<T>("stripe", { action, book: openCloudBookId(), ...extra });
+  const response = await fetch("/api/stripe", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action, ...extra }),
+  });
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  if (!response.ok) throw new Error(body.error ?? `the app said ${response.status}`);
+  return body as T;
 }
 
 function booksStart(): IsoDate | undefined {
@@ -74,9 +92,9 @@ export async function renderStripeFeeds(): Promise<void> {
   const mine = ++drawing;
   const body = document.getElementById("stripe-feed-body");
   if (body === null) return;
-  if (!stripePossible()) {
+  if (!stripeFeedsPossible()) {
     body.textContent = "";
-    body.append(note("Stripe accounts need books kept online, where their keys are kept."));
+    body.append(note("Stripe accounts need books kept online, or the app running on your own computer, where their keys can be kept."));
     return;
   }
   const answer = await call<{ feeds: Feed[] }>("feeds").catch((error: Error) => error);
@@ -150,7 +168,9 @@ function connectForm(another: boolean): HTMLElement {
     note(
       "In that Stripe account: Developers → API keys → Create restricted key, with Read on " +
         "Balance, Balance transaction sources, Charges and Payouts (the rest None). Paste it here. " +
-        "It is kept encrypted in the server's vault, never shown again, and never put in the books. " +
+        (keptHere()
+          ? "It is kept by this app on this computer, in a file only your user account can read, never shown again, and never put in the books. "
+          : "It is kept encrypted in the server's vault, never shown again, and never put in the books. ") +
         "Connect each Stripe account the business has: the one Xero set up for invoices, and any behind a shop.",
     ),
   );
@@ -260,7 +280,7 @@ async function fetchFeed(
  * fetched by hand once, from the day chosen. Quiet on failure.
  */
 export async function autoFetchFromStripe(): Promise<number> {
-  if (!stripePossible() || bookSettings().stripeFetchOnOpen === false || booksReadOnly()) return 0;
+  if (!stripeFeedsPossible() || bookSettings().stripeFetchOnOpen === false || booksReadOnly()) return 0;
   try {
     const { feeds } = await call<{ feeds: Feed[] }>("feeds");
     let added = 0;

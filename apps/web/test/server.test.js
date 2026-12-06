@@ -105,3 +105,63 @@ test("no read under /api/ answers another site's page, and attachments are never
   assert.equal(file.headers.get("x-content-type-options"), "nosniff");
   assert.equal(file.headers.get("content-type"), "application/octet-stream");
 });
+
+test("Stripe accounts for books in a folder: connected, fetched and forgotten here, the key never sent back", async () => {
+  // Stripe answered from here, not asked: only api.stripe.com is faked, the
+  // app's own server is reached as usual.
+  const real = globalThis.fetch;
+  const asked = [];
+  const key = `sk_test_${"a".repeat(24)}`;
+  globalThis.fetch = async (url, init) => {
+    const at = String(url);
+    if (!at.startsWith("https://api.stripe.com")) return real(url, init);
+    asked.push(at);
+    assert.equal(init?.headers?.Authorization, `Bearer ${key}`, "the key goes only to Stripe");
+    const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    if (at.includes("/v1/account")) return json({ id: "acct_123456789", default_currency: "nzd", settings: { dashboard: { display_name: "Kea Cafe" } } });
+    if (at.endsWith("limit=1")) return json({ data: [], has_more: false });
+    // Two pages, so the fetch follows Stripe's paging.
+    const charge = (id, created) => ({
+      id, type: "charge", reporting_category: "charge", amount: 11500, fee: 300, currency: "nzd", created,
+      description: "Invoice INV-1", source: { id: `ch_${id}`, object: "charge", billing_details: { name: "Tui Ltd" }, metadata: { invoice: "INV-1" } },
+    });
+    if (!at.includes("starting_after")) return json({ data: [charge("txn_1", 1767225600)], has_more: true });
+    return json({ data: [charge("txn_2", 1767312000)], has_more: false });
+  };
+  const ask = async (body) => {
+    const response = await fetch(`${base}/api/stripe`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  try {
+    const connected = await ask({ action: "feed-connect", key });
+    assert.equal(connected.status, 200);
+    assert.equal(connected.body.currency, "NZD");
+    assert.equal(connected.body.name, "Kea Cafe");
+    const listed = await ask({ action: "feeds" });
+    assert.equal(listed.body.feeds.length, 1);
+    assert.doesNotMatch(JSON.stringify(listed.body), new RegExp(key), "only the ends of the key are said");
+    assert.equal(listed.body.feeds[0].live, false);
+    const feed = listed.body.feeds[0].id;
+
+    // The same account connected again is the same account, not a second one.
+    await ask({ action: "feed-connect", key });
+    assert.equal((await ask({ action: "feeds" })).body.feeds.length, 1);
+
+    assert.equal((await ask({ action: "feed-set", feed, from: "2026-01-01" })).body.from, "2026-01-01");
+    const fetched = await ask({ action: "feed-fetch", feed, start: "2025-12-31" });
+    assert.equal(fetched.status, 200);
+    assert.deepEqual(fetched.body.rows.map((r) => r.id), ["txn_1", "txn_2"]);
+    assert.equal(fetched.body.rows[0].source.invoice, "INV-1");
+    assert.equal(fetched.body.rows[0].source.name, "Tui Ltd");
+    assert.ok(asked.some((u) => u.includes("created%5Bgte%5D=")), "from the day asked");
+    const after = (await ask({ action: "feeds" })).body.feeds[0];
+    assert.equal(after.from, "2026-01-01");
+    assert.notEqual(after.lastFetch, "");
+
+    assert.equal((await ask({ action: "feed-forget", feed })).status, 200);
+    assert.equal((await ask({ action: "feeds" })).body.feeds.length, 0);
+    assert.equal((await ask({ action: "link" })).status, 400, "pay links stay with books kept online");
+  } finally {
+    globalThis.fetch = real;
+  }
+});

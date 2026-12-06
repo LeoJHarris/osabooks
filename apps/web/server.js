@@ -22,7 +22,7 @@ import { context } from "esbuild";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -643,6 +643,174 @@ function writeWise(root, ledger, value) {
 }
 
 /**
+ * Stripe accounts brought in as accounts of their own, per set of books: each
+ * with the key made in it, the day to bring lines in from, and when it was
+ * last fetched. Its own file, written as the Wise one is: mode 0600, in the
+ * ledger root and never in a ledger file. The page is told the ends of each
+ * key and never the key. The same questions, with the same answers, as the
+ * hosted `stripe` function's feed actions (supabase/functions/stripe).
+ */
+function stripeFile(root) {
+  return secretFile(root, ".stripe.json");
+}
+
+function readStripeFeeds(root, ledger) {
+  return readSecretJson(stripeFile(root))[ledger]?.feeds ?? [];
+}
+
+function writeStripeFeeds(root, ledger, feeds) {
+  const store = readSecretJson(stripeFile(root));
+  if (feeds.length === 0) delete store[ledger];
+  else store[ledger] = { feeds };
+  writeSecretJson(stripeFile(root), store);
+}
+
+/** Ask Stripe something with the business's key; Stripe's own words on a refusal. */
+async function stripeApi(key, path) {
+  const response = await fetch(`https://api.stripe.com${path}`, { headers: { Authorization: `Bearer ${key}` } });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body === null) {
+    throw new Error(`Stripe said: ${body?.error?.message ?? `HTTP ${response.status}`}`);
+  }
+  return body;
+}
+
+/** One balance transaction, cut down to what the books read from it, as the hosted function does. */
+function stripeBalanceRow(t) {
+  const source = typeof t.source === "object" && t.source !== null ? t.source : { id: t.source };
+  const billing = source.billing_details ?? {};
+  const metadata = source.metadata ?? {};
+  const pi = source.payment_intent;
+  return {
+    id: String(t.id ?? ""),
+    type: String(t.type ?? ""),
+    reportingCategory: String(t.reporting_category ?? ""),
+    amount: Number(t.amount ?? 0),
+    fee: Number(t.fee ?? 0),
+    currency: String(t.currency ?? ""),
+    created: Number(t.created ?? 0),
+    description: String(t.description ?? ""),
+    source: {
+      id: String(source.id ?? ""),
+      object: String(source.object ?? ""),
+      description: String(source.description ?? ""),
+      paymentIntent: typeof pi === "string" ? pi : String(pi?.id ?? ""),
+      name: String(billing.name ?? ""),
+      email: String(billing.email ?? source.receipt_email ?? ""),
+      invoice: String(metadata.invoice ?? metadata.invoice_number ?? metadata.Invoice ?? ""),
+      ...(typeof source.arrival_date === "number" ? { arrivalDate: source.arrival_date } : {}),
+    },
+  };
+}
+
+/** At most this many pages of a hundred lines in one fetch, as the hosted function. */
+const STRIPE_MAX_PAGES = 200;
+
+const stripeKeyHint = (key) => `${key.slice(0, 8)}\u2026${key.slice(-4)}`;
+
+/** The feed actions, answered as the hosted function answers them. */
+async function stripeFeedAction(root, ledger, action, body) {
+  const feeds = readStripeFeeds(root, ledger);
+  if (action === "feeds") {
+    return {
+      feeds: feeds.map((f) => ({
+        id: f.id,
+        account: f.account,
+        name: f.name,
+        currency: f.currency,
+        from: f.from ?? "",
+        lastFetch: f.lastFetch ?? "",
+        key: stripeKeyHint(f.key),
+        live: /_live_/.test(f.key),
+      })),
+    };
+  }
+
+  if (action === "feed-connect") {
+    const key = String(body.key ?? "").trim();
+    if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]{10,}$/.test(key)) {
+      throw new Error("That does not look like a Stripe secret or restricted key (sk_\u2026 or rk_\u2026).");
+    }
+    // Proved with Stripe before it is kept: a refusal keeps nothing.
+    await stripeApi(key, "/v1/balance_transactions?limit=1");
+    let account = "";
+    let name = "";
+    let currency = "";
+    try {
+      const a = await stripeApi(key, "/v1/account");
+      account = String(a.id ?? "");
+      name = String(a.settings?.dashboard?.display_name ?? a.business_profile?.name ?? a.email ?? "");
+      currency = String(a.default_currency ?? "");
+    } catch {
+      // A restricted key may not read the account; the balance says the currency.
+    }
+    if (currency === "") {
+      try {
+        const balance = await stripeApi(key, "/v1/balance");
+        currency = String(balance.available?.[0]?.currency ?? "");
+      } catch {
+        // Said below.
+      }
+    }
+    if (currency === "") throw new Error("Stripe did not say this account's currency: let the key read the balance.");
+    if (account === "") account = `key-${key.slice(-8)}`;
+    // The same Stripe account connected again takes the new key and keeps its day and history.
+    const existing = feeds.find((f) => f.account === account);
+    const id = existing?.id ?? randomUUID();
+    const next = existing
+      ? feeds.map((f) => (f.id === id ? { ...f, key, name, currency } : f))
+      : [...feeds, { id, key, account, name, currency, from: "", lastFetch: "", connectedAt: new Date().toISOString() }];
+    writeStripeFeeds(root, ledger, next);
+    return { id, account, name, currency: currency.toUpperCase(), live: /_live_/.test(key) };
+  }
+
+  const id = String(body.feed ?? "");
+  const feed = feeds.find((f) => f.id === id);
+  if (feed === undefined) throw new Error("That Stripe account is not connected.");
+
+  if (action === "feed-forget") {
+    writeStripeFeeds(root, ledger, feeds.filter((f) => f.id !== id));
+    return { forgotten: true };
+  }
+
+  if (action === "feed-set") {
+    const from = typeof body.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.from) ? body.from : "";
+    writeStripeFeeds(root, ledger, feeds.map((f) => (f.id === id ? { ...f, from } : f)));
+    return { from };
+  }
+
+  if (action === "feed-fetch") {
+    const start = String(body.start ?? "");
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(start) ? Math.floor(Date.parse(`${start}T00:00:00Z`) / 1000) : 0;
+    const rows = [];
+    let after = "";
+    for (let page = 0; page < STRIPE_MAX_PAGES; page += 1) {
+      const search = new URLSearchParams({ limit: "100" });
+      search.append("expand[]", "data.source");
+      if (from > 0) search.set("created[gte]", String(from));
+      if (after !== "") search.set("starting_after", after);
+      const list = await stripeApi(feed.key, `/v1/balance_transactions?${search.toString()}`);
+      const data = Array.isArray(list.data) ? list.data : [];
+      for (const t of data) rows.push(stripeBalanceRow(t));
+      if (list.has_more !== true || data.length === 0) {
+        after = "";
+        break;
+      }
+      after = String(data[data.length - 1]?.id ?? "");
+    }
+    // Read again before writing: another action may have changed the file meanwhile.
+    writeStripeFeeds(
+      root,
+      ledger,
+      readStripeFeeds(root, ledger).map((f) => (f.id === id ? { ...f, lastFetch: new Date().toISOString() } : f)),
+    );
+    return { rows, currency: feed.currency, more: after !== "" };
+  }
+
+  throw new Error(`no such action: ${action}`);
+}
+
+/**
  * SimpleFIN's Access URL, and which of its accounts go where, per set of
  * books. Its own file, written as the Wise one is: mode 0600, in the ledger
  * root, never in a ledger file. The page is told the bridge's host and never
@@ -1228,6 +1396,26 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           send(response, 200, { items });
         } catch (error) {
           send(response, 502, { error: `Akahu said: ${error.message}` });
+        }
+        return;
+      }
+
+      // --- Stripe -----------------------------------------------------
+      //
+      // Stripe accounts as accounts of their own, as for books kept online:
+      // the keys stay here, and the page asks by action, as it asks the
+      // hosted function.
+      if (path === "/api/stripe" && request.method === "POST") {
+        const body = await readJson(request);
+        const action = String(body.action ?? "");
+        if (!action.startsWith("feed")) {
+          send(response, 400, { error: "Card payment links need books kept online." });
+          return;
+        }
+        try {
+          send(response, 200, await stripeFeedAction(ledgerRoot, current, action, body));
+        } catch (error) {
+          send(response, 400, { error: String(error.message ?? error) });
         }
         return;
       }

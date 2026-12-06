@@ -38,6 +38,15 @@ export function stripePossible(): boolean {
   return backendKind() === "cloud" && openCloudBookId() !== "" && !usingOwnProject();
 }
 
+/**
+ * Whether these books can bring Stripe accounts in as accounts of their own:
+ * kept online, as for links, or in a folder on this computer, where the app's
+ * own server keeps each key in a file only this user can read, as Wise's token.
+ */
+export function stripeFeedsPossible(): boolean {
+  return stripePossible() || backendKind() === "folder";
+}
+
 /** Whether a key is connected, asked once per set of books. */
 export function stripeStatus(): Promise<Status | null> {
   const book = openCloudBookId();
