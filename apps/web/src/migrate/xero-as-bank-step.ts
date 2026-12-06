@@ -1,5 +1,5 @@
 import { importFile, planXeroAsBank } from "@nzosa/core";
-import type { IsoDate, XeroAccountPlan } from "@nzosa/core";
+import type { IsoDate, Transaction, XeroAccountPlan } from "@nzosa/core";
 import { asCsvText, bankLabel } from "../books.js";
 import { booksCurrency } from "../country.js";
 import { addTransactions } from "../daily/bank-import.js";
@@ -45,17 +45,26 @@ let looking = false;
 const SAID_DATE = (iso: string): string =>
   iso === "" ? "" : new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+/** The chosen exports read as bank lines, kept while they stay chosen: reading a year's export is not free. */
+let read: { from: KeptExport[]; lines: Transaction[] } | null = null;
+
 function plans(): XeroAccountPlan[] {
   if (chosen === null) return [];
-  const fileLines = chosen.flatMap(
-    (one) =>
-      importFile(one.text, {
-        file: one.file,
-        importer: "xero-bank",
-        defaultCurrency: booksCurrency(),
-        dayFirst: true,
-      }).transactions,
-  );
+  if (read?.from !== chosen) {
+    read = {
+      from: chosen,
+      lines: chosen.flatMap(
+        (one) =>
+          importFile(one.text, {
+            file: one.file,
+            importer: "xero-bank",
+            defaultCurrency: booksCurrency(),
+            dayFirst: true,
+          }).transactions,
+      ),
+    };
+  }
+  const fileLines = read.lines;
   const start = (chosenStartDate() ?? state.ledger.openingBalances?.asAt) as IsoDate | undefined;
   return planXeroAsBank({
     fileLines,
@@ -112,11 +121,29 @@ function alreadyHereSaid(plan: XeroAccountPlan): string {
   return `. ${n} line${n === 1 ? " is" : "s are"} already in OsaBooks, where Stripe dates them up to a day later, so not taken (${shown})`;
 }
 
-export function xeroAsBankContent(redraw: () => void): HTMLElement {
-  // The exports kept when the coded history was loaded: looked for on each
-  // draw until found, since the coded history can be loaded after this step
-  // was first drawn. Found, the table is drawn from them with no file to pick;
-  // nothing found draws nothing again, so this cannot go round.
+/**
+ * Xero's export is known and no account has anything left to take: every
+ * line it has is in the books' years only where a bank file or feed already
+ * covers the day. Without the export it cannot be known, so false.
+ */
+export function nothingLeftToTake(redraw: () => void): boolean {
+  lookForKept(redraw);
+  if (chosen === null) return false;
+  try {
+    const found = plans();
+    return found.length > 0 && found.every((plan) => plan.take.length === 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The exports kept when the coded history was loaded: looked for on each
+ * draw until found, since the coded history can be loaded after this step
+ * was first drawn. Found, the step is drawn again from them; nothing found
+ * draws nothing again, so this cannot go round.
+ */
+function lookForKept(redraw: () => void): void {
   if (lookedFor !== booksKey()) {
     lookedFor = booksKey();
     chosen = null;
@@ -134,6 +161,10 @@ export function xeroAsBankContent(redraw: () => void): HTMLElement {
         looking = false;
       });
   }
+}
+
+export function xeroAsBankContent(redraw: () => void): HTMLElement {
+  lookForKept(redraw);
   const wrap = document.createElement("div");
   wrap.className = "xero-as-bank";
   wrap.append(

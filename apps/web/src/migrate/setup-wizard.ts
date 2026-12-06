@@ -75,7 +75,7 @@ import { savePart } from "../store.js";
 import { anyModuleOn, applyModules, moduleOn, modulesHere, modulesPanel, previousSystem } from "../modules.js";
 import { booksStartDate, chosenStartDate, forgetOnboarding, onboarding, rememberSource, sourceForTheseBooks } from "./onboarding-state.js";
 import { xeroAgentPrompt } from "./xero-agent-prompt.js";
-import { accountsTakenFromXero, overlapWithBank, xeroAsBankContent } from "./xero-as-bank-step.js";
+import { accountsTakenFromXero, nothingLeftToTake, overlapWithBank, xeroAsBankContent } from "./xero-as-bank-step.js";
 import { booksLocale, moneyPlaces } from "../country.js";
 import { shipped } from "../shipped.js";
 
@@ -1272,13 +1272,24 @@ export function setupSteps(
             const lines = [...taken.values()].reduce((sum, n) => sum + n, 0);
             const twice = overlapWithBank();
             const twiceLines = twice.reduce((sum, o) => sum + o.lines, 0);
+            // Done too where Xero's export is known and the bank files and
+            // feeds already cover every line it has: nothing was taken
+            // because nothing needed taking.
+            const covered =
+              taken.size === 0 &&
+              nothingLeftToTake(() => {
+                redraw("migration");
+                redraw("setup");
+              });
             return {
               what: "Accounts to take from Xero",
               optional: true,
-              done: taken.size > 0 && twice.length === 0,
+              done: (taken.size > 0 || covered) && twice.length === 0,
               detail:
                 twice.length > 0
                   ? `${twiceLines} line${twiceLines === 1 ? "" : "s"} taken from Xero fall on days a bank file now covers: keep one copy of each`
+                  : covered
+                  ? "Nothing to take: the bank files and feeds cover every account in Xero's export"
                   : taken.size > 0
                   ? `${lines} line${lines === 1 ? "" : "s"} taken from Xero for ${taken.size} account${taken.size === 1 ? "" : "s"}`
                   : "Only for an account with no bank file, or for the days before its bank file starts, and only where everything was reconciled in Xero.",
@@ -1427,7 +1438,29 @@ export function setupSteps(
       unlocks: "Accrual reports that reproduce a signed set of accounts exactly",
       page: "reports",
     },
-    // Inland Revenue's myIR, and the IR3 or IR4: New Zealand's only.
+    {
+      what: "Filed GST returns",
+      takesFiles: true,
+      done: state.filed.length > 0,
+      optional: true,
+      detail:
+        state.filed.length > 0
+          ? `${state.filed.length} periods loaded`
+          : xero
+            ? "The returns you have already filed, as they were filed: Xero's GST return " +
+              "workbooks, or myIR's GST return summary"
+            // Not Xero's workbooks, which somebody coming from a spreadsheet does
+            // not have, but what myIR gives everybody: one file holding every
+            // return filed on the GST account.
+            : (led.entities?.entities ?? []).some((e) => e.gstRegistered !== false)
+              ? "The returns already filed: in myIR, open your GST account and download its " +
+                "return summary (Excel). One file holds every period."
+              : "Nothing to load: no entity here is registered for GST.",
+      unlocks: "Checks every period against what was actually filed, and finds what moved",
+      page: "gst",
+    },
+    // Inland Revenue's myIR, and the IR3 or IR4: New Zealand's only, and
+    // the last two, together.
     ...(nz
       ? [
     (() => {
@@ -1458,27 +1491,6 @@ export function setupSteps(
         })(),
         ]
       : []),
-    {
-      what: "Filed GST returns",
-      takesFiles: true,
-      done: state.filed.length > 0,
-      optional: true,
-      detail:
-        state.filed.length > 0
-          ? `${state.filed.length} periods loaded`
-          : xero
-            ? "The returns you have already filed, as they were filed: Xero's GST return " +
-              "workbooks, or myIR's GST return summary"
-            // Not Xero's workbooks, which somebody coming from a spreadsheet does
-            // not have, but what myIR gives everybody: one file holding every
-            // return filed on the GST account.
-            : (led.entities?.entities ?? []).some((e) => e.gstRegistered !== false)
-              ? "The returns already filed: in myIR, open your GST account and download its " +
-                "return summary (Excel). One file holds every period."
-              : "Nothing to load: no entity here is registered for GST.",
-      unlocks: "Checks every period against what was actually filed, and finds what moved",
-      page: "gst",
-    },
     ...(nz
       ? [
     {
