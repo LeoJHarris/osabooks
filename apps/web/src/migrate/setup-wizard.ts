@@ -74,6 +74,7 @@ import { savePart } from "../store.js";
 import { anyModuleOn, applyModules, moduleOn, modulesHere, modulesPanel, previousSystem } from "../modules.js";
 import { booksStartDate, chosenStartDate, forgetOnboarding, onboarding, rememberSource, sourceForTheseBooks } from "./onboarding-state.js";
 import { xeroAgentPrompt } from "./xero-agent-prompt.js";
+import { accountsTakenFromXero, xeroAsBankContent } from "./xero-as-bank-step.js";
 import { booksLocale, moneyPlaces } from "../country.js";
 import { shipped } from "../shipped.js";
 
@@ -1225,6 +1226,35 @@ export function setupSteps(
           })()
         : {}),
     },
+    // Xero's lines for a bank account's, where there is no bank file for it
+    // or the bank file starts after the books do. After the coded history,
+    // whose export it reads; before coding reconciliation, which codes them.
+    ...(xero && state.reference.length > 0
+      ? [
+          ((): SetupStep => {
+            const taken = accountsTakenFromXero();
+            const lines = [...taken.values()].reduce((sum, n) => sum + n, 0);
+            return {
+              what: "Accounts to take from Xero",
+              optional: true,
+              done: taken.size > 0,
+              detail:
+                taken.size > 0
+                  ? `${lines} line${lines === 1 ? "" : "s"} taken from Xero for ${taken.size} account${taken.size === 1 ? "" : "s"}`
+                  : "Only for an account with no bank file, or for the days before its bank file starts, and only where everything was reconciled in Xero.",
+              unlocks: "Accounts with no bank statements, like a credit card, come in as Xero had them",
+              ...(contentFor("Accounts to take from Xero")
+                ? {
+                    extra: xeroAsBankContent(() => {
+                      redraw("migration");
+                      redraw("setup");
+                    }),
+                  }
+                : {}),
+            };
+          })(),
+        ]
+      : []),
     // Lining up the coding with the file's, as a step: it was only a banner
     // on Reconcile, met after the walk said the set-up was done. Only with a
     // coded history loaded; without one there is nothing to line up.

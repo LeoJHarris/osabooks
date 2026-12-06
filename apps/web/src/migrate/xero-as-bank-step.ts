@@ -1,0 +1,210 @@
+import { importFile, planXeroAsBank } from "@nzosa/core";
+import type { IsoDate, XeroAccountPlan } from "@nzosa/core";
+import { asCsvText, bankLabel } from "../books.js";
+import { booksCurrency } from "../country.js";
+import { addTransactions } from "../daily/bank-import.js";
+import { openReport } from "../menu.js";
+import { state } from "../state.js";
+import { askOnPage, note, tellOnPage } from "../ui.js";
+import { fileAccountHere } from "./coding-reconciliation.js";
+import { chosenStartDate } from "./onboarding-state.js";
+
+/**
+ * Start here's choice, account by account, of Xero's lines for the bank's.
+ *
+ * The usual way over is the bank's own lines with Xero's coding lined up
+ * against them, which is what proves Xero had everything. Where there is no
+ * bank file for an account, or the bank file starts after the books do, the
+ * person can say Xero's record of the account is the statement: its Account
+ * Transactions export is read as bank lines (the `xero-bank` importer, the
+ * same read Bank import gives it), up to the day before the first bank line
+ * the account holds. Coding reconciliation then finds each one agreeing with
+ * Xero, and accepting them all codes them as Xero did -- splits and invoice
+ * payments included -- with the person's press, not this step's.
+ *
+ * Only safe where everything was reconciled in Xero first: an Account
+ * Transactions export holds only what Xero reconciled, and a statement line
+ * still waiting in Xero's Reconcile screen is in no export at all. Said
+ * before anything is chosen, not after.
+ */
+
+/**
+ * The export chosen here. Planned again on every draw, so a bank file
+ * imported since moves where Xero's lines stop.
+ */
+let chosen: { file: string; text: string } | null = null;
+
+const SAID_DATE = (iso: string): string =>
+  iso === "" ? "" : new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+function plans(): XeroAccountPlan[] {
+  if (chosen === null) return [];
+  const fileLines = importFile(chosen.text, {
+    file: chosen.file,
+    importer: "xero-bank",
+    defaultCurrency: booksCurrency(),
+    dayFirst: true,
+  }).transactions;
+  const start = (chosenStartDate() ?? state.ledger.openingBalances?.asAt) as IsoDate | undefined;
+  return planXeroAsBank({
+    fileLines,
+    held: state.ledger.transactions,
+    accountFor: (xeroName, own) => {
+      const here = fileAccountHere(xeroName);
+      return here.kind === "here" ? here.account : own;
+    },
+    ...(start !== undefined ? { booksStart: start } : {}),
+  });
+}
+
+/** Accounts here holding lines taken from Xero, with how many. */
+export function accountsTakenFromXero(): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const t of state.ledger.transactions) {
+    if (t.source.importer === "xero-bank") out.set(t.account, (out.get(t.account) ?? 0) + 1);
+  }
+  return out;
+}
+
+const WARNING =
+  "Only for an account whose every bank line was reconciled in Xero. Xero's export holds only what was " +
+  "reconciled there: a line still waiting on Xero's Reconcile screen is in no export, so it would be missing " +
+  "here, and nothing would say so. Before taking an account from Xero, open it in Xero, reconcile everything " +
+  "to the last day you are taking, and check Xero's balance on that day against the bank statement.";
+
+export function xeroAsBankContent(redraw: () => void): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "xero-as-bank";
+  const warning = document.createElement("p");
+  warning.className = "journal-out";
+  warning.textContent = WARNING;
+  wrap.append(
+    note(
+      "Usually each account's bank lines are imported and Xero's coding is checked against them, which shows Xero " +
+        "had everything. For an account with no bank file (a credit card, an account since closed), or where the bank " +
+        "file starts after the books do, Xero's lines can stand in for the bank's: from the books' start to the day " +
+        "before the account's first bank line, so no day is counted twice.",
+    ),
+    warning,
+  );
+
+  const pick = document.createElement("label");
+  pick.className = "file-pick";
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".csv,.xlsx";
+  pick.append(
+    document.createTextNode("Xero's Account Transactions export (the one loaded for the coded history): "),
+    input,
+  );
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (file === undefined) return;
+    const text = await asCsvText(file.name, new Uint8Array(await file.arrayBuffer()));
+    chosen = { file: file.name, text };
+    let read: XeroAccountPlan[] = [];
+    try {
+      read = plans();
+    } catch (error) {
+      chosen = null;
+      await tellOnPage(`That file could not be read as Xero's Account Transactions: ${(error as Error).message}`);
+    }
+    if (chosen !== null && read.length === 0) {
+      chosen = null;
+      await tellOnPage("That file has no bank account rows. Export Account Transactions with all columns and grouping None.");
+    }
+    redraw();
+  });
+  wrap.append(pick);
+
+  const taken = accountsTakenFromXero();
+  if (taken.size > 0) {
+    wrap.append(
+      note(
+        "Taken from Xero so far: " +
+          [...taken.entries()].map(([account, count]) => `${bankLabel(account)}, ${count} line${count === 1 ? "" : "s"}`).join("; ") +
+          ".",
+      ),
+    );
+  }
+
+  if (chosen === null) return wrap;
+  const found = plans();
+  const table = document.createElement("table");
+  table.className = "report-table owner-table";
+  table.innerHTML =
+    "<thead><tr><th></th><th>Account in Xero</th><th>Lines in Xero</th><th>Bank lines here</th><th>Would take from Xero</th></tr></thead>";
+  const body = document.createElement("tbody");
+  const ticks = new Map<XeroAccountPlan, HTMLInputElement>();
+  for (const plan of found) {
+    const tr = document.createElement("tr");
+    const tickCell = document.createElement("td");
+    const tick = document.createElement("input");
+    tick.type = "checkbox";
+    tick.disabled = plan.take.length === 0;
+    tick.setAttribute("aria-label", `Take ${plan.xeroName} from Xero`);
+    ticks.set(plan, tick);
+    tickCell.append(tick);
+    const cells = [
+      plan.xeroName,
+      `${plan.inFile}, ${SAID_DATE(plan.first)} to ${SAID_DATE(plan.last)}`,
+      plan.bankFrom === "" ? "none" : `from ${SAID_DATE(plan.bankFrom)}`,
+      plan.take.length === 0
+        ? plan.bankFrom !== ""
+          ? "nothing: the bank's lines cover it"
+          : "nothing in the books' years"
+        : `${plan.take.length} line${plan.take.length === 1 ? "" : "s"}, ${SAID_DATE(plan.take[0]?.date ?? "")} to ` +
+          `${SAID_DATE(plan.take[plan.take.length - 1]?.date ?? "")}` +
+          (plan.bankFrom !== "" ? " (the bank's from then)" : "") +
+          (plan.alreadyFromXero > 0 ? `; ${plan.alreadyFromXero} already taken, not taken twice` : ""),
+    ];
+    tr.append(tickCell);
+    for (const text of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  table.append(body);
+  wrap.append(table);
+
+  const take = document.createElement("button");
+  take.type = "button";
+  take.className = "primary";
+  take.textContent = "Take Xero's lines for the ticked accounts";
+  take.addEventListener("click", async () => {
+    const ticked = found.filter((plan) => ticks.get(plan)?.checked === true);
+    if (ticked.length === 0) {
+      await tellOnPage("Tick the accounts to take from Xero first.");
+      return;
+    }
+    const lines = ticked.flatMap((plan) => plan.take);
+    const yes = await askOnPage(
+      `Take ${lines.length} line${lines.length === 1 ? "" : "s"} from Xero as bank lines for ` +
+        `${ticked.map((p) => p.xeroName).join(", ")}? Only if every bank line in ${ticked.length === 1 ? "it" : "them"} ` +
+        "was reconciled in Xero to the last day taken.",
+      "Yes, everything was reconciled in Xero",
+      "Cancel",
+    );
+    if (!yes) return;
+    const file = chosen?.file ?? "Xero Account Transactions";
+    await addTransactions(lines, { importer: "xero-bank", file, problems: [] });
+    chosen = null;
+    await tellOnPage(
+      `${lines.length} line${lines.length === 1 ? "" : "s"} taken from Xero. Next: on the Coding reconciliation step, ` +
+        "Accept everything that agrees with Xero codes them as Xero did. Then check each account's balance on the last day taken against " +
+        "the bank statement, on the Bank reconciliation report.",
+    );
+    redraw();
+  });
+  const check = document.createElement("button");
+  check.type = "button";
+  check.textContent = "Bank reconciliation report";
+  check.addEventListener("click", () => openReport("bankreconcile"));
+  const actions = document.createElement("div");
+  actions.className = "page-actions";
+  actions.append(take, check);
+  wrap.append(actions);
+  return wrap;
+}

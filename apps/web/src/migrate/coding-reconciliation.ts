@@ -1106,10 +1106,16 @@ function compareAfresh() {
  * transfers.
  */
 function agreedBar(after?: () => void): HTMLElement | null {
-  const { agreedToConfirm, splitsToDo } = compareWithReference();
+  const { agreedToConfirm, splitsToDo, adoptable } = compareWithReference();
   const splits = splitsToDo.filter((r) => (r.theirs?.parts?.length ?? 0) > 1);
   const payments = xeroDisagreements();
-  const total = agreedToConfirm.length + splits.length + payments.length;
+  // Lines taken from Xero as bank lines on Start here, not coded here yet:
+  // they are Xero's own record of the account, taken so that its coding
+  // would come with them, so they are coded as Xero coded them.
+  const takenFromXero = adoptable.filter(
+    (r) => r.transaction.source.importer === "xero-bank" && (r.theirs?.label ?? "") !== "",
+  );
+  const total = agreedToConfirm.length + splits.length + payments.length + takenFromXero.length;
   if (total === 0) return null;
   const bar = document.createElement("div");
   bar.className = "check-agree-confirm";
@@ -1127,6 +1133,11 @@ function agreedBar(after?: () => void): HTMLElement | null {
         await acceptSplitsBulk(splits.map((r) => ({ transaction: r.transaction, parts: r.theirs!.parts! })));
       }
       const settled = payments.length > 0 ? await settleAllAsXero(payments) : 0;
+      if (takenFromXero.length > 0) {
+        await acceptCodesBulk(
+          takenFromXero.map((r) => ({ transaction: r.transaction, code: r.theirs?.label ?? "", kind: "imported" })),
+        );
+      }
       const agreed = compareWithReference().agreedToConfirm;
       if (agreed.length > 0) {
         await acceptCodesBulk(agreed.map((r) => ({ transaction: r.transaction, code: r.ours ?? "", kind: "agreed" })));
@@ -1145,6 +1156,7 @@ function agreedBar(after?: () => void): HTMLElement | null {
     agreedToConfirm.length > 0 ? `confirms ${agreedToConfirm.length} line${agreedToConfirm.length === 1 ? "" : "s"} coded here as ${imported()} coded them` : "",
     splits.length > 0 ? `splits ${splits.length} payment${splits.length === 1 ? "" : "s"} as ${imported()} split them` : "",
     payments.length > 0 ? `settles ${payments.length} invoice payment${payments.length === 1 ? "" : "s"} against the invoices ${imported()} names` : "",
+    takenFromXero.length > 0 ? `codes ${takenFromXero.length} line${takenFromXero.length === 1 ? "" : "s"} taken from ${imported()} as it coded them` : "",
   ].filter((part) => part !== "");
   bar.append(
     accept,
@@ -2667,7 +2679,7 @@ function codingNames(): { lines: Map<string, number>; names: string[]; known: st
  * the last four digits, which is all a card or a loan shows. A name with no
  * number at all -- "ADDED AFTER RECO" -- cannot be placed, and says so.
  */
-function fileAccountHere(name: string): { kind: "here"; account: string } | { kind: "missing" } | { kind: "unknown" } {
+export function fileAccountHere(name: string): { kind: "here"; account: string } | { kind: "missing" } | { kind: "unknown" } {
   // The chart says so outright where its entry of that name is linked to a
   // bank account here: "BNZ Visa - Business Card" carries no number to read.
   const named = name.trim().toLowerCase();

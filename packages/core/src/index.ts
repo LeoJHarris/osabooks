@@ -550,3 +550,4 @@ export * from "./posted-ledger.js";
 export * from "./prepayments-received.js";
 export * from "./purchase-orders.js";
 export * from "./budgets.js";
+export * from "./xero-as-bank.js";
