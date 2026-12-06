@@ -41,7 +41,7 @@ import { codingReconciliationWaiting, unmatchedReferenceWaiting } from "../migra
 import { bankLinkState, setupSteps } from "../migrate/setup-wizard.js";
 import { $, state } from "../state.js";
 import { amountCell, nameCell, note } from "../ui.js";
-import { accountEntityKey, banksNeedingOwner, emptyEntityModel, owedBetween, gstDueDate, gstPeriods, isCreditNote, isPosted, matchInvoices, storedFor, overdueTasks, endedWithMoneyLeft, grantOpen, reportsDue, localToday } from "@nzosa/core";
+import { accountEntityKey, banksNeedingOwner, isShareholderCurrentAccount, emptyEntityModel, owedBetween, gstDueDate, gstPeriods, isCreditNote, isPosted, matchInvoices, storedFor, overdueTasks, endedWithMoneyLeft, grantOpen, reportsDue, localToday } from "@nzosa/core";
 import type { Cents, IsoDate } from "@nzosa/core";
 import { booksLocale, moneyPlaces, signedMoney } from "../country.js";
 import { booksCountry, noSalesTax } from "../country.js";
@@ -376,6 +376,8 @@ export function actionItems(): ActionItem[] {
 
   // At each year end, a not-for-profit's figures for the year just finished, as
   // its signed statements give them: they decide the standard for the next two.
+  // A company (or trust, or society) owed money by an owner at the year just
+  // finished: interest-free, that is a taxable benefit.
   {
     const finished = taxYearOf(localToday()) - 1;
     const orgs = (state.ledger.entities?.entities ?? []).filter((e) => e.kind === "nonprofit" && !societyFiguresEntered(e, finished));
@@ -408,17 +410,23 @@ export function actionItems(): ActionItem[] {
     }
   }
 
-  // A company (or trust, or society) owed money by an owner at the year just
-  // finished: interest-free, that is a taxable benefit.
-  // A company has no owner drawings: what a shareholder takes is owed to the
-  // company (their current account), or paid as salary or a dividend. A
-  // drawings account used in a company's books is said, with its lines.
+  // A drawings account in a company's books. In New Zealand it is part of the
+  // shareholder current account when it is an equity or liability account:
+  // the balance sheet, the IR10 (boxes 57 and 58) and the current account
+  // report already count it so, as an accountant reports it, and telling
+  // the person to recode it contradicted their accountant. What is still
+  // said: a drawings account that is not part of the current account (an
+  // expense, say, which takes it off profit), any outside New Zealand, where
+  // the reports do not gather it and the rules differ, and a company with
+  // drawings and no shareholders entered, whose current account cannot be
+  // split on the IR4.
   {
     const model = state.ledger.entities ?? emptyEntityModel();
     const companies = new Map(model.entities.filter((e) => e.structure === "company").map((e) => [e.id, e]));
     if (companies.size > 0) {
+      const nz = booksCountry().id === "nz";
       const from = taxYearStart(taxYearOf(localToday()) - 1);
-      const used = new Map<string, { entity: string; label: string; lines: number; total: number }>();
+      const used = new Map<string, { companyId: string; entity: string; label: string; lines: number; total: number; counted: boolean }>();
       for (const journal of postedJournals()) {
         if (journal.date < from) continue;
         for (const line of journal.lines) {
@@ -429,23 +437,53 @@ export function actionItems(): ActionItem[] {
           const company = owner === undefined ? undefined : companies.get(owner);
           if (company === undefined) continue;
           const label = `${line.accountCode} ${line.accountName}`.trim();
-          const was = used.get(label) ?? { entity: company.name, label, lines: 0, total: 0 };
-          used.set(label, { ...was, lines: was.lines + 1, total: was.total + line.amount });
+          const was = used.get(label);
+          if (was !== undefined) {
+            used.set(label, { ...was, lines: was.lines + 1, total: was.total + line.amount });
+            continue;
+          }
+          const account = state.chart.find((a) => a.code === line.accountCode);
+          const counted =
+            account !== undefined &&
+            isShareholderCurrentAccount(account.code, account.name, account.type ?? "", account.shareholderCurrentAccount);
+          used.set(label, { companyId: company.id, entity: company.name, label, lines: 1, total: line.amount, counted });
         }
       }
       const nonzero = [...used.values()].filter((u) => u.total !== 0);
-      if (nonzero.length > 0) {
-        const said = nonzero
-          .map((u) => `${u.label} in ${u.entity}: ${u.lines} line${u.lines === 1 ? "" : "s"}, ${dollars(Math.abs(u.total))}`)
-          .join("; ");
+      const say = (list: typeof nonzero): string =>
+        list.map((u) => `${u.label} in ${u.entity}: ${u.lines} line${u.lines === 1 ? "" : "s"}, ${dollars(Math.abs(u.total))}`).join("; ");
+      const wrong = nonzero.filter((u) => !nz || !u.counted);
+      if (wrong.length > 0) {
         items.push({
-          key: `company-drawings-${nonzero.map((u) => u.label).join(",")}`,
+          key: `company-drawings-${wrong.map((u) => u.label).join(",")}`,
           what: "Drawings in a company",
-          count: nonzero.length,
+          count: wrong.length,
+          urgency: "amber",
+          detail: nz
+            ? `${say(wrong)}. This drawings account is not part of the shareholder current account: its type ` +
+              "puts it in the profit and loss, or it is marked as not a current account. Money a shareholder takes " +
+              "is owed in their current account, or paid as salary or a dividend. Make the account an equity or " +
+              "current liability account on Entities & accounts, or recode these lines. Ask your accountant."
+            : `${say(wrong)}. A company has no owner drawings: money a shareholder takes is owed by them in their current account, ` +
+              "or paid as salary or a dividend. Recode these lines to the shareholder's current account. Ask your accountant.",
+          go: () => showPage("entities"),
+        });
+      }
+      const unsplit = nz
+        ? [...new Set(nonzero.filter((u) => u.counted).map((u) => u.companyId))]
+            .map((id) => companies.get(id)!)
+            .filter((c) => (c.shareholders ?? []).length === 0)
+        : [];
+      if (unsplit.length > 0) {
+        items.push({
+          key: `company-shareholders-${unsplit.map((c) => c.id).join(",")}`,
+          what: "Shareholders to enter",
+          count: unsplit.length,
           urgency: "amber",
           detail:
-            `${said}. A company has no owner drawings: money a shareholder takes is owed by them in their current account, ` +
-            "or paid as salary or a dividend. Recode these lines to the shareholder's current account. Ask your accountant.",
+            `${unsplit.map((c) => c.name).join(", ")} ${unsplit.length === 1 ? "has" : "have"} drawings in the shareholder ` +
+            "current account and no shareholders entered, so the current account cannot be split between them on the " +
+            "IR4. Enter each shareholder and their share on Entities & accounts, e.g. Ana Whitcombe 50%, Tom Whitcombe 50%.",
           go: () => showPage("entities"),
         });
       }
