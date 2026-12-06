@@ -742,7 +742,26 @@ export function renderEntities(): void {
 
     owners.addEventListener("input", () => sayOwners(owners.value));
     owners.addEventListener("change", () => void changeOwners(entity.id, parseOwners(owners.value)));
-    ownersWrap.append(owners, said);
+    // Two boxes of names and shares looked like the same question asked
+    // twice, and a company's shareholders typed into Owners split nothing on
+    // the IR4. So each box says what it is for, and a company -- which pays
+    // its own tax, so has no owners to carry its profit to -- is shown only
+    // its shareholders. An LTC is taxed through its owners, so keeps both;
+    // owners already set on a company stay visible, to be cleared.
+    const isCompany = (entity.kind ?? "business") === "business" && entity.structure === "company";
+    const lookThrough = isCompany && entity.lookThrough === true;
+    const ownersLabel = document.createElement("span");
+    ownersLabel.className = "entity-owners-label";
+    ownersLabel.textContent = lookThrough
+      ? "Owners: taxed on its income, by these shares"
+      : isCompany
+        ? "Owners: not used for a company, which pays its own tax. Its shareholders are below; this can be cleared."
+        : "Owners: whose own returns its profit goes on, by these shares";
+    const ownersBox = document.createElement("div");
+    ownersBox.className = "entity-owners-part";
+    ownersBox.append(ownersLabel, owners, said);
+    ownersBox.hidden = isCompany && !lookThrough && (entity.owners ?? []).length === 0;
+    ownersWrap.append(ownersBox);
     // A charity, society or club has no owners to carry its income to.
     ownersWrap.hidden = entity.kind === "nonprofit";
 
@@ -751,9 +770,11 @@ export function renderEntities(): void {
     const holders = document.createElement("input");
     holders.type = "text";
     holders.className = "entity-owners";
-    holders.placeholder = "If a company: shareholders, e.g. Ana Whitcombe 50%, Tom Whitcombe 50%";
+    holders.placeholder = "e.g. Ana Whitcombe 50%, Tom Whitcombe 50%";
     holders.value = formatOwners(entity.shareholders ?? []);
-    holders.hidden = (entity.kind ?? "business") !== "business";
+    // A company's, or a business not yet said to be one or not.
+    const holdersShown =
+      (entity.kind ?? "business") === "business" && (entity.structure === undefined || entity.structure === "company");
     holders.title =
       (booksCountry().id === "nz"
         ? "Companies only: the shareholder current account is split between them on the IR4. "
@@ -787,7 +808,16 @@ export function renderEntities(): void {
         `${entity.name} shareholders set`,
       );
     });
-    ownersWrap.append(holders, holdersSaid);
+    const holdersLabel = document.createElement("span");
+    holdersLabel.className = "entity-owners-label";
+    holdersLabel.textContent = isCompany
+      ? "Shareholders: the current account is split between them on the IR4"
+      : "Shareholders, if a company: the current account is split between them on the IR4";
+    const holdersBox = document.createElement("div");
+    holdersBox.className = "entity-owners-part";
+    holdersBox.append(holdersLabel, holders, holdersSaid);
+    holdersBox.hidden = !holdersShown;
+    ownersWrap.append(holdersBox);
 
     const kind = document.createElement("select");
     for (const [value, caption] of [

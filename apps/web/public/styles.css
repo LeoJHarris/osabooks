@@ -2529,6 +2529,9 @@ tr.job-open td { background: var(--accent-soft, #eef4fa); }
 .entity-owners-said { flex: 0 0 auto; font-size: 0.75rem; color: var(--muted);
   min-height: 1em; }
 .entity-owners-said.owners-wrong { color: var(--danger); }
+.entity-owners-part { display: flex; flex-direction: column; gap: 0.15rem; }
+.entity-owners-part[hidden] { display: none; }
+.entity-owners-label { font-size: 0.75rem; color: var(--muted); }
 /* The add-an-entity form, under the entities rather than over them. */
 .entity-add-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
   margin: 0.75rem 0 1.5rem; font-size: 0.85rem; }
