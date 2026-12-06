@@ -955,8 +955,15 @@ function compareAfresh() {
    */
   const assigned = invoiceAssignments();
   const ourTransfers = state.ledger.transfers ?? {};
+  // A line split here is coded, whatever its single code says: offering the
+  // file's one account for it -- a card payment Xero holds as the invoice part
+  // and the surcharge part, paired here with only the first -- would put the
+  // surcharge on Accounts Receivable and take the split away.
+  const splitHere = state.ledger.splits ?? {};
   const settledElsewhere = (row: CodingRow): boolean =>
-    assigned.has(row.transaction.id) || ourTransfers[row.transaction.id] !== undefined;
+    assigned.has(row.transaction.id) ||
+    ourTransfers[row.transaction.id] !== undefined ||
+    splitHere[row.transaction.id] !== undefined;
 
   /**
    * Transfers, and the file's words for lines it left out, compared on their
@@ -1502,8 +1509,8 @@ export function renderCheck(): void {
     body.append(
       note(
         `${alreadySettled} more ${alreadySettled === 1 ? "line is" : "lines are"} not listed ` +
-          "because they are already posted the same way here: invoice receipts, bill " +
-          "payments and transfers. Nothing needs adopting.",
+          "because they are already posted here: invoice receipts, bill " +
+          "payments, transfers and splits. Nothing needs adopting.",
       ),
     );
   }
