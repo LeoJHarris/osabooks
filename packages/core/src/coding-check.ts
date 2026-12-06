@@ -840,11 +840,27 @@ export function parseAccountTransactionsSheet(
       // account`, which is Xero's word on that one payment, not an inference:
       // so each is read alone, on its own account. Only an account with a
       // code is taken -- a transfer's other side is a bank account, which has
-      // none, and stays left out as before. No GST rate or parts: which ledger
-      // row is whose is exactly what could not be told.
+      // none, and stays left out as before. No parts: which ledger rows make
+      // up which payment is exactly what could not be told.
+      // The GST rate, where it cannot matter which ledger row is whose: every
+      // ledger row of this payment's size carries the same rate, and there are
+      // as many of them as payments of that size. Five $50 purchases at 15%
+      // are 15% whichever is which; a $50 at 15% beside a $50 with no GST is
+      // left without a rate, as the whole block was.
+      const ledgerRows = postings.filter((p) => !isBank(p) && !isStructural(p.account));
+      const rateFor = (one: SheetPosting): string | undefined => {
+        const size = Math.abs(one.amount);
+        const same = ledgerRows.filter((p) => Math.abs(p.amount) === size);
+        const payments = bank.filter((b) => Math.abs(b.amount) === size).length;
+        if (same.length !== payments) return undefined;
+        const rates = new Set(same.map((p) => p.gstRate.trim()));
+        const [rate] = [...rates];
+        return rates.size === 1 && rate !== undefined && rate !== "" ? rate : undefined;
+      };
       for (const one of bank) {
         const code = relatedLedgerAccount(one.related, isStructural);
         if (code === undefined) continue;
+        const gstRate = rateFor(one);
         out.push({
           date: one.date,
           amount: one.amount,
@@ -852,6 +868,7 @@ export function parseAccountTransactionsSheet(
           label: code,
           source,
           account: one.account,
+          ...(gstRate !== undefined ? { gstRate } : {}),
           ...(one.invoiceNumber ? { invoiceNumber: one.invoiceNumber } : {}),
           ...(one.reference ? { reference: one.reference } : {}),
           ...(one.contact ? { contact: one.contact } : {}),

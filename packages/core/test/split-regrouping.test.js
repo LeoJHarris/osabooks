@@ -159,7 +159,20 @@ test("payments to one payee on one day that nothing can divide are each read fro
   assert.equal(lines.length, amounts.length, "every payment, none dropped");
   assert.deepEqual(lines.map((l) => l.amount).sort((a, b) => a - b), amounts.map((a) => -a * 100).sort((a, b) => a - b));
   assert.ok(lines.every((l) => l.code === "730 Paragliding Equipment"), "the account, not GST");
-  assert.ok(lines.every((l) => l.gstRate === undefined && l.parts === undefined), "no rate or parts: which ledger row is whose cannot be told");
+  assert.ok(lines.every((l) => l.parts === undefined), "no parts: which ledger rows are whose cannot be told");
+  const rateOf = (amount) => lines.filter((l) => l.amount === -amount * 100).map((l) => l.gstRate);
+  assert.deepEqual(rateOf(5000), ["No GST"], "a size of its own: its rate is certain");
+  assert.deepEqual(rateOf(50), ["15% GST on Expenses", "15% GST on Expenses", "15% GST on Expenses"], "three alike, all 15%: whichever is which");
+});
+
+test("payments of one size at different rates are left without a rate", () => {
+  const lines = read([
+    ...owners(50, true), ...owners(50, false), ...owners(700, true),
+    ...ownersLedger(50, true), ...ownersLedger(50, false), ...ownersLedger(700, true),
+  ]);
+  assert.equal(lines.length, 3);
+  assert.deepEqual(lines.filter((l) => l.amount === -5000).map((l) => l.gstRate), [undefined, undefined]);
+  assert.equal(lines.find((l) => l.amount === -70000)?.gstRate, "15% GST on Expenses");
 });
 
 test("two bank sides naming each other, a transfer, are still left out", () => {
