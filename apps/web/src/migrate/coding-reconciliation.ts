@@ -4548,12 +4548,12 @@ function wireAiButton(): void {
                 aiRoute() === "folder" || aiRoute() === "demo"
                 ? // Named by the host it is on: a local or self-hosted copy is
                   // not osabooks.app, and saying so would be wrong there.
-                  "No key on these books, so this can use a shared key belonging to whoever " +
+                  "AI suggestions: no key on these books, so they can use a shared key belonging to whoever " +
                   `runs ${/(^|\.)osabooks\.app$/.test(location.hostname) ? "osabooks.app" : "this site"} — ${shared.model || "a flash model"}, with ` +
                   `${shared.left} transactions left in one allowance shared by everybody ` +
                   "without a key, asked twenty at a time. What you send goes to Google through " +
                   "their account, so add a key of your own for a client's books. "
-                : "You can try this without a key of your own. This site offers a shared one — " +
+                : "You can try AI suggestions without a key of your own. This site offers a shared one — " +
                   `${shared.model || "a flash model"}, ${shared.left} transactions left on ` +
                   "your account — asked twenty at a time. What you send goes to Google under " +
                   "the site owner's account, so add a key of your own for a client's books. ",
