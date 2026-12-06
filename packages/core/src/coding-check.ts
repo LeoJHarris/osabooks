@@ -1067,6 +1067,13 @@ export interface CodingCheckOptions {
    * made on different days.
    */
   chargeGroups?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * Pairs a person said are the same payment, by bank line id: a line the
+   * file dates further away than the window allows ("Probably 23 Dec, 7 days
+   * earlier"), confirmed by hand. Paired first, whatever the dates, and then
+   * compared like any other pair: saying which line it is codes nothing.
+   */
+  pinned?: ReadonlyMap<string, ReferenceLine>;
 }
 
 /**
@@ -1537,8 +1544,18 @@ export function compareCodings(
    * `chargeGroups`). All the rows of those charges on that account, adding
    * up to the bank line exactly; anything less is left to the passes below.
    */
+  // Pairs said by hand, before anything is paired by evidence or date.
+  const pinned = new Map<CodedTransaction, ReferenceLine>();
+  for (const entry of inOrder) {
+    const line = options.pinned?.get(entry.transaction.id);
+    if (line === undefined || used.has(line)) continue;
+    pinned.set(entry, line);
+    used.add(line);
+  }
+
   const payouts = new Map<CodedTransaction, ReferenceLine>();
   for (const entry of inOrder) {
+    if (pinned.has(entry)) continue;
     const ids = options.chargeGroups?.get(entry.transaction.id);
     if (ids === undefined || ids.length === 0) continue;
     const wanted = new Set(ids.map((id) => id.trim()));
@@ -1558,7 +1575,7 @@ export function compareCodings(
   const chosen = new Map<CodedTransaction, ReferenceLine>();
   const named: { entry: CodedTransaction; line: ReferenceLine; score: number; gap: number; agree: number }[] = [];
   for (const entry of inOrder) {
-    if (entry.code === null || payouts.has(entry)) continue;
+    if (entry.code === null || payouts.has(entry) || pinned.has(entry)) continue;
     for (const line of openTo(entry)) {
       const score = evidence(line, entry);
       if (score > 0) named.push({ entry, line, score, gap: near(line, entry), agree: agrees(line, entry) });
@@ -1582,7 +1599,7 @@ export function compareCodings(
    * to a bank line whose payee they name are taken together; a sum on a name
    * is evidence, where a sum on a date is chance.
    */
-  const grouped = new Map<CodedTransaction, ReferenceLine>(payouts);
+  const grouped = new Map<CodedTransaction, ReferenceLine>([...payouts, ...pinned]);
   for (const entry of inOrder) {
     if (chosen.has(entry) || grouped.has(entry)) continue;
     const groups = new Map<string, ReferenceLine[]>();

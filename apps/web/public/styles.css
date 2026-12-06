@@ -1,8 +1,8 @@
 .split-marker { font-size: 0.68rem; background: none; border: none; padding: 0; cursor: pointer;
   color: #b45309; text-decoration: underline; }
-#check-body tr.split-detail > td { background: rgba(180,83,9,0.06); padding: 0.4rem 0.6rem 0.4rem 2rem; }
-#check-body tr.split-detail table { width: auto; font-size: 0.75rem; }
-#check-body tr.split-detail td { border: none; padding: 0.12rem 0.7rem 0.12rem 0; white-space: nowrap; }
+:is(#check-body, .check-embedded) tr.split-detail > td { background: rgba(180,83,9,0.06); padding: 0.4rem 0.6rem 0.4rem 2rem; }
+:is(#check-body, .check-embedded) tr.split-detail table { width: auto; font-size: 0.75rem; }
+:is(#check-body, .check-embedded) tr.split-detail td { border: none; padding: 0.12rem 0.7rem 0.12rem 0; white-space: nowrap; }
 
 /* The three codings are the point of this table, so they get the room and the
    headers are aligned the same way as their values. Natural column sizing, not
@@ -10,29 +10,29 @@
 .check-scroll { overflow-x: visible; }
 .check-table { width: 100%; }
 .check-table th, .check-table td { vertical-align: top; }
-#check-body .check-table .col-date,
-#check-body .check-table .col-amount { white-space: nowrap; }
-#check-body .check-table .col-date   { text-align: left; }
-#check-body .check-table .col-amount { text-align: right; font-variant-numeric: tabular-nums; }
-#check-body .check-table .col-payee  { text-align: left; width: 10rem; max-width: 10rem;
+:is(#check-body, .check-embedded) .check-table .col-date,
+:is(#check-body, .check-embedded) .check-table .col-amount { white-space: nowrap; }
+:is(#check-body, .check-embedded) .check-table .col-date   { text-align: left; }
+:is(#check-body, .check-embedded) .check-table .col-amount { text-align: right; font-variant-numeric: tabular-nums; }
+:is(#check-body, .check-embedded) .check-table .col-payee  { text-align: left; width: 10rem; max-width: 10rem;
   white-space: normal; overflow-wrap: anywhere; }
-#check-body .check-table .col-proposed,
-#check-body .check-table .col-coded,
-#check-body .check-table .col-imported,
-#check-body .check-table .col-gst { text-align: left; padding-left: 0.55rem;
+:is(#check-body, .check-embedded) .check-table .col-proposed,
+:is(#check-body, .check-embedded) .check-table .col-coded,
+:is(#check-body, .check-embedded) .check-table .col-imported,
+:is(#check-body, .check-embedded) .check-table .col-gst { text-align: left; padding-left: 0.55rem;
   white-space: normal; overflow-wrap: anywhere; }
-#check-body .check-table .col-proposed { border-left: 2px solid rgba(106,75,156,0.4); }
-#check-body .check-table .col-coded    { border-left: 2px solid rgba(31,111,74,0.4); }
-#check-body .check-table .col-imported,
-#check-body .check-table .col-gst      { border-left: 2px solid rgba(180,83,9,0.4); }
-#check-body .check-table .col-use { text-align: right; white-space: normal; }
+:is(#check-body, .check-embedded) .check-table .col-proposed { border-left: 2px solid rgba(106,75,156,0.4); }
+:is(#check-body, .check-embedded) .check-table .col-coded    { border-left: 2px solid rgba(31,111,74,0.4); }
+:is(#check-body, .check-embedded) .check-table .col-imported,
+:is(#check-body, .check-embedded) .check-table .col-gst      { border-left: 2px solid rgba(180,83,9,0.4); }
+:is(#check-body, .check-embedded) .check-table .col-use { text-align: right; white-space: normal; }
 .check-table td.col-coded:empty::after { content: "not coded"; color: rgba(128,128,128,0.65);
   font-style: italic; }
 .check-table tbody tr:nth-child(even) { background: rgba(128,128,128,0.04); }
 
-#check-body .check-table .col-proposed { color: #6a4b9c; }
-#check-body .check-table .col-coded { color: #1f6f4a; font-weight: 600; }
-#check-body .check-table .col-imported { color: #b45309; }
+:is(#check-body, .check-embedded) .check-table .col-proposed { color: #6a4b9c; }
+:is(#check-body, .check-embedded) .check-table .col-coded { color: #1f6f4a; font-weight: 600; }
+:is(#check-body, .check-embedded) .check-table .col-imported { color: #b45309; }
 .check-table th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; }
 .check-actions { white-space: nowrap; }
 
@@ -60,14 +60,14 @@
   color: var(--text);
   background: rgba(128, 128, 128, 0.08);
 }
-#check-body .check-table .col-check {
+:is(#check-body, .check-embedded) .check-table .col-check {
   width: 2.2rem;
   text-align: center;
   vertical-align: middle;
   padding-left: 0.3rem;
   padding-right: 0.3rem;
 }
-#check-body .check-table .col-check input[type="checkbox"],
+:is(#check-body, .check-embedded) .check-table .col-check input[type="checkbox"],
 .check-select-all-label input[type="checkbox"] {
   cursor: pointer;
   width: 14px;
@@ -103,10 +103,10 @@
 .check-stat { display: flex; flex-direction: column; }
 .check-value { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .check-label { font-size: 0.75rem; color: var(--muted, #667); }
-#check-body table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-bottom: 1rem; }
-#check-body th, #check-body td { padding: 0.3rem 0.5rem; text-align: right;
+:is(#check-body, .check-embedded) table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-bottom: 1rem; }
+:is(#check-body, .check-embedded) th, :is(#check-body, .check-embedded) td { padding: 0.3rem 0.5rem; text-align: right;
   border-bottom: 1px solid rgba(128,128,128,0.18); }
-#check-body h3 { font-size: 0.95rem; margin: 1.2rem 0 0.4rem; }
+:is(#check-body, .check-embedded) h3 { font-size: 0.95rem; margin: 1.2rem 0 0.4rem; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; max-width: 34rem; }
 .chip { font-size: 0.75rem; padding: 0.25rem 0.6rem; border-radius: 999px; cursor: pointer;
@@ -451,7 +451,7 @@
 #invoices-body,
 #entities-body,
 #rules-body,
-#check-body,
+:is(#check-body, .check-embedded),
 #variance-body,
 #history-body,
 #setup-body,
@@ -1718,8 +1718,8 @@ main:has(#page-check:not([hidden])) { max-width: none; }
 /* Breaking anywhere is right for an account name that must fit a narrow
    column; it is wrong for a heading or a two-word placeholder, which then
    read as "YOU COD ED". */
-#check-body .check-table th { overflow-wrap: normal; word-break: keep-all; }
-#check-body .check-table td.col-coded:empty::after { white-space: nowrap; }
+:is(#check-body, .check-embedded) .check-table th { overflow-wrap: normal; word-break: keep-all; }
+:is(#check-body, .check-embedded) .check-table td.col-coded:empty::after { white-space: nowrap; }
 
 /* Accounts editor -------------------------------------------------------- */
 .account-add { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.5rem 0 0.8rem; }
@@ -2165,6 +2165,8 @@ details.fold-section > :last-child { margin-bottom: 0; }
 .migration-choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .migration-advice { border-left: 3px solid var(--accent); padding: 0.1rem 0.8rem; margin: 0.6rem 0; font-size: 0.88rem; }
 .migration-advice p { margin: 0.35rem 0; }
+/* Coding reconciliation drawn inside a Start here step: its wide tables scroll in the step, not the page. */
+.check-embedded { overflow-x: auto; max-width: 100%; }
 .migration-step-lead { font-size: 1rem; line-height: 1.45; margin: 0.5rem 0 0.75rem; }
 .migration-list { margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.85rem; }
 .migration-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }

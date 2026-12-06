@@ -27,8 +27,7 @@ import {
   wipe,
 } from "../books.js";
 import {
-  agreedLinesBar,
-  applyChartColumns,
+  codingReconciliationContent, applyChartColumns,
   codingMatches,
   codingReconciliationWaiting,
   ruleSuggestions,
@@ -1313,12 +1312,9 @@ export function setupSteps(
       ? [
           ((): SetupStep => {
             const waiting = codingReconciliationWaiting();
-            const bar = waiting > 0 && contentFor("Coding reconciliation")
-              ? agreedLinesBar(() => {
-                  redraw("migration");
-                  redraw("setup");
-                })
-              : null;
+            // The whole of Coding reconciliation, not only its accept-all
+            // button: what differs is chosen here too.
+            const bar = contentFor("Coding reconciliation") ? codingReconciliationContent() : null;
             return {
               what: "Coding reconciliation",
               done: waiting === 0,
@@ -1326,7 +1322,7 @@ export function setupSteps(
                 waiting === 0
                   ? `Nothing waiting: the coding here and ${previousSystem()}'s are lined up.`
                   : `${waiting} line${waiting === 1 ? "" : "s"} to resolve. Where OsaBooks codes a line as ` +
-                    `${previousSystem()} did, accept them all at once; where they differ, you choose on the page.`,
+                    `${previousSystem()} did, accept them all at once; where they differ, choose below.`,
               unlocks: "Reconcile starts from coding that agrees with the books you came from",
               links: [{ label: waiting === 0 ? "Review" : "Go", page: "check" }],
               ...(bar !== null ? { extra: bar } : {}),

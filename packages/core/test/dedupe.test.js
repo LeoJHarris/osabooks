@@ -416,3 +416,20 @@ test("the same row twice in one file is kept, and the second is asked about", ()
   const again = dedupe([one, twin, { ...one, source: { ...one.source, file: "again.csv" } }, { ...twin, source: { ...twin.source, file: "again.csv" } }]);
   assert.equal(again.stats.duplicate, 2);
 });
+
+test("rows alike in Xero's export are each a transaction Xero holds: kept, not asked about", () => {
+  const xero = { importer: "xero-bank", file: "Account_Transactions.xlsx", line: 57 };
+  const purchase = {
+    id: "p1", occurrence: 1, date: "2024-08-24", amount: -5000, currency: "NZD", serial: "", trn: "",
+    particulars: "Purchase from owners", code: "", reference: "", otherParty: "Purchase from owners",
+    origin: "", type: "Spend Money", batch: "", otherPartyAccount: "", account: "02-1234-0056789-00", source: xero,
+  };
+  const again = { ...purchase, id: "p2", occurrence: 2, source: { ...xero, line: 58 } };
+  const third = { ...purchase, id: "p3", occurrence: 3, source: { ...xero, line: 62 } };
+  const result = dedupe([purchase, again, third]);
+  assert.equal(result.kept.length, 3);
+  assert.equal(result.stats.review, 0);
+  // The same export loaded again is still the same rows.
+  const reloaded = dedupe([purchase, again, third, { ...purchase, source: { ...xero, file: "again.xlsx" } }]);
+  assert.equal(reloaded.stats.duplicate, 1);
+});

@@ -259,8 +259,16 @@ export function dedupe(
     // of dropping one without a word. So both are kept, and the second is
     // asked about.
     // Entries typed into a register are said one at a time by a person, so
-    // two alike there are two on purpose and are not asked about.
-    if (transaction.occurrence > 1 && !allowed && !isRegisterEntry(transaction)) {
+    // two alike there are two on purpose and are not asked about. Nor are
+    // Xero's: each row of its Account Transactions export is a transaction
+    // Xero holds, so five alike are five purchases, never a bank repeating a
+    // row -- and asking held them on a review that a reload could lose.
+    if (
+      transaction.occurrence > 1 &&
+      !allowed &&
+      !isRegisterEntry(transaction) &&
+      transaction.source.importer !== "xero-bank"
+    ) {
       const twin = [...seenStrict.values()].find(
         (candidate) =>
           candidate !== transaction &&

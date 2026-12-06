@@ -795,7 +795,7 @@ function columnPicker(file: {
     state.reference = [...state.reference, ...lines];
     state.ledger = { ...state.ledger, reference: state.reference };
     state.checkUnreadable = state.checkUnreadable.filter((f) => f !== file);
-    void savePart(state.ledger, "reference").then(() => redraw("check"));
+    void savePart(state.ledger, "reference").then(() => redrawCheckViews());
   });
 
   form.append(load);
@@ -908,6 +908,8 @@ function compareAfresh() {
     gstRateOf: ourGstRate,
     // Stripe's payouts, paired on their charge ids rather than by date.
     chargeGroups: payoutChargeGroups(),
+    // Lines said by hand to be a bank line further away than the window.
+    pinned: pinnedPairs(),
   });
 
   /**
@@ -1168,7 +1170,7 @@ function agreedBar(after?: () => void): HTMLElement | null {
             "an invoice each names is paid by another line here. They are listed on Coding reconciliation.",
         );
       }
-      redraw("check");
+      redrawCheckViews();
       after?.();
     })();
   });
@@ -1186,12 +1188,6 @@ function agreedBar(after?: () => void): HTMLElement | null {
     ),
   );
   return bar;
-}
-
-/** For the Coding reconciliation step in Start here. */
-export function agreedLinesBar(after: () => void): HTMLElement | null {
-  if (state.reference.length === 0 || state.ledger.transactions.length === 0) return null;
-  return agreedBar(after);
 }
 
 export function codingReconciliationWaiting(): number {
@@ -1229,6 +1225,44 @@ export function referenceLineKey(line: ReferenceLine): string {
     line.contact ?? "",
     line.reference ?? "",
   ].join("|");
+}
+
+/**
+ * The lines said by hand to be given bank lines, as the comparison takes
+ * them: bank line id to the line. A bank line no longer here is left out.
+ */
+function pinnedPairs(): Map<string, ReferenceLine> {
+  const said = state.ledger.pinnedReference ?? {};
+  const out = new Map<string, ReferenceLine>();
+  if (Object.keys(said).length === 0) return out;
+  const here = new Set(state.ledger.transactions.map((t) => t.id));
+  for (const line of state.reference) {
+    const pair = said[referenceLineKey(line)];
+    if (pair !== undefined && here.has(pair.transaction) && !out.has(pair.transaction)) out.set(pair.transaction, line);
+  }
+  return out;
+}
+
+/**
+ * Say a line in the coded history is a given bank line: one dated further
+ * from it than the comparison pairs on its own. Only says which line it is:
+ * the pair is then compared like any other, and its coding is taken or not
+ * on the page, by the person. In History, and undone there.
+ */
+export async function pinReferenceLine(line: ReferenceLine, transaction: Transaction): Promise<void> {
+  const before = state.ledger.pinnedReference ?? null;
+  const next = {
+    ...(state.ledger.pinnedReference ?? {}),
+    [referenceLineKey(line)]: { transaction: transaction.id, at: new Date().toISOString() },
+  };
+  state.ledger = { ...state.ledger, pinnedReference: next };
+  state.persistent = await savePart(state.ledger);
+  await record(
+    "pinnedReference",
+    `${line.date} ${formatAmount(line.amount)} in the coded history is the bank line of ${transaction.date}`,
+    before,
+    next,
+  );
 }
 
 export function isReferenceIgnored(line: ReferenceLine): boolean {
@@ -1422,7 +1456,7 @@ function invoicesOwingApart(): HTMLElement | null {
           `${done} of ${lines.length} settled as in ${imported()}.` +
             (done < lines.length ? " The rest could not be: an invoice each names is paid by another line here." : ""),
         );
-        redraw("check");
+        redrawCheckViews();
       });
     });
     box.append(
@@ -1443,7 +1477,7 @@ function invoicesOwingApart(): HTMLElement | null {
             button.disabled = true;
             void settleAsXero(one.transaction, one.numbers, one.paidWith).then((ok) => {
               if (!ok) tellOnPage(`Could not: an invoice ${imported()} names for this line is paid by another line here. Settle that one first.`);
-              redraw("check");
+              redrawCheckViews();
             });
           });
           const xero =
@@ -1540,6 +1574,29 @@ export function renderCheck(): void {
   fillAccounts("check-accounts", state.checkAccounts, renderCheck);
   const body = $("check-body");
   body.textContent = "";
+  drawCheck(body);
+}
+
+/**
+ * Coding reconciliation whole, for its step in Start here: the same groups
+ * the page has -- disagreements to choose, GST rates, transfers, lines not
+ * found -- drawn by the same code, so the two cannot drift apart.
+ */
+export function codingReconciliationContent(): HTMLElement {
+  const body = document.createElement("div");
+  body.className = "check-embedded";
+  drawCheck(body);
+  return body;
+}
+
+/** Everything that shows Coding reconciliation, drawn again after a change on it. */
+function redrawCheckViews(): void {
+  redraw("check");
+  redraw("migration");
+  redraw("setup");
+}
+
+function drawCheck(body: HTMLElement): void {
 
   for (const problem of state.checkProblems) {
     const line = document.createElement("p");
@@ -1818,7 +1875,7 @@ export function renderCheck(): void {
   // holds entries the bank never saw.
   if (missing.length > 0) {
     const heading = document.createElement("h3");
-    heading.id = "check-unmatched-heading";
+    if (body.id === "check-body") heading.id = "check-unmatched-heading";
     heading.textContent =
       unignoredMissing.length > 0
         ? `In the file, not in your ledger (${unignoredMissing.length})`
@@ -1859,7 +1916,7 @@ export function renderCheck(): void {
         tr.append(amountCell(formatAmount(line.amount)));
         tr.append(nameCell(line.label));
         tr.append(nameCell(onAccount(line)));
-        tr.append(nameCell(explained.probably.get(line) ?? lineAccountSaid(onAccount(line))));
+        tr.append(nameCell(explained.probably.get(line) ?? lineAccountSaid(onAccount(line), line.date)));
         const details = [
           line.contact,
           line.invoiceNumber ? `Inv: ${line.invoiceNumber}` : "",
@@ -1881,6 +1938,32 @@ export function renderCheck(): void {
         // Where the books really lack it, the journal that brings it in: the
         // bank account against what the file coded it to, on its date. Not
         // for one that is probably a bank line already, dated differently.
+        // Probably a bank line already, dated differently: say it is, and it
+        // is compared with that line like any other pair from then on.
+        const probableLine = explained.probablyLine.get(line);
+        if (probableLine !== undefined) {
+          const same = document.createElement("button");
+          same.type = "button";
+          same.className = "small primary";
+          same.textContent = "Use this line";
+          same.title = `Say this is the bank line of ${probableLine.date}, ${formatAmount(probableLine.amount)}`;
+          same.addEventListener("click", async () => {
+            const yes = await askOnPage(
+              `Is this the bank line of ${probableLine.date}, ${formatAmount(probableLine.amount)} ` +
+                `(${probableLine.otherParty || probableLine.particulars || "no payee"})?
+
+` +
+                "It is then compared with that line like any other: where the coding agrees it is listed as agreeing, " +
+                "where it differs you choose. Nothing is coded by this. In History, and can be undone there.",
+              "Yes, the same line",
+              "Cancel",
+            );
+            if (!yes) return;
+            await pinReferenceLine(line, probableLine);
+            redrawCheckViews();
+          });
+          tdAction.append(same);
+        }
         const journal = explained.probably.has(line) ? null : journalFromLine(line);
         if (journal !== null) {
           const bring = document.createElement("button");
@@ -1929,7 +2012,7 @@ export function renderCheck(): void {
             }
             bring.disabled = true;
             void saveManualJournals([...(state.ledger.manualJournals ?? []), saved], `Journal: ${saved.narration}`).then(
-              () => redraw("check"),
+              () => redrawCheckViews(),
             );
           });
           tdAction.append(bring);
@@ -2017,7 +2100,7 @@ export function renderCheck(): void {
           confirmBtn.disabled = true;
           confirmBtn.textContent = "Saving…";
           void ignoreReferenceLine(line, reason).then(() => {
-            redraw("check");
+            redrawCheckViews();
             redraw("actionsBadge");
             redraw("actions");
           });
@@ -2076,7 +2159,7 @@ export function renderCheck(): void {
           restoreBtn.disabled = true;
           restoreBtn.textContent = "Restoring…";
           void unignoreReferenceLine(line).then(() => {
-            redraw("check");
+            redrawCheckViews();
             redraw("actionsBadge");
             redraw("actions");
           });
@@ -2513,7 +2596,7 @@ function section(
         (held ? ` — split into ${held.length} here` : " — one line here");
       marker.addEventListener("click", () => {
         state.expandedSplit = state.expandedSplit === row.transaction.id ? null : row.transaction.id;
-        redraw("check");
+        redrawCheckViews();
       });
       const cell = tr.querySelector(gst ? ".col-gst" : ".col-imported");
       cell?.append(document.createElement("br"), marker);
@@ -2749,6 +2832,8 @@ export function fileAccountHere(name: string): { kind: "here"; account: string }
 interface MissingExplained {
   accounted: { line: ReferenceLine; how: string }[];
   probably: Map<ReferenceLine, string>;
+  /** The bank line each probable one is, to say it is with one press. */
+  probablyLine: Map<ReferenceLine, Transaction>;
   rest: ReferenceLine[];
 }
 
@@ -2832,6 +2917,7 @@ function explainMissing(lines: readonly ReferenceLine[], result: CodingCompariso
     if (row.theirs !== null) paired.add(row.transaction.id);
   }
   const probably = new Map<ReferenceLine, string>();
+  const probablyLine = new Map<ReferenceLine, Transaction>();
   const claimed = new Set<string>();
   for (const line of lines) {
     if (done.has(line)) continue;
@@ -2848,6 +2934,7 @@ function explainMissing(lines: readonly ReferenceLine[], result: CodingCompariso
     const t = near[0];
     if (near.length !== 1 || t === undefined) continue;
     claimed.add(t.id);
+    probablyLine.set(line, t);
     const gap = daysApart(t.date, line.date);
     const days = Math.abs(gap);
     probably.set(
@@ -2858,7 +2945,7 @@ function explainMissing(lines: readonly ReferenceLine[], result: CodingCompariso
     );
   }
 
-  return { accounted, probably, rest: lines.filter((line) => !done.has(line)) };
+  return { accounted, probably, probablyLine, rest: lines.filter((line) => !done.has(line)) };
 }
 
 /**
@@ -2932,9 +3019,22 @@ function accountedFor(lines: MissingExplained["accounted"]): HTMLElement {
  * For one line nothing matched: whether its account was imported, said so
  * that "imported" is not read as the line itself being in these books.
  */
-function lineAccountSaid(name: string): string {
+function lineAccountSaid(name: string, date: string): string {
   if (name === "") return "";
   const here = fileAccountHere(name);
+  if (here.kind === "here") {
+    // Before the account's first line here, nothing could match it: the
+    // bank's lines do not go back that far, which "no line like this" hid.
+    const first = state.ledger.transactions
+      .filter((t) => t.account === here.account)
+      .reduce<string>((min, t) => (min === "" || t.date < min ? t.date : min), "");
+    if (first !== "" && date < first) {
+      return (
+        `Before ${bankLabel(here.account)}'s first line here (${shortDate(first, date)}): ` +
+        "Start here's Accounts to take from Xero can bring it in"
+      );
+    }
+  }
   return here.kind === "here"
     ? `${bankLabel(here.account)} is imported, but has no line like this`
     : here.kind === "missing"
@@ -3170,7 +3270,7 @@ function fileSaysTransferSection(
       all.classList.add("working");
       void pairAll(pairs).then(() => {
         reclassify();
-        redraw("check");
+        redrawCheckViews();
       });
     });
     wrap.append(all);
@@ -3207,7 +3307,7 @@ function fileSaysTransferSection(
           const into = out === row.transaction ? only : row.transaction;
           void pairAll([{ out, into }]).then(() => {
             reclassify();
-            redraw("check");
+            redrawCheckViews();
           });
         });
         act = pair;
@@ -3409,7 +3509,7 @@ export function codingMatches(options: { open?: boolean } = {}): HTMLElement | n
             match.kind === "transfer" ? TRANSFER_CHOICE : match.kind === "ignore" ? IGNORE_CHOICE : match.account,
           );
         }
-        redraw("check");
+        redrawCheckViews();
         redraw("migration");
       }),
     );
@@ -3456,7 +3556,7 @@ export function codingMatches(options: { open?: boolean } = {}): HTMLElement | n
     matchDrafts.clear();
     if (changed === 0) {
       matchesSaid = "saved";
-      redraw("check");
+      redrawCheckViews();
       redraw("migration");
       return;
     }
@@ -3472,7 +3572,7 @@ export function codingMatches(options: { open?: boolean } = {}): HTMLElement | n
     ).then(async () => {
       reclassify();
       await persistRules();
-      redraw("check");
+      redrawCheckViews();
       redraw("setup");
       redraw("migration");
     });
@@ -3563,7 +3663,7 @@ async function acceptCodesBulk(
   }
 
   if (applied === 0) {
-    redraw("check");
+    redrawCheckViews();
     return;
   }
 
@@ -3609,7 +3709,7 @@ async function acceptCodesBulk(
   }
   reclassify();
 
-  redraw("check");
+  redrawCheckViews();
 }
 
 /**
@@ -3720,7 +3820,7 @@ async function acceptSplitsBulk(
 
   if (applied === 0) {
     if (payouts > 0) reclassify();
-    redraw("check");
+    redrawCheckViews();
     return;
   }
 
@@ -3738,7 +3838,7 @@ async function acceptSplitsBulk(
     );
   }
   state.expandedSplit = null;
-  redraw("check");
+  redrawCheckViews();
 }
 
 /**
@@ -3820,7 +3920,7 @@ async function acceptCode(
     );
     reclassify();
   }
-  redraw("check");
+  redrawCheckViews();
 }
 
 /**
@@ -3834,7 +3934,7 @@ async function acceptSplit(transaction: Transaction, parts: readonly ReferencePa
   // invoice. Taken as a plain split, that part was coded to receivables with
   // no invoice behind it.
   if (await applyPayoutFor(transaction)) {
-    redraw("check");
+    redrawCheckViews();
     return;
   }
   const mapped: SplitPart[] = [];
@@ -3883,7 +3983,7 @@ async function acceptSplit(transaction: Transaction, parts: readonly ReferencePa
     transaction.id,
   );
   state.expandedSplit = null;
-  redraw("check");
+  redrawCheckViews();
 }
 
 /** Turn the chart file's wording back into a stored treatment. */
@@ -4910,7 +5010,7 @@ async function keepOurCodingBulk(
     batchEvents.push({ id: transaction.id, before: was ?? null });
   }
   if (batchEvents.length === 0) {
-    redraw("check");
+    redrawCheckViews();
     return;
   }
   state.ledger = { ...state.ledger, overrides };
@@ -4923,7 +5023,7 @@ async function keepOurCodingBulk(
     null,
   );
   reclassify();
-  redraw("check");
+  redrawCheckViews();
 }
 
 async function keepOurCoding(transaction: Transaction, code: string): Promise<void> {
@@ -4942,6 +5042,6 @@ async function keepOurCoding(transaction: Transaction, code: string): Promise<vo
     overrides[transaction.id],
     transaction.id,
   );
-  redraw("check");
+  redrawCheckViews();
 }
 

@@ -542,6 +542,12 @@ export interface StoredLedger {
   suggestionsHandled?: Record<string, SuggestionDone>;
   /** Unmatched lines in external reference exports (e.g. Xero) dismissed with a reason. Key is line key -> { reason, at }. */
   ignoredReference?: Record<string, { reason: string; at: string }>;
+  /**
+   * Lines in a reference export said by hand to be a given bank line, dated
+   * further apart than the comparison pairs on its own. Key is line key ->
+   * the bank line's id. Says which line it is; codes nothing.
+   */
+  pinnedReference?: Record<string, { transaction: string; at: string }>;
   /** What these books are, for the briefing that goes with every question. */
   booksAbout?: string;
   payroll?: PayrollData;
@@ -1087,6 +1093,7 @@ function decisionsOf(ledger: StoredLedger): Record<string, unknown> {
     ...(ledger.snoozed ? { snoozed: ledger.snoozed } : {}),
     ...(ledger.suggestionsHandled ? { suggestionsHandled: ledger.suggestionsHandled } : {}),
     ...(ledger.ignoredReference ? { ignoredReference: ledger.ignoredReference } : {}),
+    ...(ledger.pinnedReference ? { pinnedReference: ledger.pinnedReference } : {}),
     ...(ledger.beforeStart ? { beforeStart: ledger.beforeStart } : {}),
     ...(ledger.lockDates ? { lockDates: ledger.lockDates } : {}),
     ...(ledger.lockHighWater ? { lockHighWater: ledger.lockHighWater } : {}),

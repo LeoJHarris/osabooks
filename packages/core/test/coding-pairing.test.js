@@ -352,3 +352,26 @@ test("Xero Australia's rate names agree with the same treatment named our way", 
   assert.deepEqual(pair("d", "GST on Expenses", "BAS Excluded"), { ours: "BAS Excluded", theirs: "GST on Expenses" });
   assert.deepEqual(pair("e", "GST Free Expenses", "GST on Expenses"), { ours: "GST on Expenses", theirs: "GST Free Expenses" });
 });
+
+test("a pair said by hand is paired whatever the dates, and then compared like any other", () => {
+  // CrossCountry's magazine: the bank has it a week before Xero does, past
+  // the window, so on its own the line was "not in your ledger".
+  const coded = [
+    { transaction: txn("mag", "2024-12-23", -743, "CROSSCOUNTRY"), code: null },
+    { transaction: txn("other", "2024-12-23", -743, "SOMEONE ELSE"), code: "485 Subscriptions" },
+  ];
+  const magazine = line("2024-12-30", -743, "485 Subscriptions", "CrossCountry", "Paragliding magazine");
+  const alone = compareCodings(coded, [magazine], { chart: CHART });
+  assert.equal(alone.uncoded.filter((r) => r.theirs !== null).length, 0, "too far apart to pair on its own");
+  const said = compareCodings(coded, [magazine], { chart: CHART, pinned: new Map([["mag", magazine]]) });
+  const row = said.uncoded.find((r) => r.transaction.id === "mag");
+  assert.equal(row?.theirs, magazine, "paired with the line said, not the other 7.43 that day");
+  assert.equal(said.agreed.length + said.differed.length, 0, "and the other line is not given it");
+  // A coded line said by hand is compared on its coding.
+  const coding = compareCodings(
+    [{ transaction: txn("mag", "2024-12-23", -743, "CROSSCOUNTRY"), code: "425 Freight & Courier" }],
+    [magazine],
+    { chart: CHART, pinned: new Map([["mag", magazine]]) },
+  );
+  assert.equal(coding.differed.length, 1, "the coding still has to agree");
+});

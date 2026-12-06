@@ -154,6 +154,8 @@ export type EventKind =
   | "lockDates"
   /** How confirmed lines' money between entities is recorded, applied to them deliberately. */
   | "betweenLines"
+  /** Lines in the coded history said by hand to be given bank lines, whole. */
+  | "pinnedReference"
   /** Property manager statements, whole. */
   | "agentStatements"
   /** Vehicles' business use and prepayments, whole. */
@@ -716,6 +718,13 @@ export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger 
       return { ...ledger, incomeReturns: (event.before ?? []) as NonNullable<StoredLedger["incomeReturns"]> };
     case "irdRecords":
       return { ...ledger, irdRecords: (event.before ?? []) as NonNullable<StoredLedger["irdRecords"]> };
+    case "pinnedReference": {
+      if (event.before === null || event.before === undefined) {
+        const { pinnedReference: _gone, ...rest } = ledger;
+        return rest;
+      }
+      return { ...ledger, pinnedReference: event.before as NonNullable<StoredLedger["pinnedReference"]> };
+    }
     case "betweenLines": {
       if (event.before === null || event.before === undefined) {
         const { betweenLines: _gone, ...rest } = ledger;
@@ -921,6 +930,7 @@ export const KIND_LABELS: Record<EventKind, string> = {
   undo: "Undone",
   lockDates: "Lock dates",
   betweenLines: "Money between entities on confirmed lines",
+  pinnedReference: "Coded history lines said to be bank lines",
   openingDocuments: "Invoices and bills open at the start",
   agentStatements: "Property manager statement",
   yearEnd: "Year-end adjustments",
