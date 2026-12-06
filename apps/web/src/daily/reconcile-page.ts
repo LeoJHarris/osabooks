@@ -347,13 +347,49 @@ export function renderReconcile(): void {
     state.chart,
   );
   const codesFor = codesByBank(codes);
-  for (const one of shown.slice(0, 200)) {
+  // A page at a time, and more on asking. A new search, filter, account or
+  // order starts at the first page again. Capped at 200 with no way past it,
+  // a line beyond the first page could not be reached at all.
+  const view = [state.reconcileFilter, state.reconcileSearch, state.reconcileAccounts.join("|"), state.reconcileSort].join("|");
+  if (view !== drawnView) {
+    drawnView = view;
+    drawn = PAGE;
+  }
+  for (const one of shown.slice(0, drawn)) {
     body.append(renderLine(one, codesFor(one.transaction.account)));
   }
-  if (shown.length > 200) {
-    body.append(note(`Showing the first 200 of ${shown.length}.`));
+  if (shown.length > drawn) {
+    const more = document.createElement("div");
+    more.className = "reconcile-more";
+    more.append(note(`Showing the first ${drawn} of ${shown.length}.`));
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "small";
+    next.textContent = `Show ${Math.min(PAGE, shown.length - drawn)} more`;
+    next.addEventListener("click", () => {
+      drawn += PAGE;
+      redraw("reconcile");
+    });
+    more.append(next);
+    if (shown.length - drawn > PAGE) {
+      const all = document.createElement("button");
+      all.type = "button";
+      all.className = "small";
+      all.textContent = `Show all ${shown.length}`;
+      all.addEventListener("click", () => {
+        drawn = shown.length;
+        redraw("reconcile");
+      });
+      more.append(all);
+    }
+    body.append(more);
   }
 }
+
+/** Lines drawn at a time on Reconcile, and how many are drawn now, for which view. */
+const PAGE = 200;
+let drawn = PAGE;
+let drawnView = "";
 
 /** Everything the bank actually said, for when the summary is not enough. */
 function rawFields(transaction: Transaction): HTMLElement {

@@ -16,6 +16,8 @@ import { filedByPeriod, filedKey, sameRegistration,
   localToday,
   localStamp,
   documentKey,
+  documentNumberOf,
+  namesInvoice,
   historicalAccountIn,
   owingAtStart,
   openingDocumentJournals,
@@ -709,25 +711,51 @@ export function reconcileRows(): { all: Suggestion[]; shown: Suggestion[] } {
       if (settled(one) || !suggested) return false;
     }
     if (needle === "") return true;
+    const t = one.transaction;
+    // An amount on its own -- "500", "1,265", "56.00", "-500" -- is the amount:
+    // the lines of exactly that, in or out. Matched as text it found every
+    // line with 500 anywhere in it, 1,500.00 and 5,000.00 among them, and on
+    // a busy ledger the one wanted was past the end of the page.
+    const amount = /^-?\$?[\d,]+(\.\d{1,2})?$/.test(needle) ? Math.round(Number(needle.replace(/[$,]/g, "")) * 100) : null;
+    if (amount !== null && Number.isFinite(amount)) {
+      const parts = (state.ledger.splits ?? {})[t.id] ?? [];
+      const signed = needle.startsWith("-");
+      const same = (cents: number): boolean => (signed ? cents === amount : Math.abs(cents) === Math.abs(amount));
+      if (same(t.amount) || parts.some((p) => same(p.amount))) return true;
+      // Or the number as a word of its own in what the bank wrote: "0159" in
+      // a reference, an invoice's digits, a cheque number.
+      const words = collapse([t.otherParty, t.particulars ?? "", t.code ?? "", t.reference ?? "", String(t.extras?.["description"] ?? "")].join(" ")).split(/[^a-z0-9.,-]+/);
+      return words.includes(needle);
+    }
     // Everything shown on the row is searchable, including the reference and
     // the counterparty account: searching for what you can see should find it.
+    // And the invoice or bill a line settles, with its contact: a payment
+    // found by "INV-0148" though the bank line only says "James M".
+    const settles = [
+      invoiceAssignments().get(t.id),
+      ...((state.ledger.splits ?? {})[t.id] ?? []).map((_, i) => invoiceAssignments().get(splitPartId(t.id, i))),
+    ].filter((k): k is DocumentKey => k !== undefined);
+    const documents = settles.map((key) => {
+      const invoice = (state.ledger.invoices ?? []).find((i) => documentKey(i) === key);
+      return `${documentNumberOf(key)} ${invoice?.contact ?? ""}`;
+    });
     const hay = [
-      one.transaction.otherParty,
-      one.transaction.particulars ?? "",
-      one.transaction.reference ?? "",
-      one.transaction.otherPartyAccount ?? "",
-      // Both forms of the amount: the bare number, and the one with cents that
-      // the row actually prints. Only the first was here, so searching for the
-      // "56.00" on screen missed a line holding "56".
-      String(one.transaction.amount / 100),
-      formatAmount(one.transaction.amount),
+      t.otherParty,
+      t.particulars ?? "",
+      t.code ?? "",
+      t.reference ?? "",
+      t.otherPartyAccount ?? "",
+      String(t.extras?.["description"] ?? ""),
+      String(t.extras?.["invoice"] ?? ""),
+      ...((state.ledger.splits ?? {})[t.id] ?? []).map((p) => `${p.note ?? ""} ${p.code ?? ""}`),
+      ...documents,
+      formatAmount(t.amount),
       one.code ?? "",
     ].join(" ");
-    // An amount typed as people write it, "1,265", finds the line too: the
-    // row prints the bare figure, so the separators are taken off the search.
-    const bare = /^-?[\d,]+(\.\d*)?$/.test(needle) ? needle.replace(/,/g, "") : needle;
-    const text = collapse(hay);
-    return text.includes(needle) || text.includes(bare);
+    if (collapse(hay).includes(needle)) return true;
+    // An invoice number however the customer wrote it: "INV-0148" finds a line
+    // saying "INV 0148", "Inv148" or "0148".
+    return /^[a-z]+-?\d{3,}$/.test(needle) && namesInvoice(hay, needle.toUpperCase());
   });
 
   // By date, oldest first unless asked otherwise, so the lines are worked
