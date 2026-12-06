@@ -16,6 +16,7 @@ import {
   wireFileIntake,
 } from "./migrate/file-intake.js";
 import { autoFetchFromWise } from "./daily/wise-feed.js";
+import { autoFetchFromStripe } from "./daily/stripe-feed.js";
 import {
   autoFetchFromFeed,
   render,
@@ -518,6 +519,15 @@ async function init(): Promise<void> {
           state.startupMessage =
             (state.startupMessage ? `${state.startupMessage} ` : "") +
             `${added} new transaction${added === 1 ? "" : "s"} from Wise, on the Bank import page.`;
+          showPage(state.page);
+        }
+      })
+      .then(() => autoFetchFromStripe())
+      .then((added) => {
+        if (added > 0) {
+          state.startupMessage =
+            (state.startupMessage ? `${state.startupMessage} ` : "") +
+            `${added} new transaction${added === 1 ? "" : "s"} from Stripe, on the Bank import page.`;
           showPage(state.page);
         }
       })

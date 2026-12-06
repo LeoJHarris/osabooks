@@ -2,6 +2,19 @@ import { daysBetween } from "./dates.js";
 import type { Cents } from "./money.js";
 import type { Payout } from "./payouts.js";
 import type { Transaction } from "./types.js";
+import { stripePayoutDeposits } from "./stripe-api.js";
+
+/**
+ * The lines a payout from Xero's export may be: not a connected Stripe
+ * account's own lines, and not the bank's deposit of one of its payouts.
+ * That deposit is a transfer from the Stripe account, whose sale and fee are
+ * on the Stripe account already; split as well, the sale counted twice.
+ */
+export function splittableForPayouts(transactions: readonly Transaction[]): readonly Transaction[] {
+  if (!transactions.some((t) => t.source?.importer === "stripe-api")) return transactions;
+  const paired = stripePayoutDeposits(transactions);
+  return transactions.filter((t) => t.source?.importer !== "stripe-api" && !paired.has(t.id));
+}
 
 /**
  * Which bank line each payout arrived as.
@@ -36,7 +49,8 @@ export interface PayoutTransfer {
   payouts: Payout[];
 }
 
-export function matchPayouts(options: PayoutMatchOptions): PayoutMatch[] {
+export function matchPayouts(given: PayoutMatchOptions): PayoutMatch[] {
+  const options = { ...given, transactions: splittableForPayouts(given.transactions) };
   const { payouts, transactions } = options;
   if (payouts.length === 0) return [];
   const windowDays = options.windowDays ?? 10;
@@ -136,7 +150,8 @@ export function feedResumeDate(options: {
  * and a split put on the wrong payment is a silent error where an unmatched
  * transfer is a visible one.
  */
-export function matchPayoutTransfers(options: PayoutMatchOptions): PayoutTransfer[] {
+export function matchPayoutTransfers(given: PayoutMatchOptions): PayoutTransfer[] {
+  const options = { ...given, transactions: splittableForPayouts(given.transactions) };
   const windowDays = options.windowDays ?? 10;
   const maxPerTransfer = options.maxPerTransfer ?? 4;
   const near = (a: string, b: string): boolean => Math.abs(daysBetween(a, b)) <= windowDays;

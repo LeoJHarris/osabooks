@@ -81,6 +81,153 @@ async function stripe(key: string, method: "GET" | "POST", path: string, form?: 
   return body;
 }
 
+interface FeedHeld {
+  key: string;
+  stripe_account: string;
+  account_name: string;
+  currency: string;
+  from_date: string | null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** At most this many pages of a hundred lines in one fetch: years of a busy shop. */
+const MAX_PAGES = 200;
+
+/**
+ * The feed actions:
+ *   feeds         the Stripe accounts connected, with only the ends of each key
+ *   feed-connect  check a key with Stripe and keep it (an owner)
+ *   feed-set      the day to bring lines in from
+ *   feed-fetch    the account's balance transactions from a day on
+ *   feed-forget   disconnect one account, deleting its key (an owner)
+ */
+async function feedAction(book: string, action: string, body: Record<string, unknown>): Promise<unknown> {
+  if (action === "feeds") {
+    const rows = (await asService("stripe_feed_list", { book })) as Record<string, unknown>[] | null;
+    return {
+      feeds: (rows ?? []).map((r) => ({
+        id: r["id"],
+        account: r["stripe_account"],
+        name: r["account_name"],
+        currency: r["currency"],
+        from: r["from_date"] ?? "",
+        lastFetch: r["last_fetch"] ?? "",
+        key: r["key_hint"],
+        live: /_live_/.test(String(r["key_hint"] ?? "")),
+      })),
+    };
+  }
+
+  if (action === "feed-connect") {
+    const key = String(body.key ?? "").trim();
+    if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]{10,}$/.test(key)) {
+      throw new Error("That does not look like a Stripe secret or restricted key (sk_… or rk_…).");
+    }
+    // Proved with Stripe before it is kept: a key that cannot read the
+    // balance's history is no use here, and a refusal keeps nothing.
+    await stripe(key, "GET", "/v1/balance_transactions?limit=1");
+    let account = "";
+    let name = "";
+    let currency = "";
+    try {
+      const a = await stripe(key, "GET", "/v1/account");
+      account = String(a["id"] ?? "");
+      const settings = a["settings"] as { dashboard?: { display_name?: string } } | undefined;
+      const profile = a["business_profile"] as { name?: string } | undefined;
+      name = String(settings?.dashboard?.display_name ?? profile?.name ?? a["email"] ?? "");
+      currency = String(a["default_currency"] ?? "");
+    } catch {
+      // A restricted key may not read the account; the balance says the currency.
+    }
+    if (currency === "") {
+      try {
+        const balance = await stripe(key, "GET", "/v1/balance");
+        const available = balance["available"] as { currency?: string }[] | undefined;
+        currency = String(available?.[0]?.currency ?? "");
+      } catch {
+        // Said below.
+      }
+    }
+    if (currency === "") throw new Error("Stripe did not say this account's currency: let the key read the balance.");
+    // Without the account's id, the key's own end names it: the same account
+    // connected with two keys is then two accounts, which the page says.
+    if (account === "") account = `key-${key.slice(-8)}`;
+    const id = await asService("stripe_feed_store", { book, key, account, name, money: currency });
+    return { id, account, name, currency: currency.toUpperCase(), live: /_live_/.test(key) };
+  }
+
+  const feed = String(body.feed ?? "");
+  if (!UUID.test(feed)) throw new Error("Which Stripe account?");
+
+  if (action === "feed-forget") {
+    await asService("stripe_feed_forget", { book, feed });
+    return { forgotten: true };
+  }
+
+  if (action === "feed-set") {
+    const from = typeof body.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.from) ? body.from : null;
+    await asService("stripe_feed_set", { book, feed, from_day: from });
+    return { from: from ?? "" };
+  }
+
+  if (action === "feed-fetch") {
+    const rows = (await asService("stripe_feed_secret", { book, feed })) as FeedHeld[] | null;
+    const held = rows?.[0];
+    if (!held) throw new Error("That Stripe account is not connected.");
+    const start = String(body.start ?? "");
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(start) ? Math.floor(Date.parse(`${start}T00:00:00Z`) / 1000) : 0;
+    const out: unknown[] = [];
+    let after = "";
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const search = new URLSearchParams({ limit: "100" });
+      search.append("expand[]", "data.source");
+      if (from > 0) search.set("created[gte]", String(from));
+      if (after !== "") search.set("starting_after", after);
+      const list = await stripe(held.key, "GET", `/v1/balance_transactions?${search.toString()}`);
+      const data = (list["data"] as Record<string, unknown>[] | undefined) ?? [];
+      for (const t of data) out.push(balanceRow(t));
+      if (list["has_more"] !== true || data.length === 0) {
+        after = "";
+        break;
+      }
+      after = String(data[data.length - 1]?.["id"] ?? "");
+    }
+    await asService("stripe_feed_touch", { book, feed });
+    return { rows: out, currency: held.currency, more: after !== "" };
+  }
+
+  throw new Error(`no such action: ${action}`);
+}
+
+/** One balance transaction, cut down to what the books read from it. */
+function balanceRow(t: Record<string, unknown>): Record<string, unknown> {
+  const source = (typeof t["source"] === "object" && t["source"] !== null ? t["source"] : { id: t["source"] }) as Record<string, unknown>;
+  const billing = (source["billing_details"] ?? {}) as { name?: string; email?: string };
+  const metadata = (source["metadata"] ?? {}) as Record<string, string>;
+  const pi = source["payment_intent"];
+  return {
+    id: String(t["id"] ?? ""),
+    type: String(t["type"] ?? ""),
+    reportingCategory: String(t["reporting_category"] ?? ""),
+    amount: Number(t["amount"] ?? 0),
+    fee: Number(t["fee"] ?? 0),
+    currency: String(t["currency"] ?? ""),
+    created: Number(t["created"] ?? 0),
+    description: String(t["description"] ?? ""),
+    source: {
+      id: String(source["id"] ?? ""),
+      object: String(source["object"] ?? ""),
+      description: String(source["description"] ?? ""),
+      paymentIntent: typeof pi === "string" ? pi : String((pi as { id?: string } | null)?.id ?? ""),
+      name: String(billing.name ?? ""),
+      email: String(billing.email ?? source["receipt_email"] ?? ""),
+      invoice: String(metadata["invoice"] ?? metadata["invoice_number"] ?? metadata["Invoice"] ?? ""),
+      ...(typeof source["arrival_date"] === "number" ? { arrivalDate: source["arrival_date"] } : {}),
+    },
+  };
+}
+
 /** Currencies Stripe counts in whole units: no cents. */
 const ZERO_DECIMAL = new Set(["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"]);
 
@@ -104,9 +251,9 @@ Deno.serve(async (request: Request) => {
   // Connecting and disconnecting is an owner's; making and checking links is
   // for whoever writes to the books; seeing whether it is connected, anyone in them.
   const roles =
-    action === "connect" || action === "forget"
+    action === "connect" || action === "forget" || action === "feed-connect" || action === "feed-forget"
       ? ["owner"]
-      : action === "status" || action === "check"
+      : action === "status" || action === "check" || action === "feeds"
         ? ["owner", "bookkeeper", "accountant", "readonly"]
         : ["owner", "bookkeeper"];
   const allowed = await asCaller(jwt, "has_role", { book, roles });
@@ -147,6 +294,10 @@ Deno.serve(async (request: Request) => {
       await asService("stripe_forget", { book });
       return reply({ forgotten: true });
     }
+
+    // Stripe accounts as accounts in the books: as many as the business has,
+    // each with its own key, read and never written to.
+    if (action.startsWith("feed")) return reply(await feedAction(book, action, body));
 
     const held = await heldFor(book);
     if (held === null) return reply({ error: "Stripe is not connected for these books." }, 400);

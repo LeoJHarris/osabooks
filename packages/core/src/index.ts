@@ -425,6 +425,7 @@ export * from "./company-tax.js";
 export * from "./ird-records.js";
 export * from "./xero-bank-accounts.js";
 export * from "./wise-api.js";
+export * from "./stripe-api.js";
 export * from "./settled-gst.js";
 export * from "./opening-documents.js";
 export * from "./overseas-gst.js";

@@ -73,6 +73,7 @@ import type {
 import { loadCheckFiles } from "../migrate/coding-reconciliation.js";
 import { chosenStartDate } from "../migrate/onboarding-state.js";
 import { renderWise } from "./wise-feed.js";
+import { renderStripeFeeds } from "./stripe-feed.js";
 import { renderSimpleFin } from "./simplefin-feed.js";
 import { autoLinkBankRows } from "./entities.js";
 import { booksCountry, booksCurrency, booksLocale, moneyPlaces, booksMoney } from "../country.js";
@@ -983,6 +984,7 @@ async function drawFeed(): Promise<void> {
   // shortened under whoever was reading it, and it came back somewhere else.
   // Wise sits beside the feed, drawn with it, and SimpleFIN for United States books.
   void renderWise();
+  void renderStripeFeeds();
   if (booksCountry().id === "us") void renderSimpleFin();
 
   if (!feedPossible()) {
