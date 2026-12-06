@@ -24,6 +24,8 @@ import {
 import type { BusinessStructure, Entity, EntityKind, EntityModel } from "@nzosa/core";
 import { borrow, returnBorrowed } from "../borrow.js";
 import { renderFeed, renderStatus, renderTable, showWhatNeedsDeciding } from "../daily/bank-import.js";
+import { renderStripeFeeds } from "../daily/stripe-feed.js";
+import { renderWise } from "../daily/wise-feed.js";
 import { bankLinkTable } from "../daily/entities.js";
 import { aiKeyPanel, refreshAiStatus } from "../ai-key-panel.js";
 import { loadingFiles, loadWhatever, watchLoadingFiles } from "./file-intake.js";
@@ -1783,14 +1785,23 @@ function bankQuestion(number: number, held: Onboarding): HTMLElement {
         if (document.getElementById("feed-body") !== null) void renderFeed();
       });
     }
-    // Wise too: the feed does not reach it, and it has a connection of its
-    // own. Drawn by the same render as the feed.
-    const wise = borrow("import-wise");
-    if (wise !== null) inner.append(wise);
   } else {
     const files = borrow("import-files");
     if (files !== null) inner.append(files);
   }
+
+  // Wise and Stripe, under either choice: each is a connection of its own,
+  // not the bank feed and not a file, so choosing files (the only choice
+  // outside New Zealand) hid them, and Stripe, added to Bank import later,
+  // was never brought here at all.
+  for (const id of ["import-wise", "import-stripe"]) {
+    const part = borrow(id);
+    if (part !== null) inner.append(part);
+  }
+  queueMicrotask(() => {
+    if (document.getElementById("wise-body") !== null) void renderWise();
+    if (document.getElementById("stripe-feed-body") !== null) void renderStripeFeeds();
+  });
 
   if (many > 0) inner.append(note(`${many} transaction${many === 1 ? "" : "s"} loaded.`));
 
