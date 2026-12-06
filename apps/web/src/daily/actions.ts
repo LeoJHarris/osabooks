@@ -16,6 +16,7 @@ import {
   betweenEntities,
   bankLabel,
   postingNowhere,
+  depreciationAsAt,
   depreciationWaiting,
   depreciationWaitingSaid,
   fxRevaluationWaiting,
@@ -171,7 +172,7 @@ export function actionItems(): ActionItem[] {
   // Runs the immutable ledger posts only when asked (Principle P5): until then
   // every report leaves them out, and nothing else says so. Depreciation is
   // posted where the assets are; the others in Settings.
-  const depreciation = depreciationWaiting(now);
+  const depreciation = depreciationWaiting(depreciationAsAt(now));
   if (depreciation !== null) {
     items.push({
       key: "depreciation-to-post",

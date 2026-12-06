@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { assetCostsNotPosted, bankLabel, confirmedDerivedJournalsNow, depreciationWaiting, depreciationWaitingSaid, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready, yearEndWaiting } from "../books.js";
+import { assetCostsNotPosted, bankLabel, confirmedDerivedJournalsNow, depreciationAsAt, depreciationWaiting, depreciationWaitingSaid, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready, yearEndWaiting } from "../books.js";
 import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
 import { taxYearEnd, taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
@@ -368,7 +368,7 @@ function persistedGlPanel(): HTMLElement {
   // What each run would post now, so the buttons are not pressed blind.
   const now = today() as IsoDate;
   const waiting: string[] = [];
-  const dep = depreciationWaiting(now);
+  const dep = depreciationWaiting(depreciationAsAt(now));
   if (dep !== null) waiting.push(`${depreciationWaitingSaid(dep, booksMoney)}, in ${dep.count} journal${dep.count === 1 ? "" : "s"}`);
   const fx = fxRevaluationWaiting(now);
   if (fx !== null) waiting.push(`foreign-currency revaluation at ${fx.through}`);
@@ -395,7 +395,7 @@ function persistedGlPanel(): HTMLElement {
     void (async () => {
       const gaps = assetCostsNotPosted(today() as IsoDate);
       if (gaps.length > 0 && !(await askOnPage(costGapQuestion(gaps), "Post anyway", "Cancel"))) return;
-      await runAndSay(() => postDepreciationRun(today() as IsoDate), "depreciation", "No new depreciation to post.");
+      await runAndSay(() => postDepreciationRun(depreciationAsAt(today() as IsoDate)), "depreciation", "No new depreciation to post.");
     })();
   });
 

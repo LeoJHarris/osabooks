@@ -196,6 +196,12 @@ export interface BookSettings {
   wiseFetchOnOpen?: boolean;
   /** Fetch new lines from connected Stripe accounts when the books open. On unless turned off. */
   stripeFetchOnOpen?: boolean;
+  /**
+   * How far depreciation is posted: "yearEnd" for the end of the last
+   * financial year only, as an accountant who posts it once a year at the
+   * year end does; unset for month by month up to the latest month end.
+   */
+  depreciationTo?: "yearEnd";
 }
 
 export interface StoredLedger {

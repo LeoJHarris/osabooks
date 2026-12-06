@@ -2856,6 +2856,11 @@ export async function addPostedAccount(code: string, name: string, type: string,
 function depreciationJournals(): PostedJournal[] {
   // The matching and the arithmetic are in core, where they are tested. The
   // `resolveAccount` this used to take was never read.
+  //
+  // Books that post depreciation once a year stop at the last year end, in
+  // the derived books, the upgrade and every run alike: the button alone
+  // honouring it left the upgrade posting the year in progress month by month.
+  const through = depreciationAsAt(localToday() as IsoDate);
   return coreDepreciationJournals({
     assets: state.ledger.assets ?? [],
     transactions: accountingLines(),
@@ -2865,7 +2870,7 @@ function depreciationJournals(): PostedJournal[] {
     // Each asset type's own expense account, where Settings chose one.
     expenseFor: (type) => state.ledger.settings?.assetExpense?.[type],
     ...depreciationRules(),
-  });
+  }).filter((j) => j.date <= through);
 }
 
 /**
@@ -4139,6 +4144,15 @@ function waitingOf(
     amount: left.reduce((sum, j) => sum + amountOf(j), 0) as Cents,
     through: left.reduce((max, j) => (j.date > max ? j.date : max), left[0]!.date),
   };
+}
+
+/**
+ * The day depreciation is posted to, from `now`: the latest month end, or,
+ * where the books say so, the end of the last financial year -- posted once a
+ * year, as many accountants do in Xero, with nothing for the year in progress.
+ */
+export function depreciationAsAt(now: IsoDate): IsoDate {
+  return state.ledger.settings?.depreciationTo === "yearEnd" ? (taxYearEnd(taxYearOf(now) - 1) as IsoDate) : now;
 }
 
 /** Depreciation due up to `asAt` and not posted, and top-ups for dates posted since changed: the amount is the expense, negative where it comes down. */

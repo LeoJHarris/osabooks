@@ -1,10 +1,10 @@
 import { redraw, showPage } from "../app.js";
-import { accountsForEditing, addDisposalAccounts, assetProceedsInUse, bookYears, assetTypeAccounts, assetCostGapsSaid, assetCostsNotPosted, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
+import { accountsForEditing, addDisposalAccounts, assetProceedsInUse, bookYears, assetTypeAccounts, assetCostGapsSaid, assetCostsNotPosted, depreciationAsAt, depreciationPostedThrough, depreciationWaiting, depreciationWaitingSaid, postDepreciationRun, disposalAccountsMissing, importedAssetProceeds, reclassify, record, yearsChangedBy, yearsSaid } from "../books.js";
 import { booksCountry, booksMoney, booksCurrency } from "../country.js";
 import { combobox } from "../combobox.js";
 import { $, state } from "../state.js";
-import { savePart } from "../store.js";
-import type { StoredLedger } from "../store.js";
+import { booksReadOnly, save as saveLedger, savePart } from "../store.js";
+import type { BookSettings, StoredLedger } from "../store.js";
 import { amountCell, askOnPage, askTextOnPage, download, nameCell, note, tellOnPage, wideTable } from "../ui.js";
 import {
   DEPRECIATION_METHODS,
@@ -735,7 +735,7 @@ async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: 
   const wasDisposed = before.find((a) => a.number === (replacing ?? asset.number))?.disposed ?? null;
   if (asset.disposed !== null && asset.disposed !== wasDisposed) {
     const sold = assetProceedsInUse()[asset.number];
-    const waiting = depreciationWaiting(localToday());
+    const waiting = depreciationWaiting(depreciationAsAt(localToday() as IsoDate));
     const said =
       sold === undefined
         ? `${asset.number} is recorded as disposed of on ${asset.disposed}. Nothing is posted until what it sold for is entered (0 if it was scrapped).`
@@ -757,7 +757,7 @@ async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: 
     const gaps = assetCostsNotPosted(today());
     if (gaps.length > 0 && !(await askOnPage(costGapQuestion(gaps), "Post anyway", "Cancel"))) return;
     try {
-      const res = await postDepreciationRun(today());
+      const res = await postDepreciationRun(depreciationAsAt(today()));
       redraw("assets");
       await tellOnPage(
         `Posted ${res.posted} depreciation journal${res.posted === 1 ? "" : "s"}.` +
@@ -863,7 +863,7 @@ export function renderAssetsPage(): void {
   // Immutable-ledger books post depreciation when asked (Principle P5): the
   // button is always here, so it is found before it is needed, and says how
   // far depreciation is posted when there is nothing to post.
-  const waiting = state.ledger.posted?.migratedAt === undefined ? null : depreciationWaiting(today());
+  const waiting = state.ledger.posted?.migratedAt === undefined ? null : depreciationWaiting(depreciationAsAt(today()));
   if (state.ledger.posted?.migratedAt !== undefined && (assets.length > 0 || waiting !== null)) {
     const post = document.createElement("button");
     post.type = "button";
@@ -887,7 +887,7 @@ export function renderAssetsPage(): void {
         }
         let said: string;
         try {
-          const res = await postDepreciationRun(today());
+          const res = await postDepreciationRun(depreciationAsAt(today()));
           said =
             `Posted ${res.posted} depreciation journal${res.posted === 1 ? "" : "s"}.` +
             (res.locked > 0 ? ` ${res.locked} left out: their period is locked. Move the lock date first to post ${res.locked === 1 ? "it" : "them"}.` : "");
@@ -898,7 +898,7 @@ export function renderAssetsPage(): void {
         await tellOnPage(said);
       })();
     });
-    actions.append(post);
+    actions.append(post, depreciationToChoice());
   }
   body.append(actions);
   if (assetDraft !== null) body.append(assetEditor(assetDraft));
@@ -1031,4 +1031,48 @@ export function costGapQuestion(gaps: Parameters<typeof assetCostGapsSaid>[0]): 
     "\n\nPosting depreciation on them puts accumulated depreciation on the balance sheet with no asset beside it. " +
     "Post the purchases first, or post the depreciation anyway?"
   );
+}
+
+/**
+ * How far depreciation is posted, kept with the books: month by month to the
+ * latest month end, or once a year to the end of the last financial year, as
+ * an accountant posting it at the year end in Xero does. The year in progress
+ * is then left for the reports' estimate.
+ */
+function depreciationToChoice(): HTMLElement {
+  const label = document.createElement("label");
+  label.className = "depreciation-to";
+  label.append("Post to ");
+  const pick = document.createElement("select");
+  const lastYearEnd = taxYearEnd(taxYearOf(today()) - 1);
+  for (const [value, text] of [
+    ["", "the latest month end"],
+    ["yearEnd", `the end of the last financial year (${lastYearEnd})`],
+  ] as const) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = text;
+    pick.append(option);
+  }
+  pick.value = state.ledger.settings?.depreciationTo ?? "";
+  pick.disabled = booksReadOnly();
+  pick.addEventListener("change", () => {
+    void (async () => {
+      const before = state.ledger.settings ?? {};
+      const settings: BookSettings = { ...before };
+      if (pick.value === "yearEnd") settings.depreciationTo = "yearEnd";
+      else delete settings.depreciationTo;
+      state.ledger = { ...state.ledger, settings };
+      state.persistent = await saveLedger(state.ledger);
+      await record(
+        "settings",
+        pick.value === "yearEnd" ? "Depreciation posted to the end of the last financial year" : "Depreciation posted to the latest month end",
+        before,
+        settings,
+      );
+      redraw("assets");
+    })();
+  });
+  label.append(pick);
+  return label;
 }
