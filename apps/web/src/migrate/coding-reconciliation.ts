@@ -1095,35 +1095,62 @@ function compareAfresh() {
 
 /** How many lines the page is still asking about, or 0 with nothing to compare. */
 /**
- * The lines coded here exactly as the other system coded them, accepted in
- * one go: the button on this page, and on its step in Start here.
+ * Everything the other system settles that OsaBooks can take as it is, in one
+ * go: the lines coded here exactly as it coded them, the payments it split
+ * (into its parts), and the payments it says paid invoices (settled against
+ * those invoices). The button on this page, and on its step in Start here.
+ *
+ * Three buttons in three places before, one of them far down the page, and
+ * accepting the coding left the splits and invoice payments looking done.
+ * What stays for a person: coding that differs, GST rates that differ, and
+ * transfers.
  */
-function agreedBar(agreedToConfirm: ReturnType<typeof compareWithReference>["agreedToConfirm"], after?: () => void): HTMLElement | null {
-  if (agreedToConfirm.length === 0) return null;
+function agreedBar(after?: () => void): HTMLElement | null {
+  const { agreedToConfirm, splitsToDo } = compareWithReference();
+  const splits = splitsToDo.filter((r) => (r.theirs?.parts?.length ?? 0) > 1);
+  const payments = xeroDisagreements();
+  const total = agreedToConfirm.length + splits.length + payments.length;
+  if (total === 0) return null;
   const bar = document.createElement("div");
   bar.className = "check-agree-confirm";
   const accept = document.createElement("button");
   accept.type = "button";
   accept.className = "primary";
-  accept.textContent = `Accept the ${agreedToConfirm.length} that agree with ${imported()} (recommended)`;
+  accept.textContent = `Accept everything that agrees with ${imported()} (recommended)`;
   accept.addEventListener("click", () => {
     accept.disabled = true;
     accept.classList.add("working");
-    void acceptCodesBulk(
-      agreedToConfirm.map((r) => ({
-        transaction: r.transaction,
-        code: r.ours ?? "",
-        kind: "agreed",
-      })),
-    ).then(() => after?.());
+    void (async () => {
+      // Splits and invoice payments first: they change what a line is, and
+      // the coding that agrees is read again after them.
+      if (splits.length > 0) {
+        await acceptSplitsBulk(splits.map((r) => ({ transaction: r.transaction, parts: r.theirs!.parts! })));
+      }
+      const settled = payments.length > 0 ? await settleAllAsXero(payments) : 0;
+      const agreed = compareWithReference().agreedToConfirm;
+      if (agreed.length > 0) {
+        await acceptCodesBulk(agreed.map((r) => ({ transaction: r.transaction, code: r.ours ?? "", kind: "agreed" })));
+      }
+      if (settled < payments.length) {
+        await tellOnPage(
+          `${payments.length - settled} payment${payments.length - settled === 1 ? "" : "s"} could not be settled as in ${imported()}: ` +
+            "an invoice each names is paid by another line here. They are listed on Coding reconciliation.",
+        );
+      }
+      redraw("check");
+      after?.();
+    })();
   });
+  const said = [
+    agreedToConfirm.length > 0 ? `confirms ${agreedToConfirm.length} line${agreedToConfirm.length === 1 ? "" : "s"} coded here as ${imported()} coded them` : "",
+    splits.length > 0 ? `splits ${splits.length} payment${splits.length === 1 ? "" : "s"} as ${imported()} split them` : "",
+    payments.length > 0 ? `settles ${payments.length} invoice payment${payments.length === 1 ? "" : "s"} against the invoices ${imported()} names` : "",
+  ].filter((part) => part !== "");
   bar.append(
     accept,
     note(
-      `${agreedToConfirm.length} line${agreedToConfirm.length === 1 ? " is" : "s are"} suggested ` +
-        "here exactly as the file coded them, but not yet confirmed on Reconcile. Accepting " +
-        "confirms them as they are. Splits, GST rate differences, invoice payments and " +
-        "transfers are left for you.",
+      `This ${said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}` : said[0]}. ` +
+        "Coding and GST rates that differ, and transfers, are left for you to choose. Each change is in History.",
     ),
   );
   return bar;
@@ -1132,7 +1159,7 @@ function agreedBar(agreedToConfirm: ReturnType<typeof compareWithReference>["agr
 /** For the Coding reconciliation step in Start here. */
 export function agreedLinesBar(after: () => void): HTMLElement | null {
   if (state.reference.length === 0 || state.ledger.transactions.length === 0) return null;
-  return agreedBar(compareWithReference().agreedToConfirm, after);
+  return agreedBar(after);
 }
 
 export function codingReconciliationWaiting(): number {
@@ -1148,6 +1175,8 @@ export function codingReconciliationWaiting(): number {
     ...differed.map((r) => r.transaction.id),
     ...adoptable.map((r) => r.transaction.id),
     ...gstFlags.map((r) => r.transaction.id),
+    // Payments the other system says paid invoices, settling something else here.
+    ...xeroDisagreements().map((one) => one.transaction.id),
   ]).size;
 }
 
@@ -1532,7 +1561,6 @@ export function renderCheck(): void {
     gstFlags,
     differed,
     kept,
-    agreedToConfirm,
     transferAgrees,
     transferDiffers,
     fileSaysTransfer,
@@ -1637,7 +1665,7 @@ export function renderCheck(): void {
   }
   body.append(summary);
 
-  const bar = agreedBar(agreedToConfirm);
+  const bar = agreedBar();
   if (bar !== null) body.append(bar);
 
   body.append(

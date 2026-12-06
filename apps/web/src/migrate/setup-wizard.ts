@@ -968,6 +968,38 @@ export function setupSteps(
     },
   ];
 
+  // Stripe and Wise: no bank feed reaches them, so each is connected with a
+  // key of its own on Bank import. They were there and not here, and somebody
+  // setting up from Xero, which keeps each Stripe account as an account, went
+  // through Start here without being told they could be brought in.
+  {
+    const connected = [...new Set(led.transactions.map((t) => t.account).filter((a) => /^(stripe|wise)-/i.test(a)))];
+    const inPrevious = [
+      ...new Set(state.reference.map((r) => (r.account ?? "").trim()).filter((a) => /\b(stripe|wise)\b/i.test(a))),
+    ];
+    const goTo = (section: string) => (): void => {
+      showPage("import");
+      requestAnimationFrame(() => document.getElementById(section)?.scrollIntoView({ block: "start" }));
+    };
+    steps.push({
+      what: "Stripe and Wise accounts",
+      optional: true,
+      done: connected.length > 0,
+      detail:
+        connected.length > 0
+          ? `${connected.length} connected: ${connected.map((a) => bankLabel(a)).join(", ")}`
+          : inPrevious.length > 0
+            ? `${previousSystem()} keeps ${inPrevious.join(", ")} as account${inPrevious.length === 1 ? "" : "s"} of ${inPrevious.length === 1 ? "its" : "their"} own. ` +
+              "No bank feed reaches them: connect each with a key, and its payments, fees and payouts come in the same way."
+            : "Only if the business takes card payments through Stripe or holds money in Wise. No bank feed reaches them: each is connected with a key.",
+      unlocks: "Card payments at what the customer paid, the fees as expenses, and each payout as a transfer to the bank",
+      links: [
+        { label: "Connect Stripe", action: goTo("import-stripe") },
+        { label: "Connect Wise", action: goTo("import-wise") },
+      ],
+    });
+  }
+
   // Xero only. A spreadsheet migration is one file, its coding, and that is
   // the "Coded history" step below -- after the chart, which it needs. Listing
   // it here as well asked for the coding before there were accounts to read
