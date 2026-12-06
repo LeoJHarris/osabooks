@@ -1023,6 +1023,12 @@ function compareAfresh() {
 
   const comparable = result.uncoded.filter((r) => r.theirs !== null && !isSplit(r) && !special(r));
   const adoptable = comparable.filter((r) => !settledElsewhere(r));
+  // What "not coded yet" counts: lines with nothing posting them here. Not a
+  // line settled by an invoice, a transfer or a split here, nor one listed in
+  // the splits or transfers sections -- the figure counted those too, and
+  // read 87 beside a page with nothing listed under it.
+  const notCodedHere = result.uncoded.filter((r) => !settledElsewhere(r) && !isSplit(r) && !special(r));
+  const notInFileEither = notCodedHere.filter((r) => r.theirs === null).length;
   const alreadySettled = comparable.length - adoptable.length;
 
 
@@ -1071,6 +1077,8 @@ function compareAfresh() {
     splitsToDo,
     adoptable,
     alreadySettled,
+    notCodedHere,
+    notInFileEither,
     gstFlags,
     differed,
     kept,
@@ -1314,6 +1322,8 @@ export function renderCheck(): void {
     splitsToDo,
     adoptable,
     alreadySettled,
+    notCodedHere,
+    notInFileEither,
     gstFlags,
     differed,
     kept,
@@ -1399,7 +1409,7 @@ export function renderCheck(): void {
         : `split in ${imported()} / still to match`,
     ],
     [String(result.unreferenced.length), "coded, nothing to check against"],
-    [String(result.uncoded.length - alreadySettled), "not coded yet"],
+    [String(notCodedHere.length), "not coded yet"],
     // The mirror of the line above, and the one nobody was told. A line in the
     // file with no transaction behind it used to vanish without a count.
     [
@@ -1508,9 +1518,18 @@ export function renderCheck(): void {
   if (alreadySettled > 0) {
     body.append(
       note(
-        `${alreadySettled} more ${alreadySettled === 1 ? "line is" : "lines are"} not listed ` +
-          "because they are already posted here: invoice receipts, bill " +
-          "payments, transfers and splits. Nothing needs adopting.",
+        `${alreadySettled} more ${alreadySettled === 1 ? "line is not listed because it is" : "lines are not listed because they are"} ` +
+          "already posted here: invoice receipts, bill payments, transfers and splits. Nothing needs adopting.",
+      ),
+    );
+  }
+  // The rest of "not coded yet": nothing in the file to take a coding from.
+  if (notInFileEither > 0) {
+    body.append(
+      note(
+        `${notInFileEither} ${notInFileEither === 1 ? "line is" : "lines are"} not coded here and not in the file either ` +
+          "(after its last date, or on an account it does not cover): code " +
+          `${notInFileEither === 1 ? "it" : "them"} on Reconcile.`,
       ),
     );
   }
