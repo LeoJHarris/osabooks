@@ -255,9 +255,42 @@ function groups(): { title: string; rows: Row[] }[] {
   ];
 }
 
-function rowFor(row: Row): HTMLElement {
+function settingSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+/** Every active setting on the Settings page, for the top-left Ctrl+K search. */
+export function settingsItems(): { id: string; name: string; group: string; what: string }[] {
+  const out: { id: string; name: string; group: string; what: string }[] = [];
+  for (const group of groups()) {
+    for (const row of group.rows) {
+      if (row.status === "missing") continue;
+      out.push({ id: settingSlug(row.name), name: row.name, group: group.title, what: row.what });
+    }
+  }
+  return out;
+}
+
+let settingsQuery = "";
+
+/** Open Settings and jump straight to one setting row by its slug id. */
+export function openSetting(id: string): void {
+  settingsQuery = "";
+  showPage("settings");
+  setTimeout(() => {
+    const row = document.querySelector<HTMLElement>(`#settings-body [data-setting-id="${id}"]`);
+    if (row === null) return;
+    row.scrollIntoView({ block: "center" });
+    row.classList.add("row-found");
+    setTimeout(() => row.classList.remove("row-found"), 2500);
+  }, 150);
+}
+
+function rowFor(row: Row, groupTitle: string): HTMLElement {
   const item = document.createElement("div");
   item.className = "settings-row";
+  item.dataset["settingId"] = settingSlug(row.name);
+  item.dataset["settingSearch"] = `${groupTitle} ${row.name} ${row.what}`.toLowerCase();
   const text = document.createElement("div");
   const name = document.createElement("strong");
   name.textContent = row.name;
@@ -590,6 +623,26 @@ function hereControls(name: string): HTMLElement | null {
 export function renderSettings(): void {
   const body = $("settings-body");
   body.textContent = "";
+
+  // Search box at the top of Settings to filter settings options live without
+  // redrawing the DOM or losing focus while typing.
+  const searchBar = document.createElement("div");
+  searchBar.className = "settings-search";
+  searchBar.style.marginBottom = "1rem";
+  const searchInput = document.createElement("input");
+  searchInput.id = "settings-search";
+  searchInput.type = "search";
+  searchInput.placeholder = "Search settings…";
+  searchInput.setAttribute("aria-label", "Search settings");
+  searchInput.value = settingsQuery;
+  searchInput.style.width = "min(26rem, 100%)";
+  searchBar.append(searchInput);
+  body.append(searchBar);
+
+  const emptyNote = note("");
+  emptyNote.hidden = true;
+  body.append(emptyNote);
+
   // What OsaBooks does not offer yet, under its own heading at the end, so it
   // is not read as settings that do nothing.
   const missing = groups().flatMap((group) => group.rows.filter((row) => row.status === "missing"));
@@ -597,20 +650,46 @@ export function renderSettings(): void {
     .map((group) => ({ ...group, rows: group.rows.filter((row) => row.status !== "missing") }))
     .filter((group) => group.rows.length > 0);
   if (missing.length > 0) shownGroups.push({ title: "Not offered yet", rows: missing });
+  const sections: { section: HTMLElement; items: HTMLElement[] }[] = [];
   for (const group of shownGroups) {
     const section = document.createElement("section");
     section.className = "modules-box settings-group";
     const heading = document.createElement("h3");
     heading.textContent = group.title;
     section.append(heading);
+    const items: HTMLElement[] = [];
     for (const row of group.rows) {
-      const item = rowFor(row);
+      const item = rowFor(row, group.title);
       const controls = row.status === "here" ? hereControls(row.name) : null;
       if (controls !== null) item.querySelector("div")?.append(controls);
       section.append(item);
+      items.push(item);
     }
     body.append(section);
+    sections.push({ section, items });
   }
+
+  const applyFilter = (): void => {
+    settingsQuery = searchInput.value;
+    const words = settingsQuery.trim().toLowerCase().split(/\s+/).filter((w) => w !== "");
+    let matched = 0;
+    for (const { section, items } of sections) {
+      let visibleInSection = 0;
+      for (const item of items) {
+        const hay = item.dataset["settingSearch"] ?? "";
+        const show = words.length === 0 || words.every((w) => hay.includes(w));
+        item.hidden = !show;
+        if (show) visibleInSection += 1;
+      }
+      section.hidden = visibleInSection === 0;
+      matched += visibleInSection;
+    }
+    emptyNote.hidden = matched > 0 || words.length === 0;
+    if (!emptyNote.hidden) emptyNote.textContent = `No settings match "${settingsQuery.trim()}".`;
+  };
+  searchInput.addEventListener("input", applyFilter);
+  if (settingsQuery.trim() !== "") applyFilter();
+
   // Drawn into its place once it is on the page.
   renderLockDates();
 }
