@@ -17,6 +17,13 @@ setlocal
 cd /d "%~dp0"
 title OsaBooks
 
+rem  Create a shortcut with the OsaBooks icon beside this file on first run,
+rem  since Windows does not allow custom icons on .cmd files directly.
+if not exist "%~dp0OsaBooks.lnk" if exist "%~dp0brand\osabooks.ico" (
+  powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$ws=New-Object -ComObject WScript.Shell; $s=$ws.CreateShortcut('%~dp0OsaBooks.lnk'); $s.TargetPath='%~dp0OsaBooks.cmd'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0brand\osabooks.ico,0'; $s.Description='Start OsaBooks'; $s.Save()" >nul 2>nul
+)
+
 where node >nul 2>nul
 if errorlevel 1 goto :noNode
 
