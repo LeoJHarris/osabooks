@@ -12,6 +12,7 @@ import { searchBooks } from "@nzosa/core";
 import type { SearchHit } from "@nzosa/core";
 import { startNewJournal } from "./daily/reports.js";
 import { showOneLine } from "./daily/reconcile-page.js";
+import { openSetting, settingsItems } from "./daily/settings-page.js";
 
 /**
  * The menu: which item is lit, which groups are open, and finding a page by
@@ -254,6 +255,16 @@ function destinations(): Destination[] {
       go: () => openReport(option.value),
     });
   }
+  for (const item of settingsItems()) {
+    if (names.has(item.name.toLowerCase())) continue;
+    found.push({
+      label: item.name,
+      where: `Settings · ${item.group}`,
+      words: item.what.toLowerCase(),
+      go: () => openSetting(item.id),
+    });
+    names.add(item.name.toLowerCase());
+  }
   return found;
 }
 
@@ -384,7 +395,7 @@ function matches(query: string): Destination[] {
       return [{ destination, score }];
     })
     .sort((a, b) => a.score - b.score)
-    .slice(0, 5)
+    .slice(0, 8)
     .map((scored) => scored.destination)
     .concat(query.trim().length >= 2 ? [...accountsMatching(query), ...inTheBooks(query)] : []);
 }
