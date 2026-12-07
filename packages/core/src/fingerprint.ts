@@ -19,9 +19,8 @@ const K = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
 
-/** SHA-256 of some text, as UTF-8, in lowercase hex. */
-export function sha256Hex(text: string): string {
-  const data = new TextEncoder().encode(text);
+/** SHA-256 of raw bytes, in lowercase hex. */
+export function sha256Bytes(data: Uint8Array): string {
   const bitLength = data.length * 8;
   const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6);
   padded.set(data);
@@ -68,6 +67,11 @@ export function sha256Hex(text: string): string {
     h[7] = (h[7]! + hh) >>> 0;
   }
   return [...h].map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+
+/** SHA-256 of some text, as UTF-8, in lowercase hex. */
+export function sha256Hex(text: string): string {
+  return sha256Bytes(new TextEncoder().encode(text));
 }
 
 /**

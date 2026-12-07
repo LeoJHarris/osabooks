@@ -57,6 +57,24 @@ export function contactKey(name: string): string {
     .trim();
 }
 
+/**
+ * Mask US Social Security Numbers (XXX-XX-XXXX) down to the last four digits
+ * so raw SSNs are never kept in plain-text contact records. Leaves EINs
+ * (XX-XXXXXXX), NZ IRD/GST numbers (123-456-789), ABNs, and other business
+ * tax numbers untouched. Set `maskBareNineDigits` only in US-country entry
+ * where a bare 9-digit number is an unhyphenated SSN rather than an NZ IRD.
+ */
+export function maskSsnTaxId(raw: string, options?: { maskBareNineDigits?: boolean }): string {
+  const trimmed = raw.trim();
+  const hyphenated = /^(\d{3})[-\s](\d{2})[-\s](\d{4})$/.exec(trimmed);
+  if (hyphenated) return `***-**-${hyphenated[3]}`;
+  if (options?.maskBareNineDigits === true) {
+    const bare = /^\d{5}(\d{4})$/.exec(trimmed);
+    if (bare) return `***-**-${bare[1]}`;
+  }
+  return trimmed;
+}
+
 /** `Freeman Sporting Goods:55 Twin Lane` is a job of `Freeman Sporting Goods`. */
 export function parentName(name: string): string | null {
   const at = name.indexOf(":");

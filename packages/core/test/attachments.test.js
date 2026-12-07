@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachmentProblem, attachmentsOf, documentOwner, moveAttachments, newAttachmentId, sizeWords } from "../dist/index.js";
+import { attachmentDigest, attachmentProblem, attachmentsOf, documentOwner, moveAttachments, newAttachmentId, sizeWords } from "../dist/index.js";
 
 const a = (id, owner, added) => ({ id, owner, name: `${id}.pdf`, type: "application/pdf", size: 1000, added });
 const bill = documentOwner("purchase", "BILL-1");
@@ -26,4 +26,12 @@ test("ids are safe file names, and files follow a renumbered document", () => {
   assert.notEqual(newAttachmentId(), newAttachmentId());
   const moved = moveAttachments([a("att-1", bill, "x"), a("att-3", sale, "x")], bill, documentOwner("purchase", "BILL-9"));
   assert.deepEqual(moved.map((x) => x.owner.id), ["purchase:BILL-9", "sales:BILL-1"]);
+});
+
+test("attachmentDigest computes a lowercase SHA-256 hex digest", () => {
+  const bytes = new TextEncoder().encode("osabooks-receipt");
+  const digest = attachmentDigest(bytes);
+  assert.match(digest, /^[0-9a-f]{64}$/);
+  assert.equal(digest, attachmentDigest(bytes.buffer));
+  assert.notEqual(digest, attachmentDigest(new TextEncoder().encode("osabooks-receipt-2")));
 });

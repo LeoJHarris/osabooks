@@ -1,3 +1,5 @@
+import { sha256Bytes } from "./fingerprint.js";
+
 /**
  * Files attached to what is in the books: a supplier's bill as it came, the
  * receipt for a petty cash line, a contract on a contact, the workings behind
@@ -24,6 +26,13 @@ export interface Attachment {
   size: number;
   /** When it was attached. */
   added: string;
+  /** Lowercase hex SHA-256 digest of the attached file bytes, for tamper-evidence. */
+  sha256?: string;
+}
+
+/** Lowercase hex SHA-256 digest of raw file bytes (works offline and on non-HTTPS origins). */
+export function attachmentDigest(bytes: ArrayBuffer | Uint8Array): string {
+  return sha256Bytes(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
 }
 
 /** The largest file that can be attached, in bytes. */

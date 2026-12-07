@@ -3,7 +3,7 @@ import { deleteFile, getFile, putFile } from "../files.js";
 import { state } from "../state.js";
 import { save } from "../store.js";
 import { askOnPage, tellOnPage } from "../ui.js";
-import { attachmentProblem, attachmentsOf, newAttachmentId, sizeWords } from "@nzosa/core";
+import { attachmentDigest, attachmentProblem, attachmentsOf, newAttachmentId, sizeWords } from "@nzosa/core";
 import type { Attachment, AttachmentOwner } from "@nzosa/core";
 
 /**
@@ -79,11 +79,12 @@ export function attachmentsControl(owner: AttachmentOwner, what: string): HTMLEl
         continue;
       }
       const id = newAttachmentId();
+      const sha256 = attachmentDigest(await file.arrayBuffer());
       if (!(await putFile(id, file))) {
         refused.push(`${file.name} could not be kept here.`);
         continue;
       }
-      added.push({ id, owner, name: file.name, type: file.type || "application/octet-stream", size: file.size, added: new Date().toISOString() });
+      added.push({ id, owner, name: file.name, type: file.type || "application/octet-stream", size: file.size, added: new Date().toISOString(), sha256 });
     }
     if (added.length > 0) {
       const before = state.ledger.attachments ?? [];

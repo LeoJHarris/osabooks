@@ -12,6 +12,9 @@ not listed, open an issue on GitHub.
   the ratio is applied.
 - **A Kiwibank payment file.** BNZ, ANZ, Westpac and ASB files are written
   already.
+- **Quarterly IRD benchmark interest rate table and check**, tracking IRD's
+  quarterly prescribed FBT / shareholder overdrawn current account interest
+  rate alongside the yearly tax rate checks.
 
 ## Other countries
 

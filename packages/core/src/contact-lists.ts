@@ -1,5 +1,5 @@
 import { parseCsvRecords } from "./csv.js";
-import type { Contact, ContactKind } from "./contacts.js";
+import { type Contact, type ContactKind, maskSsnTaxId } from "./contacts.js";
 
 /**
  * A list of customers or vendors out of an accounting system.
@@ -104,7 +104,7 @@ export function parseContactList(text: string, hint: ContactKind | null = null):
       ...(cell(column.phone) !== "" ? { phone: cell(column.phone) } : {}),
       ...(address !== "" ? { address } : {}),
       ...(cell(column.terms) !== "" ? { terms: cell(column.terms) } : {}),
-      ...(cell(column.taxId) !== "" ? { taxId: cell(column.taxId) } : {}),
+      ...(cell(column.taxId) !== "" ? { taxId: maskSsnTaxId(cell(column.taxId)) } : {}),
       ...(cell(column.notes) !== "" ? { notes: cell(column.notes) } : {}),
       ...(flag === "yes" || flag === "true" || flag === "y" || flag === "1" ? { is1099: true } : {}),
       ...(status === "inactive" || status === "false" || status === "no" ? { active: false } : {}),

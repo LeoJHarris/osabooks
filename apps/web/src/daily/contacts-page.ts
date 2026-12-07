@@ -1,4 +1,4 @@
-import { isCostType, isIncomeType, isOperatingExpenseType, isValidIrdNumber } from "@nzosa/core";
+import { isCostType, isIncomeType, isOperatingExpenseType, isValidIrdNumber, maskSsnTaxId } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { attachmentsControl } from "./attachments-ui.js";
 import { invoiceBalanceMap, record } from "../books.js";
@@ -652,7 +652,7 @@ function form(existing: Contact | null): HTMLElement {
       ...(phone.value.trim() !== "" ? { phone: phone.value.trim() } : {}),
       ...(address.value.trim() !== "" ? { address: address.value.trim() } : {}),
       ...(terms.value.trim() !== "" ? { terms: terms.value.trim() } : {}),
-      ...(taxId.value.trim() !== "" ? { taxId: taxId.value.trim() } : {}),
+      ...(tax !== "" ? { taxId: maskSsnTaxId(tax, { maskBareNineDigits: booksCountry().id === "us" }) } : {}),
       ...(notes.value.trim() !== "" ? { notes: notes.value.trim() } : {}),
       ...(w9.checked ? { w9: true } : {}),
       ...(is1099.checked ? { is1099: true } : {}),
@@ -693,7 +693,7 @@ function form(existing: Contact | null): HTMLElement {
     field("Phone", phone),
     field("Address", address),
     field("Payment terms", terms),
-    field(booksCountry().id === "us" ? "Tax ID (EIN or SSN)" : booksCountry().id === "nz" ? "IRD or GST number" : "Tax ID", taxId),
+    field(booksCountry().id === "us" ? "Tax ID (EIN; SSNs are masked)" : booksCountry().id === "nz" ? "IRD or GST number" : "Tax ID", taxId),
     field("Credit limit (customers)", limit),
     field("Bills usually coded to (vendors)", usual),
     // Bank payment files are New Zealand's and Australia's.

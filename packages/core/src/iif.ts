@@ -1,6 +1,6 @@
 import { documentKey } from "./document-key.js";
 import type { Account } from "./chart.js";
-import type { Contact } from "./contacts.js";
+import { type Contact, maskSsnTaxId } from "./contacts.js";
 import type { Item } from "./items.js";
 import { parseDate } from "./dates.js";
 import { parseAmount } from "./money.js";
@@ -197,7 +197,7 @@ export function parseIif(text: string, options: { currency?: string } = {}): Iif
       const phone = get("PHONE1");
       const company = get("COMPANYNAME");
       const terms = get("TERMS");
-      const taxId = get("TAXID");
+      const taxId = maskSsnTaxId(get("TAXID"));
       const creditLimit = get("LIMIT") === "" ? null : parseAmount(get("LIMIT"), currency);
       contacts.push({
         name,

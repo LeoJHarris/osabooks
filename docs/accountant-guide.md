@@ -1,6 +1,6 @@
 # OsaBooks: A Guide for Accountants and Tax Practitioners
 
-What this software does with client financial data, how its double-entry journal engine works, what it will and will not do, and how its figures can be verified for New Zealand Inland Revenue (IRD / Te Tari Taake) compliance.
+What this software does with client financial data, how its double-entry journal engine works, what it will and will not do, and how its figures can be verified for New Zealand Inland Revenue (IRD / Te Tari Taake) compliance. *(This guide covers New Zealand practice; see [international.md](international.md) for Australia, United States, and South Korea support.)*
 
 Read this before relying on anything it produces.
 
@@ -9,6 +9,8 @@ Read this before relying on anything it produces.
 ## 1. What It Is — And the Rules of Engagement
 
 OsaBooks takes raw bank exports and live bank feeds, reconciles invoices, bills, inventory, payroll, and fixed assets, and produces a balanced double-entry General Ledger, statutory GST returns, and annual financial summaries. It runs locally on your machine (desktop app or browser folder mode) or online via Supabase with role-based access control, two-factor authentication, and server-enforced lock dates.
+
+**Operational scope:** OsaBooks is an accounting and post-transaction ledger covering quotes, purchase orders, invoicing, billing, bank reconciliation, payroll, fixed assets, and statutory report preparation. Outbound customer invoices are generated as HTML documents (sent via your mail client or cloud email), and tax returns are prepared as human-readable reports and schedules for review and lodgement.
 
 ### Can It Be Used to Prepare Accounts?
 
@@ -166,14 +168,36 @@ A major source of accounting error is missing transactions or duplicate imports.
 
 ---
 
-## 6. The Decisioning Engine: Rules Suggest, Humans Decide
+## 6. The Decisioning Engine, Roles & Audit Controls
 
-Automated accounting AI often fails when it guesses silently. OsaBooks adheres to a strict design principle:
+Automated accounting AI often fails when it guesses silently. OsaBooks adheres to a strict design principle: **only a human makes accounting commitments.**
 
-* **Rules Propose:** Machine learning or regex keyword rules suggest a probable account code and GST treatment.
-* **Humans Decide:** No coding becomes part of the permanent ledger until a human confirms it or overrides it.
-* **Immutable Bank Feed:** Raw statement data lives in `transactions.json` and is never altered. User decisions live in `decisions.json`.
-* **Audit Change Log:** Every change is timestamped and recorded in `events.json`, allowing full historical playback and rollback.
+* **Rules & AI Propose:** Learned rules, keyword matching, and optional AI / MCP connectors suggest probable account codes, splits, or draft journals. External AI apps connected through MCP are strictly **read-and-suggest only**: suggestions are written to a separate `suggested.json` sidecar (with source app provenance and OAuth redirect-host verification), never into the ledger, and are refused if they touch a locked period.
+* **Humans Decide:** No coding, split, or journal becomes part of the posted General Ledger until a human explicitly confirms or posts it.
+* **Immutable Bank Feed:** Raw statement data lives in `transactions.json` and is never altered. User decisions live in `decisions.json`, and committed accounting entries live in append-only `posted.json`.
+
+### Roles & Delegation (Cloud Books)
+
+| Role | Permitted Actions | Restrictions |
+| :--- | :--- | :--- |
+| **Owner** | Full ledger access, member management, time-bounded access (`access_until`), lock dates, and mandatory 2FA enforcement. | Must be authenticated with 2FA (`aal2`) to enable mandatory 2FA on the book. |
+| **Accountant** | Full accounting, coding, journals, invoices/email dispatch, reports, and period-end work. | Cannot delete the book or manage owner-level membership/2FA settings. |
+| **Bookkeeper** | Day-to-day coding, bank imports, reconciliation, invoices/bills, and email dispatch. | Bound by lock dates and cannot change owner-level security settings. |
+| **Read-only** | View ledgers, reports, attachments, and dispatch history. | Cannot modify data, post entries, or send invoices. |
+| **AI / MCP Agents** | Read books and write pending suggestions to `suggested.json`. | **Non-delegable commitment boundary:** cannot confirm codings, post journals, modify locked periods, or send invoices. |
+
+### Local vs Cloud Security & Audit Controls
+
+Practitioners should distinguish clearly between **local attribution** and **cloud-enforced authentication**:
+
+| Control | Local / Folder Mode | Cloud Mode (Supabase) |
+| :--- | :--- | :--- |
+| **User authentication** | Not applicable (`events.json` `who` is self-declared attribution, not verified identity). | **Mandatory** (Supabase JWT; optional or owner-enforced TOTP 2FA `aal2`). |
+| **Change history & `postedBy`** | Recorded in `events.json` with self-declared `who`; local JSON files can be edited outside the app. | **Mandatory** server-side `book_part_history` (`replaced_by = auth.uid()`), plus server-stamped `postedBy` on newly posted GL entries. |
+| **GL immutability & lock dates** | Enforced by the application; rely on OS permissions, Git, or backups for disk-level integrity. | **Mandatory** Postgres trigger (`42501`) blocking edits/deletes on `posted` and locked-period changes. |
+| **Invoice email dispatch log** | Handled by the user's own mail program (`mailto:`). | **Mandatory** append-only `invoice_dispatches` audit record (`sent_by`, server `sent_at`, recipient, SHA-256 content hash, idempotency key). |
+| **Attachment integrity** | **Recorded** — SHA-256 digest stored on attachment metadata at upload time. | **Recorded** — SHA-256 digest stored on attachment metadata; files kept in private RLS-protected storage. |
+| **Encryption at rest** | **User-managed** (plain JSON on disk / IndexedDB; protect with OS disk encryption such as BitLocker or FileVault). | **Mandatory** (TLS in transit, AES-256 at rest in Postgres/Storage, third-party API tokens encrypted in Supabase Vault). |
 
 ---
 
@@ -183,8 +207,9 @@ From the perspective of an accountant, tax agent, or IRD auditor, software must 
 
 ### Record-Keeping (TAA Section 22)
 Under section 22, taxpayers must keep sufficient records in English or Te Reo Māori to enable the Commissioner to ascertain readily their taxable income, allowable deductions, and GST liabilities, and retain them for at least 7 years.
-* OsaBooks stores all data in standard, non-proprietary JSON files on local disk. 
-* Books can be copied, archived, or version-controlled using Git, ensuring that financial records remain permanently readable without vendor lock-in or subscription requirements.
+* **Primary retention responsibility:** The taxpayer (not the software author or hosting provider) remains legally responsible for retaining books and source documents for the statutory 7-year period.
+* **Portable, non-proprietary backups:** OsaBooks stores all data in standard JSON files. In both local and cloud modes, **Download a backup** exports a single portable JSON file containing the full ledger (including the immutable `posted` General Ledger), coding rules, rule archives, and event history — readable without vendor lock-in or a subscription. Local folders can also be archived or version-controlled with Git.
+* **Independent verification:** Printed tax returns carry a cryptographic SHA-256 fingerprint (`returnFingerprint`) derived from the underlying figures so a filed copy can be verified against the books later; uploaded attachments record a SHA-256 digest at upload time; and cloud-emailed invoices are logged in the append-only `invoice_dispatches` table with sender, server timestamp, recipient, and payload SHA-256.
 
 ### GST Returns (GST101A)
 Returns are built from the posted General Ledger for one-, two- or six-monthly periods, on either the **payments** or **invoice** basis. By default, returns include confirmed transactions only (with an optional preview toggle for unconfirmed bank lines):
@@ -212,7 +237,7 @@ Rounding follows a signed return. Each box is its accounts summed and rounded to
 
 ### Shareholder Current Accounts (Section HB 1 & FBT/Deemed Dividend Rules)
 In owner-operated New Zealand companies, transactions between the company and its shareholders are heavily scrutinised by the IRD:
-* If a shareholder current account becomes overdrawn (the shareholder owes the company money), the company has provided a low-interest or interest-free loan. The IRD prescribes an official **benchmark interest rate** (currently ~8.41%). If interest is not charged at or above this benchmark, the shortfall is treated as a taxable dividend or subject to Fringe Benefit Tax (FBT).
+* If a shareholder current account becomes overdrawn (the shareholder owes the company money), the company has provided a low-interest or interest-free loan. The IRD prescribes an official **benchmark interest rate** each quarter. If interest is not charged at or above this prescribed rate, the shortfall is treated as a taxable dividend or subject to Fringe Benefit Tax (FBT).
 * OsaBooks identifies the accounts that make up a shareholder's current account — a director's loan (`910`), funds introduced (`970`) and drawings (`980`), or accounts named that way — and, for a company, sets them out as one current liability on the balance sheet and in IR10 box 47, with drawings in box 57 and the year-end balance in box 58. They feed the Shareholder Current Account schedule required for pages 2 and 3 of the IR4 (boxes 40A–40E).
 
 ### Rental Properties and the IR3
@@ -226,6 +251,15 @@ A ledger can hold a household's affairs: rental properties, personal accounts an
 * **The IR3** is set out with the 2026 form's box numbers. Salary and PAYE, interest and RWT, dividends with RWT and imputation credits, and PIE income are entered by hand from the income summary and certificates; the rental figures come from the books. Tax is worked on whole dollars of taxable income at the rates in force from 31 July 2024; the ACC earner levy inside PAYE (1.67% for 2026) is taken out of the PAYE credit; the independent earner tax credit is $520, abating by 13 cents a dollar above $66,000 to nothing at $70,000, and is assumed available only until someone says otherwise. Residual income tax, the refund or tax to pay once provisional tax paid is entered, and next year's provisional tax on the standard option (residual income tax plus 5%, in whole dollars, in three instalments) follow.
 
 What it does not do: bright-line sales, mixed-use assets, the main home exemption, depreciation of rental chattels outside the asset register, and income years whose tax rates it does not hold — for those it says so rather than working tax out on a guess. **Property manager statements.** An agent's deductions never reach a bank account, and their payouts fall in later months than the rent. The agent is treated as holding the owner's money: payments from the agent are coded to a property manager account (a current asset of the property, one per agent), and each statement is entered as rent and other income collected, fees and invoices paid out, paid to the owner, and the balance held at the start and end. A statement must reconcile — held at start plus collected, less paid out, less paid to the owner, equals held at end — before it posts. It posts as a journal dated the end of its period: income credited, expenses debited, the net to the property manager account. Each statement is then checked against the ledger: the account's balance at the period end should equal the balance the agent reports, and a difference equal to receipts banked within two weeks after the period is identified as timing. For a rental not registered for GST, fees are entered including GST; for a registered one, the GST on fees still needs a manual journal. Money the agent held when the ledger begins is best brought in with a journal at the prior balance date (the rent it came from belongs to that year), rather than an opening balance that would restart every account.
+
+### Entity Types, Signatory Rules & Identifiers
+OsaBooks models distinct legal structures and reflects legal personhood in its accounting:
+* **Legal vs natural persons:** Transfers between entities owned by the same natural person post through equity/drawings, whereas transfers involving a separate legal person (company, trust, society, or charity) post through an inter-entity loan / current account.
+* **Trusts (IR6):** Tracks settlors, trustees, and beneficiaries with stable internal IDs, beneficiary income allocations, and minor/corporate beneficiary rules.
+* **Non-Profits, Charities & Incorporated Societies:** Supports XRB Tier 3 and Tier 4 reporting, two-signer committee statement approvals, and **IRD IR255 Donation Receipts** (validating mandatory charity/donee fields, preventing self-signing by a donor, and enforcing 7-year retention via void-never-delete with `COPY` / `REPLACEMENT` / `CANCELLED` markings).
+* **Payroll & Payday Filing:** NZ pay runs calculate PAYE, KiwiSaver (including opt-out signing dates), ACC earner levy, student loan, Holidays Act leave accruals (OWP/AWE), and termination payouts, generating myIR Payday Filing CSV exports alongside balanced payroll journals.
+* **Foreign Currency (FX):** Foreign-currency transactions and invoices retain their original currency and convert at transaction/document date, posting realised FX gains/losses on settlement and explicit balance-date FX revaluations on open debtors/creditors.
+* **Identifier note for practitioners:** Customers and vendors carry stable internal IDs linked to invoices via `contactId` (so renaming a contact preserves linkage while keeping the issued invoice name frozen). Owners/shareholders and property manager statements are currently keyed by name, so renames in those areas should be handled deliberately.
 
 ---
 
@@ -320,5 +354,7 @@ When using OsaBooks to review client books or compile financial statements:
 7. **Review Tax Adjustments:** Apply the 50% non-deductible entertainment split and remove non-assessable capital gains before finalizing taxable income.
 8. **Check for Draft Invoices:** Confirm that only approved invoices are in the figures.
 9. **Explain Every GST Difference:** Load the filed returns and record an explanation for each period until nothing is left unexplained.
+10. **Inspect Audit Reversals & Lock Dates:** Toggle **Show audit reversals** on the General Ledger report to review prior-period corrections, and verify period lock dates are set once returns are finalised.
+11. **Archive a Full Backup:** Download a full JSON backup (which includes the immutable `posted` General Ledger, rules, and history) and retain it with source documents for the statutory 7-year period.
 
 With these safeguards in place, OsaBooks provides an exceptionally rigorous, auditable, and transparent accounting platform for businesses and their professional advisors.

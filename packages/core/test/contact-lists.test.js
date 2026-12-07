@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { identifyExport, isContactList, mergeContacts, parseContactList, findContact } from "../dist/index.js";
+import { identifyExport, isContactList, maskSsnTaxId, mergeContacts, parseContactList, findContact } from "../dist/index.js";
 
 const CUSTOMERS =
   "Customer,Company name,Phone,Email,Billing address,Open balance\n" +
@@ -33,6 +33,19 @@ test("customers and vendors are read with what the list holds", () => {
   assert.equal(vendors.contacts[1].is1099, true);
   assert.equal(vendors.contacts[1].taxId, "12-3456789");
   assert.equal(vendors.contacts[0].is1099, undefined);
+});
+
+test("US SSNs are masked on import and entry while EINs and NZ IRD numbers are kept", () => {
+  assert.equal(maskSsnTaxId("123-45-6789"), "***-**-6789");
+  assert.equal(maskSsnTaxId("123 45 6789"), "***-**-6789");
+  assert.equal(maskSsnTaxId("12-3456789"), "12-3456789");
+  assert.equal(maskSsnTaxId("123-456-789"), "123-456-789");
+  assert.equal(maskSsnTaxId("123456789"), "123456789");
+  assert.equal(maskSsnTaxId("123456789", { maskBareNineDigits: true }), "***-**-6789");
+  const csv = "Vendor,Email,Track payments for 1099,Tax ID\nJane Contractor,jane@example.com,Yes,123-45-6789\nAcme LLC,acme@example.com,No,12-3456789\n";
+  const parsed = parseContactList(csv).contacts;
+  assert.equal(parsed[0].taxId, "***-**-6789");
+  assert.equal(parsed[1].taxId, "12-3456789");
 });
 
 test("contacts merge by name, keeping what is held and adding what is new", () => {
