@@ -20,7 +20,7 @@
  */
 import { context } from "esbuild";
 import { createServer } from "node:http";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import {
@@ -29,6 +29,7 @@ import {
   createReadStream,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -65,6 +66,62 @@ import {
 } from "@nzosa/core";
 
 const root = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(root, "..", "..");
+
+/** Files whose changes require restarting the local server (mirrors tools/release-check.mjs). */
+const SERVER_WATCH_FILES = [
+  join(root, "server.js"),
+  join(root, "ledger-folder.js"),
+  join(root, "connect-origins.js"),
+  join(root, "build.js"),
+];
+const SERVER_WATCH_DIRS = [
+  join(repoRoot, "packages", "core", "src"),
+  join(repoRoot, "packages", "core", "dist"),
+  join(repoRoot, "packages", "mcp", "src"),
+];
+
+function newestMtimeIn(dir) {
+  let newest = 0;
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    if (entry.name === "node_modules") continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const sub = newestMtimeIn(full);
+      if (sub > newest) newest = sub;
+    } else if (entry.isFile() && /\.(?:[cm]?[jt]s|json)$/.test(entry.name)) {
+      try {
+        const m = statSync(full).mtimeMs;
+        if (m > newest) newest = m;
+      } catch {
+        // File vanished mid-scan.
+      }
+    }
+  }
+  return newest;
+}
+
+/** True when any server or core source/build file on disk is newer than this process. */
+export function serverNeedsRestart(startedAtMs) {
+  const cutoff = startedAtMs + 1500;
+  for (const file of SERVER_WATCH_FILES) {
+    try {
+      if (statSync(file).mtimeMs > cutoff) return true;
+    } catch {
+      // Optional file absent.
+    }
+  }
+  for (const dir of SERVER_WATCH_DIRS) {
+    if (newestMtimeIn(dir) > cutoff) return true;
+  }
+  return false;
+}
 // OSABOOKS_DIST builds (and serves) the app somewhere else: the test books
 // do, so that a copy already running from dist is left alone.
 const outdir = process.env.OSABOOKS_DIST ? resolve(process.env.OSABOOKS_DIST) : join(root, "dist");
@@ -895,7 +952,9 @@ function tokenMatches(given, expected) {
   return timingSafeEqual(Buffer.from(given, "utf8"), Buffer.from(expected, "utf8"));
 }
 
-export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secretBox = null }) {
+export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secretBox = null, allowLifecycle = false }) {
+  const startedAtMs = Date.now();
+  const startedAt = new Date(startedAtMs).toISOString();
   if (secretBox !== null) activeSecretBox = secretBox;
   const folderOf = (id) => join(ledgerRoot, id);
   let current = ledgerId;
@@ -994,7 +1053,72 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
             : null,
           ledgers: listLedgers(ledgerRoot),
           parts: PARTS,
+          startedAt,
+          canControl: allowLifecycle,
+          needsRestart: allowLifecycle ? serverNeedsRestart(startedAtMs) : false,
         });
+        return;
+      }
+
+      // Stop or restart the standalone local server from the browser UI.
+      // Disabled in Electron desktop and tests (`allowLifecycle = false`).
+      if (path === "/api/server/stop" && request.method === "POST") {
+        if (!allowLifecycle) {
+          send(response, 403, { error: "This server cannot be stopped from the browser." });
+          return;
+        }
+        send(response, 200, { stopping: true });
+        setTimeout(() => {
+          stop();
+          server.closeAllConnections?.();
+          process.exit(0);
+        }, 100);
+        return;
+      }
+
+      if (path === "/api/server/restart" && request.method === "POST") {
+        if (!allowLifecycle) {
+          send(response, 403, { error: "This server cannot be restarted from the browser." });
+          return;
+        }
+        send(response, 200, { restarting: true, startedAt });
+        const targetPort = listening;
+        const targetLedger = current;
+        setTimeout(() => {
+          let spawned = false;
+          const relaunch = () => {
+            if (spawned) return;
+            spawned = true;
+            const child =
+              process.platform === "win32"
+                ? spawn(
+                    "cmd.exe",
+                    [
+                      "/c",
+                      `npm run build -w @nzosa/core && node apps/web/build.js --serve --port ${targetPort} --ledgers "${ledgerRoot}" --ledger "${targetLedger}"`,
+                    ],
+                    { cwd: repoRoot, detached: true, windowsHide: true, stdio: "ignore" },
+                  )
+                : spawn(
+                    "sh",
+                    [
+                      "-c",
+                      'npm run build -w @nzosa/core && node apps/web/build.js --serve --port "$1" --ledgers "$2" --ledger "$3"',
+                      "--",
+                      String(targetPort),
+                      ledgerRoot,
+                      targetLedger,
+                    ],
+                    { cwd: repoRoot, detached: true, stdio: "ignore" },
+                  );
+            child.unref();
+            process.exit(0);
+          };
+          releaseLock(folderOf(current));
+          server.close(relaunch);
+          server.closeAllConnections?.();
+          setTimeout(relaunch, 300);
+        }, 100);
         return;
       }
 

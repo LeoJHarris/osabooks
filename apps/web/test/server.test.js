@@ -14,7 +14,7 @@ process.env.OSABOOKS_SECRETS = keys;
 const dist = mkdtempSync(join(tmpdir(), "nzosa-dist-"));
 writeFileSync(join(dist, "index.html"), "<!doctype html><title>t</title><script>window.started = true;</script><script type=\"module\" src=\"app.js\"></script>");
 process.env.OSABOOKS_DIST = dist;
-const { secretFile, startServer } = await import("../server.js");
+const { secretFile, serverNeedsRestart, startServer } = await import("../server.js");
 
 /**
  * The local server's answers to requests it should refuse: a body that is not
@@ -164,4 +164,27 @@ test("Stripe accounts for books in a folder: connected, fetched and forgotten he
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("server status reports startedAt and refuses stop/restart unless allowLifecycle is set", async () => {
+  const status = await fetch(`${base}/api/status`).then((r) => r.json());
+  assert.equal(typeof status.startedAt, "string");
+  assert.equal(status.canControl, false);
+  assert.equal(status.needsRestart, false);
+
+  const stopRes = await fetch(`${base}/api/server/stop`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(stopRes.status, 403);
+  const restartRes = await fetch(`${base}/api/server/restart`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(restartRes.status, 403);
+
+  assert.equal(serverNeedsRestart(0), true, "server files on disk are newer than epoch 0");
+  assert.equal(serverNeedsRestart(Date.now() + 60_000), false, "nothing on disk is newer than a future timestamp");
 });

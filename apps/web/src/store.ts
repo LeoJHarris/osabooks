@@ -2020,6 +2020,9 @@ interface FolderStatus {
   folder?: string;
   mcpServer?: string | null;
   ledgers?: Array<{ id: string; name: string; transactions: number }>;
+  startedAt?: string;
+  canControl?: boolean;
+  needsRestart?: boolean;
 }
 
 /**
@@ -2063,6 +2066,65 @@ export async function folderPaths(): Promise<{ books: string; mcpServer: string 
 export async function currentLedger(): Promise<string> {
   if (backend !== "folder") return "";
   return (await folderStatus())?.ledger ?? "";
+}
+
+/** Whether the local folder server can be stopped/restarted from the UI, and whether an update is waiting on disk. */
+export async function localServerStatus(): Promise<{ startedAt: string; canControl: boolean; needsRestart: boolean } | null> {
+  if (backend !== "folder") return null;
+  const status = await folderStatus();
+  if (!status || status.canControl !== true) return null;
+  return {
+    startedAt: status.startedAt ?? "",
+    canControl: true,
+    needsRestart: status.needsRestart === true,
+  };
+}
+
+/** Ask the standalone local folder server to stop cleanly. */
+export async function stopLocalServer(): Promise<boolean> {
+  if (backend !== "folder") return false;
+  try {
+    const response = await api("server/stop", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ask the standalone local folder server to rebuild core if needed and restart,
+ * then wait until the new server process answers on the same port.
+ */
+export async function restartLocalServer(previousStartedAt: string): Promise<boolean> {
+  if (backend !== "folder") return false;
+  try {
+    const response = await api("server/restart", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    if (!response.ok) return false;
+  } catch {
+    return false;
+  }
+  const deadline = Date.now() + 40_000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 500));
+    try {
+      const response = await api("status");
+      if (response.ok) {
+        const next = (await response.json()) as FolderStatus;
+        if (next.startedAt && next.startedAt !== previousStartedAt) return true;
+      }
+    } catch {
+      // Server is restarting; keep polling until it comes back.
+    }
+  }
+  return false;
 }
 
 /**

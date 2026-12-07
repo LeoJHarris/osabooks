@@ -1,7 +1,7 @@
 import { $ } from "./state.js";
-import { THEME_KEY, currentTheme } from "./ui.js";
+import { THEME_KEY, askOnPage, currentTheme, tellOnPage } from "./ui.js";
 import type { Theme } from "./ui.js";
-import { backendKind } from "./store.js";
+import { backendKind, localServerStatus, restartLocalServer, stopLocalServer } from "./store.js";
 import { isDemoBuild } from "./ai-consent.js";
 import { loadDemoData } from "./migrate/setup-wizard.js";
 import { openTutorials, openTutorialsOnArrival } from "./tutorials/panel.js";
@@ -159,6 +159,127 @@ function sayWhereBooksLive(): void {
         ? "These books are kept on the server, under the account you are signed in to. " +
           "Download a backup from the Books page to keep a copy of your own."
         : "These books stay in this browser until you download a backup from the Books page.";
+
+  if (kind === "folder") {
+    void wireLocalServerControls(where);
+  }
+}
+
+async function wireLocalServerControls(where: HTMLElement): Promise<void> {
+  const status = await localServerStatus();
+  if (!status?.canControl) return;
+
+  let currentStartedAt = status.startedAt;
+  let bannerDismissed = false;
+  let lastCheckedAt = Date.now();
+
+  const restartBtn = document.createElement("button");
+  restartBtn.type = "button";
+  restartBtn.className = "footer-action";
+  restartBtn.textContent = status.needsRestart ? "Restart (update ready)" : "Restart";
+
+  const stopBtn = document.createElement("button");
+  stopBtn.type = "button";
+  stopBtn.className = "footer-action";
+  stopBtn.textContent = "Stop";
+
+  const renderUpdateBanner = (needsRestart: boolean): void => {
+    restartBtn.textContent = needsRestart ? "Restart (update ready)" : "Restart";
+    restartBtn.classList.toggle("footer-action-update", needsRestart);
+    const existing = document.getElementById("server-update-banner");
+    if (!needsRestart || bannerDismissed) {
+      existing?.remove();
+      return;
+    }
+    if (existing) return;
+    const banner = document.createElement("aside");
+    banner.id = "server-update-banner";
+    banner.className = "server-update-banner";
+    const text = document.createElement("span");
+    text.textContent = "OsaBooks has been updated on disk. Restart the local server to use the latest version.";
+    const nowBtn = document.createElement("button");
+    nowBtn.type = "button";
+    nowBtn.className = "server-update-btn";
+    nowBtn.textContent = "Restart now";
+    nowBtn.addEventListener("click", () => void doRestart(nowBtn));
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "server-update-close";
+    close.setAttribute("aria-label", "Dismiss");
+    close.textContent = "×";
+    close.addEventListener("click", () => {
+      bannerDismissed = true;
+      banner.remove();
+    });
+    banner.append(text, nowBtn, close);
+    const demo = document.getElementById("demo-banner");
+    if (demo?.parentElement) demo.parentElement.insertBefore(banner, demo);
+    else document.body.prepend(banner);
+  };
+
+  const doRestart = async (trigger: HTMLButtonElement): Promise<void> => {
+    restartBtn.disabled = true;
+    stopBtn.disabled = true;
+    trigger.disabled = true;
+    const previousText = trigger.textContent;
+    trigger.textContent = "Restarting…";
+    const ok = await restartLocalServer(currentStartedAt);
+    if (ok) {
+      location.reload();
+      return;
+    }
+    restartBtn.disabled = false;
+    stopBtn.disabled = false;
+    trigger.disabled = false;
+    trigger.textContent = previousText;
+    await tellOnPage("OsaBooks did not answer within 40 seconds. Reload the page, or run OsaBooks.cmd if it stopped.");
+  };
+
+  restartBtn.addEventListener("click", () => void doRestart(restartBtn));
+
+  stopBtn.addEventListener("click", () => {
+    void (async () => {
+      const ok = await askOnPage(
+        "Stop OsaBooks on this computer?\n\nYou can start it again later with OsaBooks.cmd.",
+        "Stop OsaBooks",
+      );
+      if (!ok) return;
+      restartBtn.disabled = true;
+      stopBtn.disabled = true;
+      stopBtn.textContent = "Stopping…";
+      const stopped = await stopLocalServer();
+      if (stopped) {
+        document.getElementById("server-update-banner")?.remove();
+        where.textContent = "OsaBooks has stopped. You can close this tab.";
+      } else {
+        restartBtn.disabled = false;
+        stopBtn.disabled = false;
+        stopBtn.textContent = "Stop";
+        await tellOnPage("Could not stop OsaBooks from here. Double-click Stop OsaBooks in the folder you started it from.");
+      }
+    })();
+  });
+
+  where.replaceChildren(
+    document.createTextNode("These books are the folder on this computer. "),
+    restartBtn,
+    document.createTextNode(" "),
+    stopBtn,
+  );
+
+  renderUpdateBanner(status.needsRestart);
+
+  // Re-check when the user returns to this tab after pulling or building an update.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (Date.now() - lastCheckedAt < 10_000) return;
+    lastCheckedAt = Date.now();
+    void localServerStatus().then((fresh) => {
+      if (!fresh) return;
+      currentStartedAt = fresh.startedAt;
+      renderUpdateBanner(fresh.needsRestart);
+    });
+  });
 }
 
 export function wireChrome(): void {

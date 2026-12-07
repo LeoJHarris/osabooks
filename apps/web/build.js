@@ -149,7 +149,7 @@ if (serve) {
   // different address, and the app would look like a stranger's.
   let running;
   try {
-    running = await startServer({ port: wanted, ledgerRoot, ledgerId });
+    running = await startServer({ port: wanted, ledgerRoot, ledgerId, allowLifecycle: true });
   } catch (error) {
     // Books already open elsewhere is its own answer, and not a port clash.
     const message = error instanceof Error ? error.message : String(error);
