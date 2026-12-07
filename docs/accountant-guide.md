@@ -8,11 +8,11 @@ Read this before relying on anything it produces.
 
 ## 1. What It Is — And the Rules of Engagement
 
-OsaBooks takes raw bank exports and live bank feeds, reconciles invoices and fixed assets, and produces a fully balanced double-entry transaction ledger, statutory GST returns, and annual financial summaries. It runs locally on your machine or inside a browser — financial data is processed in-memory and on your local disk, never uploaded to third-party cloud servers.
+OsaBooks takes raw bank exports and live bank feeds, reconciles invoices, bills, inventory, payroll, and fixed assets, and produces a balanced double-entry General Ledger, statutory GST returns, and annual financial summaries. It runs locally on your machine (desktop app or browser folder mode) or online via Supabase with role-based access control, two-factor authentication, and server-enforced lock dates.
 
 ### Can It Be Used to Prepare Accounts?
 
-**It is your judgement alone, we suggest the safeguards below. At this point it is still a WIP.** OsaBooks is built to be checked rather than trusted: every reported figure decomposes into the bank lines, invoices and human decisions behind it, and the trial balance proof in section 2 either balances to zero or names the journal that does not. Section 9 sets out how to validate it against a signed set of accounts before you rely on it.
+**It is your judgement alone; we suggest the safeguards below.** OsaBooks is built to be checked rather than trusted: every reported figure decomposes into the posted journal entries, bank lines, invoices, and human decisions behind it, and the trial balance proof in section 2 either balances to zero or names the journal that does not. Section 9 sets out how to validate it against a signed set of accounts before you rely on it.
 
 **It must be used with caution and professional diligence.**
 
@@ -80,11 +80,23 @@ Real commercial transactions rarely fit single ledger categories. OsaBooks enfor
   ```
 * **Customs Border GST:** A courier payment of $1,039.02 may represent $102.42 of freight (subject to 15% GST) and $936.60 of customs border GST paid on behalf of the importer. In OsaBooks, the $936.60 is tagged as `imports` (100% GST claimed directly in Box 13), while $102.42 is standard freight.
 
-### Derived vs Stored Postings
+### Immutable General Ledger
 
-In OsaBooks, **journal lines are derived, not frozen in opaque database tables**. 
+OsaBooks maintains a persisted, append-only General Ledger (`posted` entries):
 
-When you modify a rule, correct an account mapping, or assign an invoice settlement, the journals for those transactions are recomputed from the underlying source data and the updated human decision. This ensures that the ledger never suffers from "drift" or orphan records where a rule was updated but historical journal lines were left stranded.
+* **Sequential numbering:** Every posted journal receives a permanent, monotonic entry number (`JNL-0001`, `JNL-0002`, …).
+* **Reversal-only corrections:** Once posted, an entry is never overwritten or deleted. Editing or un-confirming a posted transaction creates a dated reversing entry and (where applicable) a new replacement entry. Toggle **Show audit reversals** on the General Ledger report to inspect the full reversal trail.
+* **Explicit posting runs:** Period-end depreciation, balance-date foreign-currency revaluation, and year-end close are posted explicitly by the user rather than computed silently.
+* **Prospective settings:** Changes to GST registration, account types, or chart settings apply to future postings only; historical posted lines retain the tax treatment and account type they were posted with.
+* **Enforced lock dates:** Lock dates block edits, reversals, and backdated postings on or before the lock date in both the client and the cloud database.
+
+### Additional Operational Ledgers
+
+* **Cash flow statement:** Derived directly from posted bank and cash ledger lines, separated into operating, investing, and financing activities.
+* **Inventory and Cost of Goods Sold:** Perpetual inventory tracks stock quantities and weighted-average cost, posting COGS and inventory movements on approved sales invoices and stock adjustments.
+* **Customer deposits and external settlements:** Customer overpayments can be held as a credit in **835 Customer deposits** and applied to future invoices. Invoices settled outside the bank feed can be marked `paidOutside` against an explicit settlement account.
+* **Purchase orders, monthly budgets, and tracking:** Purchase orders convert cleanly into supplier bills; monthly budgets compare budget to actuals by account; line-level classes and jobs tag income and expenses across reports.
+* **Payroll and Employee Portal:** NZ pay runs calculate PAYE, KiwiSaver, ACC, student loan, leave accruals, and termination leave payouts, posting balanced payroll journals. Employees access payslips, leave requests, and timesheets via the self-service portal (`/portal/`).
 
 ### The Trial Balance Proof
 
@@ -175,11 +187,12 @@ Under section 22, taxpayers must keep sufficient records in English or Te Reo M�
 * Books can be copied, archived, or version-controlled using Git, ensuring that financial records remain permanently readable without vendor lock-in or subscription requirements.
 
 ### GST Returns (GST101A)
-Returns are built on the payments basis for one-, two- or six-monthly periods, from each bank line's coding:
-* A receipt settling an invoice is a taxable supply when it lands. The ledger posts it against receivables with the tax tag on the clearing line, so the return counts it and the GST account is not credited a second time.
+Returns are built from the posted General Ledger for one-, two- or six-monthly periods, on either the **payments** or **invoice** basis. By default, returns include confirmed transactions only (with an optional preview toggle for unconfirmed bank lines):
+* On the payments basis, a receipt settling an invoice is a taxable supply when it lands. The ledger posts it against receivables with the tax tag on the clearing line, so the return counts it and the GST account is not credited a second time.
+* On the invoice basis, approved sales invoices and supplier bills are counted by document date, and cash settlements carry no duplicate tax impact.
 * A bank line coded straight to Accounts Receivable or Payable clears that balance whole, carrying the same tag, and posts no GST line of its own: the invoice or bill booked the tax.
 * A transfer recorded between the entity's own accounts is out of scope.
-* A coded line sits on the side of the return its account is on.
+* A coded line sits on the side of the return its account is on, including zero-rated customer refunds (which reduce Box 5 and Box 6).
 
 Filed returns can be loaded and compared period by period, as Box 8 less Box 12, with the lines behind each difference and a place to record an explanation against it.
 

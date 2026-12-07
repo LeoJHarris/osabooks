@@ -45,23 +45,27 @@ The app tells you which mode you are in: with a folder behind it, the ledger's n
 
 ## Running it on your own computer
 
-The demo online is for looking at. For books of your own you run OsaBooks on your own machine, which takes about ten minutes once.
+You can use OsaBooks in three ways:
 
-You are not "installing an app" in the usual sense: you are putting a folder on your computer and double-clicking a file in it. Nothing goes into Program Files, nothing runs at startup, and nothing phones home.
+* **Online** at `osabooks.app` (with optional cloud sync, team roles, 2FA, and bank feeds).
+* **Windows installer** (`OsaBooks-Setup.exe`): installs a standalone desktop app and stores your books in your user `OsaBooks` folder.
+* **Local folder with Node.js** (Windows or Mac): unzip the folder and double-click `OsaBooks.cmd` (Windows) or `OsaBooks.command` (Mac). Books are stored in a `ledgers` folder inside it.
 
-### 1. Install Node.js
+### Using the local folder (Node.js)
+
+#### 1. Install Node.js
 
 Go to [nodejs.org](https://nodejs.org) and download the **LTS** version — the one on the left, marked "Recommended For Most Users". Run the installer and accept every default.
 
 Node.js is the engine OsaBooks runs on. You will never open it or see it again.
 
-### 2. Get the OsaBooks folder
+#### 2. Get the OsaBooks folder
 
-You will be given either a ZIP file or a link. Download it and **unzip it somewhere you will find again** — Documents is a good choice, and somewhere inside a folder that is backed up is better.
+Download the ZIP and **unzip it somewhere you will find again** — Documents is a good choice, and somewhere inside a folder that is backed up is better.
 
-Do not run it from inside the ZIP. Windows will let you open files in a ZIP without unpacking it, and OsaBooks will fail in confusing ways if you do.
+Do not run it from inside the ZIP. Windows lets you open files in a ZIP without unpacking it, and OsaBooks cannot write its files there.
 
-### 3. Start it
+#### 3. Start it
 
 Open the folder and double-click:
 
@@ -96,11 +100,11 @@ You will be given a new folder. Copy your `ledgers` folder out of the old one an
 
 ## Setting up
 
-Open **Setup**. It lists what is needed, in the order it is needed, and ticks each item off as it arrives. You do not have to do it in one sitting.
+Open **Start here**. It lists what is needed, in the order it is needed, and ticks each item off as it arrives. You do not have to do it in one sitting.
 
 ### 1. Say whose books these are
 
-At the top of Setup. Your company, trust, or your own name. It is the one thing no file can tell it: a chart of accounts arrives with sixty accounts and not one of them says whose they are.
+At the top of **Start here**. Your company, trust, or your own name. It is the one thing no file can tell it: a chart of accounts arrives with sixty accounts and not one of them says whose they are.
 
 If one set of books holds several things — a company and two rental properties, say — add the others on **Entities & accounts**. Most people need only the one.
 
@@ -112,11 +116,11 @@ If your coded history uses its own categories — "Totara Rent", say — rename 
 
 ### 2. Fetch your files, all at once
 
-Setup lists exactly what to export and where each one lives. If you use an accounting system already, they all come from the same place and the whole set takes a few minutes — so fetch them in one visit rather than one at a time.
+**Start here** lists what to export and where each file lives. If you use an accounting system already (such as Xero, QuickBooks, MYOB, or GnuCash), export the files in one visit rather than one at a time.
 
 Then drop the lot on the same page, in any order. Each file is recognised by its own columns, so you do not have to say which is which.
 
-At a minimum you need your **bank statements**. Everything else improves what the software can tell you, and Setup says what each one adds. The ones that earn their place quickly:
+At a minimum you need your **bank statements**. Everything else improves what the software can tell you, and **Start here** says what each one adds. The ones that earn their place quickly:
 
 | File | What it gives you |
 |---|---|
@@ -174,18 +178,20 @@ Three things to know:
 
 **It flags what it is unsure about rather than guessing.** A line it cannot place stays visible until you deal with it. An empty Reconcile page means the books are done, not that it gave up.
 
-**Every confirmed line has an account.** A line cannot be confirmed with nothing on it: pick an account, split it, or match it to an invoice. Confirming a line with no account used to take it off the list and post it nowhere.
+**Every confirmed line has an account.** A line cannot be confirmed with nothing on it: pick an account, split it, or match it to an invoice.
+
+**Find anything quickly.** Press **Ctrl+K** (or **⌘K**) in the top-left search bar to jump to any page, setting, invoice, account, or transaction. **Settings** also has its own search box at the top to filter settings options.
 
 ### The three that catch people out
 
 **Transfers.** Moving money between your own accounts is not income and not an expense. The software looks for the matching leg and offers it as a transfer for you to confirm. Check the pairing before confirming — two unrelated payments of the same round amount a day apart look identical to a computer, and confirming a false transfer hides two real transactions at once.
 
-A line is either a transfer or coded to an account, never both. **Accept all** confirms the other suggestions on screen and leaves any line that could be a transfer unconfirmed, for you to look at on its own. A line that already has an account is never matched as a transfer for you; if it really is one, linking it asks before removing the coding. Any line left in both states from before this rule is listed at the top of **Reconcile**.
+A line is either a transfer or coded to an account, never both. **Accept all** confirms the other suggestions on screen and leaves any line that could be a transfer unconfirmed, for you to look at on its own. A line that already has an account is never matched as a transfer automatically; linking it asks before removing the coding.
 
-**Customer payments.** If you raise invoices, a receipt should settle the invoice, not count as a fresh sale. Coding it as a sale counts the same income twice and leaves the invoice looking unpaid for ever. Match it under **Settles which invoice?** on the line.
+**Customer payments.** If you raise invoices, a receipt should settle the invoice, not count as a fresh sale. Coding it as a sale counts the same income twice and leaves the invoice looking unpaid. Match it under **Settles which invoice?** on the line.
 
 - One payment for several invoices: pick each one, with **and another invoice** between them. The payment is divided, a part for each invoice.
-- A payment that is more than the invoice still owes: the button reads **Match, splitting off** the extra. The invoice is settled, and the extra becomes a part of its own for you to code — a rounding, a fee reimbursed, an overpayment.
+- A payment that is more than the invoice still owes: the button reads **Match, splitting off** the extra. The invoice is settled, and you can code the extra or **Keep as a credit** (posted to **835 Customer deposits** to apply against a future invoice).
 - A receipt coded straight to Accounts Receivable without being matched leaves its invoice owing. **Reconcile** lists any such line at the top.
 
 **Entertainment.** Most business entertainment is only half deductible in New Zealand. In a split, the **Entertainment: half deductible** button does the halving, the GST and the notes correctly. Use it rather than coding the whole amount. It shows when the chart has both Entertainment and Entertainment - Non deductible.
@@ -194,9 +200,21 @@ A line is either a transfer or coded to an account, never both. **Accept all** c
 
 ---
 
+## Day-to-day features
+
+Beyond bank reconciliation, OsaBooks includes:
+
+- **Invoicing, bills, and purchase orders:** Create and email sales invoices (with optional Stripe payment links), record supplier bills, and convert purchase orders into bills. Track line-level classes and jobs.
+- **Inventory and stock:** Track stock items, quantities on hand, perpetual Cost of Goods Sold on sales invoices, and stock adjustments.
+- **Payroll and employee portal:** Run NZ pay runs (PAYE, KiwiSaver, ACC, student loan, leave accruals, and termination leave payouts) and give employees access to payslips, leave requests, and timesheets at `/portal/`.
+- **Monthly budgets:** Enter monthly budgets by account and compare budget against actuals.
+- **Online book copies:** Make a clean copy of an online set of books from **Settings → Books** for testing or archiving.
+
+---
+
 ## GST
 
-**GST reconciliation** builds your returns from your coding, period by period, on the payments basis.
+**GST reconciliation** builds your returns from your posted ledger, period by period, on either the **payments** or **invoice** basis. By default, returns include confirmed transactions only (with a toggle to preview unconfirmed bank lines).
 
 Load the returns you have already filed — the workbook your accounting system exports, with its page of transactions — and each period is shown against what the books now say, as Box 8 less Box 12. Click a period to see the lines behind the difference: those in the filed return and not in yours, and those in yours and not in the return. A payment the other system recorded against two or three invoices is paired with the one bank line it arrived as.
 
@@ -227,6 +245,9 @@ What your accountant will want, and what this produces. **Reports** opens on a l
 - **Property manager statements**: if a property manager collects your rent, your bank only ever sees what is left after their fees and repairs. Make a property manager account for the property (a current asset, one per manager), code the manager's payments to you to it, and enter their year-end statement: the rent they collected, what they paid out of it, what they paid you, and what they were holding at the start and end. It must add up before it can be saved. It then posts the full rent, the fees and the repairs, and checks that the account holds exactly what the manager says they hold — a payment made on the last day and banked a few days later is recognised as just that. If you changed manager part way through the year, enter each one's statement against their own account.
 - **IR3 individual return**, for each owner: their share of every rental on the residential and rental schedules, the income that never reaches your bank accounts (salary and PAYE, interest and RWT, dividends, PIE income, entered on the same page), and the tax — residual income tax, the refund or tax to pay once you enter the provisional tax paid, and next year's provisional tax.
 - The **fixed asset** schedule with depreciation. Keep the register on the **Fixed assets** page: add, change, dispose of or remove an asset with a form, and see each asset's depreciation and book value for the year. To enter many at once, download the template, fill it in on a sheet and load it — the same file **Export register** writes, and the same shape as a Xero fixed asset export. Coding a purchase to a fixed asset account on Reconcile offers to add it to the register, filled in from the purchase. When an asset is sold, what it fetched is read from your previous system's disposal journal if there is one; otherwise you enter it when you dispose of it.
+- **Immutable General Ledger:** Every confirmed transaction, approved invoice, pay run, manual journal, depreciation run, foreign-currency revaluation, and year-end close is stored as a sequentially numbered journal entry (`JNL-0001`, `JNL-0002`, …). Editing a posted item records an audit reversal and a new entry rather than overwriting history.
+- **Cash flow statement:** Built directly from posted cash and bank ledger lines, separating operating, investing, and financing flows.
+- **Lock dates:** Set a lock date in **Settings → Lock dates** to prevent changes in closed periods (enforced in both the browser and the cloud database).
 - **Shareholder current account** movements.
 
 Choose **Accrual (imported file)** as the basis and the profit and loss, balance sheet and IR10 become your previous system's own figures, read from its journal report — so the two can be laid side by side.
@@ -250,7 +271,7 @@ Expect your accountant to make adjustments. That is what they are for. The point
 
 **Comparing with your previous system.** **Coding reconciliation** lines up the coding of every bank line against the one your previous system gave it, and lists the ones that disagree with a button to take either answer. A payment matched to an invoice shows as **settles INV-…**: taking the other system's coding for it takes it off the invoice too, and keeping yours keeps the match.
 
-**Undo it.** **History** records every change, most recent first, with a way to put it back.
+**Undo it.** **History** records every change, most recent first, with a way to put it back. Undoing or editing a posted transaction records a reversing journal entry in the General Ledger; entries in locked periods cannot be changed.
 
 **A balance sheet that does not balance** almost always means opening balances, not coding.
 
@@ -260,7 +281,7 @@ Expect your accountant to make adjustments. That is what they are for. The point
 
 There is a complete invented set of books — a coffee roastery and two rentals — one residential, one commercial and registered for GST — owned by a couple whose tax returns are in it too, part way through a year, with codings, splits, invoices and a transfer already in it. Worth ten minutes before you load a real year.
 
-Online, it loads by itself: anything you see there is invented, and you can change it freely. On your own machine it opens in books of its own, from **Setup → Demo data**, so nothing of yours is touched.
+Online, it loads by itself: anything you see there is invented, and you can change it freely. On your own machine it opens in books of its own, from **Start here → Demo data**, so nothing of yours is touched.
 
 ---
 

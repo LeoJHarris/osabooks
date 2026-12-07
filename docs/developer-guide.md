@@ -10,8 +10,11 @@ mistakes this codebase has already made so you do not repeat them.
 ```
 packages/core    pure functions, zero dependencies, no I/O
 packages/cli     the same core behind a command line
+packages/mcp     Model Context Protocol server for AI assistants (read/suggest only)
 apps/web         browser app, esbuild bundle, no framework
-tools/           the privacy audit, run before anything is pushed
+desktop/         Electron desktop wrapper & Windows installer
+supabase/        Postgres schema, RLS, immutability/lock triggers, Edge Functions
+tools/           docs builder and privacy audit
 ```
 
 **Core has no I/O and no ambient DOM or Node types.** Everything is a pure
@@ -23,8 +26,9 @@ behind a server. Storage is the caller's problem, deliberately.
 ZIP central directory by hand and inflates with `DecompressionStream`
 (`deflate-raw`) — native in Node 18+ and every current browser.
 
-The web app must remain deployable to a free static host: no backend, no build
-step at runtime, no network calls from the page.
+The web app deploys as a static bundle that works offline in folder or browser
+mode, and optionally connects to Supabase for cloud sync, auth/2FA, team roles,
+and Edge Functions (bank feeds, Stripe, email, AI suggestions, MCP).
 
 ### Inside the web app
 
@@ -74,9 +78,8 @@ it; somebody checking that a migration was faithful has it in one place.
 ```bash
 npm install
 ./node_modules/.bin/tsc --build          # typechecks every package
-node --test packages/core/test/*.test.js # 579 tests
-node --test packages/cli/test/*.test.js  # 18 more, over the command line
-npm test                                 # both, through the workspaces
+npm test                                 # runs tests across all workspaces
+npm run docs                             # rebuilds docs/*.html and website help guides
 cd apps/web && node build.js             # bundle to apps/web/dist
 cd apps/web && node build.js --serve     # dev server on :3210
 ```
@@ -268,12 +271,12 @@ assignable to `{ x?: string }`. Spread conditionally:
 `StoredLedger` is the in-memory shape, identical between the CLI's
 `ledger.json` and the browser, so it round-trips.
 
-**It is not stored as one record.** Chart, entities, assets, journals,
-invoices, allocations, invoice matches and tax extras each get their own
-IndexedDB key; everything else stays on a core record. Before that split,
-changing one account's type rewrote 2.3 MB to change 20 KB. `save()` writes
-everything, `savePart()` writes only what changed, and `load()` reassembles.
-Records written before the split still load, so nothing needed migrating.
+**It is not stored as one record.** Parts such as `chart`, `entities`, `assets`,
+`journals`, `posted`, `invoices`, `allocations`, `invoiceMatches`, `purchaseOrders`,
+`monthlyBudgets`, `customerPrepayments`, `items`, `stockAdjustments`, `payroll`,
+`taxExtras`, and `events` are stored under separate keys; core transaction data
+lives on the core record. `save()` writes everything, `savePart()` writes only
+what changed, and `load()` reassembles.
 
 | Field | What it is |
 |---|---|
@@ -284,14 +287,19 @@ Records written before the split still load, so nothing needed migrating.
 | `chart` | Chart of accounts, with entity and GST columns |
 | `entities` | Entities, account assignments, bank assignments |
 | `assets` | Fixed asset register |
-| `journals` | General ledger, for the accrual basis |
-| `invoices`, `allocations`, `invoiceMatches` | Invoice matching |
+| `posted` | Immutable General Ledger entries (`JNL-0001`, …) and `nextSeq` counter |
+| `journals` | Imported external General Ledger, for comparison |
+| `invoices`, `allocations`, `invoiceMatches` | Sales invoices, bills, and payment matching |
+| `purchaseOrders` | Purchase orders convertible to bills |
+| `customerPrepayments` | Customer deposit credits (`835`) and applications |
+| `items`, `stockAdjustments` | Inventory items and stock adjustments |
+| `payroll` | Employees, pay runs, leave balances, timesheets |
+| `monthlyBudgets` | Monthly account budgets |
 | `taxExtras` | Income entered by hand |
 | `filedReturns` | Filed GST returns, for comparison |
+| `events` | Audit change log (synced in cloud books) |
 
-Two things live outside the ledger, under their own keys: the **event log**
-(`events`) and the **user's name** (`user`). Neither is part of an export —
-history belongs to the machine the work was done on.
+The **user's name** (`user`) lives locally outside the ledger.
 
 ### Transaction identity
 
@@ -428,8 +436,13 @@ journal balances by summing rather than by comparing two columns.
 | `trialBalance` | Per-account balances, plus the imbalance proof |
 | `taxSummary` | The return, read from tags, filtered by basis |
 
-Postings are **derived, never stored**. Recomputed from the transaction and its
-coding, so a corrected rule corrects the journal.
+Postings are **persisted in the immutable General Ledger (`posted`)**. Each
+confirmed transaction, approved invoice, pay run, manual journal, or explicit
+posting run (depreciation, FX revaluation, year-end close) writes sequentially
+numbered entries (`JNL-0001`, …) with frozen tax and account-type metadata.
+Edits call `reverseEntries` or `reverseAndRepost` rather than mutating existing
+entries. See `docs/accounting-principles.md` for the full set of ledger
+invariants.
 
 `postTransaction(…, { settles })` is the correctness lynchpin: a receipt matched
 to an invoice clears the receivable instead of booking the sale again. Without

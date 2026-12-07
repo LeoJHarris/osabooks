@@ -32,24 +32,20 @@ not listed, open an issue on GitHub.
 ## Money in other currencies
 
 - **Wise balances in other currencies**, converted at each day's rate.
-- **Foreign currency:** open receivables and payables revalued at the balance
-  date, credit notes across currencies, and quick entry in another currency.
+- **Foreign currency:** credit notes across currencies, and quick entry in another currency.
 - **Currencies with three decimal places**, such as dinars and rials, held to
   the third decimal.
 
 ## Books kept online
 
 - **The same choices for every set of books:** open, rename, make a copy,
-  clear and delete, for books online and books in a folder alike, with when
-  each was last opened.
+  clear and delete for books in a folder as well as online, with when each was
+  last opened.
 - **SimpleFIN bank feeds** for books kept online (today on the desktop app
   only).
 - **Bank feeds, AI and the morning run on your own Supabase project.**
 - **Payment reminders from your own email address.**
-- **Card payments with Stripe** that show as soon as they are paid, and for
-  books kept in a folder.
-- **Lock dates enforced by the server**, so a change in a locked period is
-  refused, not only noted.
+- **Card payments with Stripe** that show as soon as they are paid.
 
 ## AI and connectors
 

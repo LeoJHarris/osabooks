@@ -87,7 +87,7 @@ strong { font-weight: 650; }
 <p><strong>Time:</strong> an hour or two the first time. <strong>Cost:</strong> Supabase's free tier and most web hosting are enough for one business's books.</p>
 <hr>
 <h2 id="1-what-you-end-up-with">1. What you end up with</h2>
-<div class="scroll"><table><thead><tr><th>Piece</th><th>What it does</th><th>Where it lives</th></tr></thead><tbody><tr><td>The web app</td><td>The OsaBooks pages: plain files, no server of their own</td><td>Your web host (any static hosting)</td></tr><tr><td>Supabase: database</td><td>Your books, members and roles, locked down by row-level security</td><td>Your Supabase project</td></tr><tr><td>Supabase: auth</td><td>Sign-in with email and password, and the confirmation email</td><td>Your Supabase project</td></tr><tr><td>Supabase: Vault</td><td>Bank feed tokens, the Wise token, AI keys — encrypted, never readable by a browser</td><td>Your Supabase project</td></tr><tr><td>Supabase: Edge Functions</td><td><code>akahu</code> (bank feed), <code>wise</code> (Wise), <code>gemini</code> (AI suggestions), <code>gemini-demo</code> (an optional shared AI allowance)</td><td>Your Supabase project</td></tr><tr><td>Email (optional)</td><td>Sends sign-up confirmations from your own address</td><td>Your email provider's SMTP</td></tr></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Piece</th><th>What it does</th><th>Where it lives</th></tr></thead><tbody><tr><td>The web app</td><td>The OsaBooks pages: plain files, no server of their own</td><td>Your web host (any static hosting)</td></tr><tr><td>Supabase: database</td><td>Your books, members and roles, locked down by row-level security</td><td>Your Supabase project</td></tr><tr><td>Supabase: auth</td><td>Sign-in with email and password, and the confirmation email</td><td>Your Supabase project</td></tr><tr><td>Supabase: Vault</td><td>Bank feed tokens, the Wise token, AI keys — encrypted, never readable by a browser</td><td>Your Supabase project</td></tr><tr><td>Supabase: Edge Functions</td><td><code>akahu</code> (bank feed), <code>wise</code> (Wise), <code>stripe</code> (Stripe), <code>gemini</code> (AI suggestions), <code>gemini-demo</code> (optional shared AI allowance), <code>send-invoice</code> (emailing invoices), <code>invite</code> (book &amp; payroll portal invites), <code>reminders</code> (payment reminders), <code>mcp</code> (remote AI connector), <code>nightly</code> (morning run)</td><td>Your Supabase project</td></tr><tr><td>Email (optional)</td><td>Sends sign-up confirmations from your own address</td><td>Your email provider's SMTP</td></tr></tbody></table></div>
 <p>The only keys that ever reach a browser are the Supabase <strong>project URL</strong> and <strong>publishable key</strong>. Both are public by design: they identify the project and carry no rights of their own. Everything else — the service role key, bank tokens, API keys — stays inside Supabase.</p>
 <hr>
 <h2 id="2-before-you-start">2. Before you start</h2>
@@ -121,13 +121,16 @@ strong { font-weight: 650; }
 <p>If the last two say <strong>true</strong>, stop: something went wrong and tokens would be readable by signed-in users. Re-run the migrations in order.</p>
 <hr>
 <h2 id="5-deploy-the-edge-functions">5. Deploy the Edge Functions</h2>
-<p>Four functions, in <code>supabase/functions/</code>. With the CLI (Docker is not needed with <code>--use-api</code>):</p>
-<pre><code>npx supabase functions deploy akahu --use-api --project-ref &lt;your-ref&gt;</code></pre>
-<pre><code>npx supabase functions deploy wise --use-api --project-ref &lt;your-ref&gt;
-npx supabase functions deploy stripe --use-api --project-ref &lt;your-ref&gt;</code></pre>
-<pre><code>npx supabase functions deploy gemini --use-api --project-ref &lt;your-ref&gt;</code></pre>
-<pre><code>npx supabase functions deploy gemini-demo --use-api --project-ref &lt;your-ref&gt;</code></pre>
-<p><code>SUPABASE_URL</code> and <code>SUPABASE_SERVICE_ROLE_KEY</code> are given to every function by Supabase itself — you set nothing for them.</p>
+<p>The Edge Functions live in <code>supabase/functions/</code>. Deploy the ones you need with the CLI (Docker is not needed with <code>--use-api</code>):</p>
+<pre><code>npx supabase functions deploy akahu --use-api --project-ref &lt;your-ref&gt;
+npx supabase functions deploy wise --use-api --project-ref &lt;your-ref&gt;
+npx supabase functions deploy stripe --use-api --project-ref &lt;your-ref&gt;
+npx supabase functions deploy gemini --use-api --project-ref &lt;your-ref&gt;
+npx supabase functions deploy gemini-demo --use-api --project-ref &lt;your-ref&gt;
+npx supabase functions deploy send-invoice --use-api --project-ref &lt;your-ref&gt;
+npx supabase functions deploy invite --use-api --project-ref &lt;your-ref&gt;
+npx supabase functions deploy mcp --use-api --project-ref &lt;your-ref&gt;</code></pre>
+<p><code>send-invoice</code> and <code>invite</code> use the same email secrets as reminders (<code>SMTP_*</code> or <code>RESEND_API_KEY</code> and <code>REMINDERS_FROM</code>). <code>SUPABASE_URL</code> and <code>SUPABASE_SERVICE_ROLE_KEY</code> are given to every function by Supabase itself — you set nothing for them. Server-side lock dates and immutable General Ledger protections are enforced automatically by the Postgres triggers installed in section 4.</p>
 <p><strong>Optional: payment reminders sent by themselves.</strong> Books with reminders turned on in Settings are sent them each morning at 21:00 UTC (the <code>*_reminders.sql</code> migration schedules it, with the morning run's key). Build the run, then deploy:</p>
 <pre><code>node tools/build-nightly-function.mjs
 npx supabase functions deploy reminders --no-verify-jwt --use-api --project-ref &lt;your-ref&gt;</code></pre>
@@ -178,9 +181,9 @@ npx supabase functions deploy reminders --no-verify-jwt --use-api --project-ref 
 <p>Your books are in your database and are not touched by an update.</p>
 <hr>
 <h2 id="12-security-in-short">12. Security, in short</h2>
-<ul><li><strong>Row-level security</strong> decides every row a signed-in person can reach, by their membership and role in each set of books.</li><li><strong>Tokens and keys live in Vault</strong>, encrypted. Only the Edge Functions, using the service role, can read them — and only after checking the person asking has a role in those books.</li><li><strong>Confirm email must stay on</strong> (Authentication, section 6): invitations are matched on the signed-in email address, which means nothing unless the address was confirmed.</li><li><strong>The service role key</strong> never leaves Supabase. If it ever appears in a browser, a file, or a chat, rotate it in the dashboard.</li><li><strong>Revoking</strong> is always yours: disconnect in OsaBooks, and also revoke the token at Akahu, Wise or the AI provider if you want to be certain.</li><li><strong>Backups:</strong> Supabase's free tier keeps daily backups for a short time; the app's <strong>Download a backup</strong> on the Books page gives you a copy you hold.</li></ul>
+<ul><li><strong>Row-level security</strong> decides every row a signed-in person can reach, by their membership and role in each set of books.</li><li><strong>Tokens and keys live in Vault</strong>, encrypted. Only the Edge Functions, using the service role, can read them — and only after checking the person asking has a role in those books.</li><li><strong>Confirm email must stay on</strong> (Authentication, section 6): invitations are matched on the signed-in email address, which means nothing unless the address was confirmed.</li><li><strong>The service role key</strong> never leaves Supabase. If it ever appears in a browser, a file, or a chat, rotate it in the dashboard.</li><li><strong>Revoking</strong> is always yours: disconnect in OsaBooks, and also revoke the token at Akahu, Wise or the AI provider if you want to be certain.</li><li><strong>Backups:</strong> Supabase's free plan keeps no automatic backups (paid plans keep daily ones). Press <strong>Download a backup</strong> on the Books page regularly for a copy you hold, or export the whole project with the Supabase CLI (<code>supabase db dump</code>) on a schedule of your own.</li></ul>
       <p class="foot">
-        OsaBooks &mdash; free accounting for New Zealand. Free software under the
+        OsaBooks &mdash; free, open-source accounting. Free software under the
         GNU AGPL v3 with the additional terms in NOTICE, provided as is and without warranty of any kind.
         Built from <code>self-hosting.md</code>.
       </p>

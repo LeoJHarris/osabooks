@@ -35,7 +35,9 @@ npm install && npm run build
 npm run dev --workspace @nzosa/web
 ```
 
-An app with nothing in it opens on **Setup**, which lists what is needed, in the order it is needed, and says what each optional file adds.
+An app with nothing in it opens on **Start here**, which lists what is needed, in the order it is needed, and says what each optional file adds.
+
+New books use an **Immutable General Ledger** (`JNL-0001`), where confirmed transactions, invoices, bills, pay runs and adjustments commit as sequentially numbered entries and corrections post as audit reversals. Core features include multi-entity accounting, GST/BAS/VAT returns (confirmed lines only by default, with an optional unconfirmed preview), invoicing and emailing, customer deposits and overpayment credits, purchase orders, perpetual inventory and stock adjustments, fixed assets and depreciation runs, NZ/AU/US payroll with an Employee Self-Service Payroll Portal (`/portal/`) and NZ termination leave payouts, monthly budgets, GL cash flow, line-level classes and jobs, copying online books, and `Ctrl+K` / Settings search.
 
 Started either of those ways, your books are files in a folder you can back up and read without this software. Opened as a plain web page with no server behind it, they live in that browser instead — fine for trying it out, wrong for anything you depend on. The [guide for owners](docs/user-guide.md) explains the difference in plain terms; section 19 of the [developer guide](docs/developer-guide.md) explains the mechanism.
 
@@ -52,7 +54,7 @@ For Claude Desktop there is a one-file extension: run `npm run build:mcpb`, then
 
 Or, by hand, in Claude Desktop's config, add it as a server with that command and arguments. `--entities a,b` limits it to some of the entities in the books, and `--max-rows` caps how many rows one answer can hold.
 
-Be clear about what that means: whatever the AI asks for is sent to the company running it, including payee names and bank references. The tools return figures without free text wherever they can, and mark the text they do return as data. A model that runs on your own machine keeps all of it local. The read-only tools are `list_entities`, `search_transactions`, `get_unreconciled_transactions`, `get_coding_progress`, `check_daily_balances` and `list_accounts`.
+Be clear about what that means: whatever the AI asks for is sent to the company running it, including payee names and bank references. The tools return figures without free text wherever they can, and mark the text they do return as data. A model that runs on your own machine keeps all of it local. The read-only tools are `list_entities`, `search_transactions`, `search_invoices`, `get_unreconciled_transactions`, `get_coding_progress`, `check_daily_balances` and `list_accounts`.
 
 ### Let it suggest (optional)
 

@@ -24,7 +24,7 @@ most web hosting are enough for one business's books.
 | Supabase: database | Your books, members and roles, locked down by row-level security | Your Supabase project |
 | Supabase: auth | Sign-in with email and password, and the confirmation email | Your Supabase project |
 | Supabase: Vault | Bank feed tokens, the Wise token, AI keys — encrypted, never readable by a browser | Your Supabase project |
-| Supabase: Edge Functions | `akahu` (bank feed), `wise` (Wise), `gemini` (AI suggestions), `gemini-demo` (an optional shared AI allowance) | Your Supabase project |
+| Supabase: Edge Functions | `akahu` (bank feed), `wise` (Wise), `stripe` (Stripe), `gemini` (AI suggestions), `gemini-demo` (optional shared AI allowance), `send-invoice` (emailing invoices), `invite` (book & payroll portal invites), `reminders` (payment reminders), `mcp` (remote AI connector), `nightly` (morning run) | Your Supabase project |
 | Email (optional) | Sends sign-up confirmations from your own address | Your email provider's SMTP |
 
 The only keys that ever reach a browser are the Supabase **project URL** and
@@ -117,28 +117,26 @@ readable by signed-in users. Re-run the migrations in order.
 
 ## 5. Deploy the Edge Functions
 
-Four functions, in `supabase/functions/`. With the CLI (Docker is not needed
-with `--use-api`):
+The Edge Functions live in `supabase/functions/`. Deploy the ones you need with
+the CLI (Docker is not needed with `--use-api`):
 
 ```bash
 npx supabase functions deploy akahu --use-api --project-ref <your-ref>
-```
-
-```bash
 npx supabase functions deploy wise --use-api --project-ref <your-ref>
 npx supabase functions deploy stripe --use-api --project-ref <your-ref>
-```
-
-```bash
 npx supabase functions deploy gemini --use-api --project-ref <your-ref>
-```
-
-```bash
 npx supabase functions deploy gemini-demo --use-api --project-ref <your-ref>
+npx supabase functions deploy send-invoice --use-api --project-ref <your-ref>
+npx supabase functions deploy invite --use-api --project-ref <your-ref>
+npx supabase functions deploy mcp --use-api --project-ref <your-ref>
 ```
 
-`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are given to every function by
-Supabase itself — you set nothing for them.
+`send-invoice` and `invite` use the same email secrets as reminders (`SMTP_*` or
+`RESEND_API_KEY` and `REMINDERS_FROM`). `SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY` are given to every function by Supabase itself — you
+set nothing for them. Server-side lock dates and immutable General Ledger
+protections are enforced automatically by the Postgres triggers installed in
+section 4.
 
 **Optional: payment reminders sent by themselves.** Books with reminders
 turned on in Settings are sent them each morning at 21:00 UTC (the
