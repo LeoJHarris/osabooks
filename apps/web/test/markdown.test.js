@@ -47,3 +47,16 @@ test("code is shown as it is", () => {
   assert.match(html, /<code>box_15<\/code>/);
   assert.match(html, /<pre><code>\*\*not bold\*\*<\/code><\/pre>/);
 });
+
+test("in-app links are rendered as safe buttons only when appLinks is enabled", () => {
+  const src = "Open [Lock dates](app:setting:lock-dates) or [INV-0001](app:invoice:INV-0001) and not [bad](app:evil:1) or [xss](javascript:alert(1))";
+  const withoutOpt = markdownToHtml(src);
+  assert.doesNotMatch(withoutOpt, /data-app-link/);
+  assert.doesNotMatch(withoutOpt, /<button/);
+
+  const withOpt = markdownToHtml(src, { appLinks: true });
+  assert.match(withOpt, /<button type="button" class="ask-ai-link" data-app-link="app:setting:lock-dates">Lock dates<\/button>/);
+  assert.match(withOpt, /<button type="button" class="ask-ai-link" data-app-link="app:invoice:INV-0001">INV-0001<\/button>/);
+  assert.doesNotMatch(withOpt, /data-app-link="app:evil:1"/);
+  assert.doesNotMatch(withOpt, /href="javascript:/);
+});

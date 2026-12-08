@@ -140,6 +140,7 @@ import { sessionFromUrl, signedIn } from "./cloud.js";
 import { connectInterrupts } from "./connect-consent.js";
 import { applyCountry, booksCountry } from "./country.js";
 import { reportsFromMenu, wireMenu } from "./menu.js";
+import { wireAskAi } from "./ask-ai-panel.js";
 import { $, state } from "./state.js";
 import {
   dedupeReference,
@@ -629,6 +630,7 @@ function wireUp(): void {
   // those do.
   wireChrome();
   wireMenu();
+  wireAskAi();
   wireNumberPad();
 
   // Leaving while a save is still on its way: a tick on Reconcile moves on

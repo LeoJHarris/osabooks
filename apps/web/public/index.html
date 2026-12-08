@@ -407,6 +407,17 @@
             <select id="entity-filter" aria-label="Entity"></select>
           </label>
           <span class="books-flag" id="books-flag"></span>
+          <button
+            id="ask-ai-toggle"
+            type="button"
+            class="ask-ai-toggle"
+            aria-expanded="false"
+            aria-controls="ask-ai-panel"
+            title="Ask AI about your books or how to use OsaBooks (Ctrl+Shift+K)"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 2.5l1.8 5.2L17 9.5l-5.2 1.8L10 16.5l-1.8-5.2L3 9.5l5.2-1.8z"/></svg>
+            <span>Ask AI</span>
+          </button>
           <a class="donate-link" href="https://buy.stripe.com/28EaEX2sY2Ar7vy49pd7q00" target="_blank" rel="noopener" title="OsaBooks is free. If it helps you, you can buy its maker a coffee.">
             <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 8h10v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path d="M14 9h1.5a2 2 0 0 1 0 4H14"/><path d="M7 3.5c-.6.8.6 1.4 0 2.3M10 3.5c-.6.8.6 1.4 0 2.3"/></svg>
             <span>Donate a coffee</span>
@@ -1340,6 +1351,31 @@
         </main>
       </div>
     </div>
+
+    <aside id="ask-ai-panel" class="ask-ai-panel" aria-label="Ask AI" hidden>
+      <div class="ask-ai-head">
+        <div class="ask-ai-title">
+          <h2>Ask AI</h2>
+          <span id="ask-ai-model-badge" class="ask-ai-badge"></span>
+        </div>
+        <div class="ask-ai-head-actions">
+          <button type="button" id="ask-ai-clear" class="ask-ai-icon-btn" title="Start a new chat">New chat</button>
+          <button type="button" id="ask-ai-close" class="ask-ai-icon-btn" aria-label="Close Ask AI" title="Close (Esc)">&times;</button>
+        </div>
+      </div>
+      <div id="ask-ai-gate" class="ask-ai-gate" hidden></div>
+      <div id="ask-ai-messages" class="ask-ai-messages" aria-live="polite"></div>
+      <div id="ask-ai-status" class="ask-ai-status" role="status" aria-live="polite" hidden></div>
+      <form id="ask-ai-form" class="ask-ai-form">
+        <textarea
+          id="ask-ai-input"
+          rows="1"
+          placeholder="Ask about your books or how to do something…"
+          aria-label="Ask a question"
+        ></textarea>
+        <button type="submit" id="ask-ai-send" class="primary">Ask</button>
+      </form>
+    </aside>
 
     <footer>
       <p>

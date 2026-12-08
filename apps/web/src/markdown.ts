@@ -20,8 +20,21 @@ function escape(text: string): string {
     .replace(/'/g, "&#39;");
 }
 
+export interface MarkdownOptions {
+  /**
+   * Allow safe in-app action links written as `[Label](app:kind:id)` where
+   * `kind` is one of `page`, `report`, `setting`, `tx`, `invoice`, `bill`,
+   * `account`, or `journal`. Rendered as `<button type="button" class="ask-ai-link">`
+   * rather than `<a href>`. Off by default so untrusted external pastes keep
+   * only http/https links.
+   */
+  appLinks?: boolean;
+}
+
+const APP_LINK_RE = /\[([^\]]+)\]\((app:(?:page|report|setting|tx|invoice|bill|account|journal):[A-Za-z0-9_.:/-]+)\)/g;
+
 /** Bold, italic, code and links within a line, on text already escaped. */
-function inline(escaped: string): string {
+function inline(escaped: string, options: MarkdownOptions = {}): string {
   // Code and links first, and kept apart, so nothing inside them -- an
   // underscore in an address -- is read as anything else.
   const kept: string[] = [];
@@ -33,6 +46,10 @@ function inline(escaped: string): string {
     .replace(/`([^`]+)`/g, (_, code: string) => keep(`<code>${code}</code>`))
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, href: string) =>
       keep(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`));
+  if (options.appLinks === true) {
+    out = out.replace(APP_LINK_RE, (_, label: string, target: string) =>
+      keep(`<button type="button" class="ask-ai-link" data-app-link="${target}">${label}</button>`));
+  }
   out = out
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/__([^_]+)__/g, "<strong>$1</strong>")
@@ -48,18 +65,18 @@ function cells(line: string): string[] {
 
 const isTableRule = (line: string): boolean => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
 
-export function markdownToHtml(text: string): string {
+export function markdownToHtml(text: string, options: MarkdownOptions = {}): string {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [];
   let paragraph: string[] = [];
   let list: { tag: "ul" | "ol"; items: string[] } | null = null;
 
   const endParagraph = (): void => {
-    if (paragraph.length > 0) out.push(`<p>${paragraph.map((l) => inline(escape(l))).join("<br>")}</p>`);
+    if (paragraph.length > 0) out.push(`<p>${paragraph.map((l) => inline(escape(l), options)).join("<br>")}</p>`);
     paragraph = [];
   };
   const endList = (): void => {
-    if (list !== null) out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(escape(i))}</li>`).join("")}</${list.tag}>`);
+    if (list !== null) out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(escape(i), options)}</li>`).join("")}</${list.tag}>`);
     list = null;
   };
   const endAll = (): void => {
@@ -94,7 +111,7 @@ export function markdownToHtml(text: string): string {
     if (heading !== null) {
       endAll();
       const level = Math.min(6, (heading[1] ?? "#").length + 3);
-      out.push(`<h${level}>${inline(escape(heading[2] ?? ""))}</h${level}>`);
+      out.push(`<h${level}>${inline(escape(heading[2] ?? ""), options)}</h${level}>`);
       continue;
     }
 
@@ -116,8 +133,8 @@ export function markdownToHtml(text: string): string {
       }
       i -= 1;
       out.push(
-        `<table class="report-table md-table"><thead><tr>${head.map((c) => `<th>${inline(escape(c))}</th>`).join("")}</tr></thead>` +
-          `<tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(escape(c))}</td>`).join("")}</tr>`).join("")}</tbody></table>`,
+        `<table class="report-table md-table"><thead><tr>${head.map((c) => `<th>${inline(escape(c), options)}</th>`).join("")}</tr></thead>` +
+          `<tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(escape(c), options)}</td>`).join("")}</tr>`).join("")}</tbody></table>`,
       );
       continue;
     }
