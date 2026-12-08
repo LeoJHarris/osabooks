@@ -167,7 +167,7 @@ function renderMessages(): void {
     mcpBtn.type = "button";
     mcpBtn.className = "ask-ai-starter ask-ai-starter-mcp";
     mcpBtn.textContent =
-      "Try the MCP, found here, allows you to connect your books directly in your agent chat.";
+      "Prefer your own AI chat interface? Connect your books directly with MCP →";
     mcpBtn.addEventListener("click", () => {
       showPage("connector", "top");
     });

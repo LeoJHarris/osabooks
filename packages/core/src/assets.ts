@@ -260,7 +260,7 @@ export function depreciationSchedule(
 
   for (const asset of assets) {
     const from = asset.depreciationFrom;
-    if (from === null || asset.cost <= 0) continue;
+    if (from === null || asset.cost < 0) continue;
     // Gone before the period opened: it is on an earlier year's schedule.
     if (asset.disposed !== null && asset.disposed < period.from) continue;
     // Not yet owned: it belongs to a later one.

@@ -3000,7 +3000,10 @@ export function postingNowhere(): { what: string; count: number; fix: string; pa
     }
   }
   const proceeds = assetProceedsInUse();
-  const unsold = (state.ledger.assets ?? []).filter((a) => a.disposed !== null && proceeds[a.number] === undefined).length;
+  const start = booksStartKnown();
+  const unsold = (state.ledger.assets ?? []).filter(
+    (a) => a.disposed !== null && a.cost > 0 && (start === undefined || a.disposed >= start) && proceeds[a.number] === undefined,
+  ).length;
   if (unsold > 0) {
     out.push({
       what: "disposed assets",
