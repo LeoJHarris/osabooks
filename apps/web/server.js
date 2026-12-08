@@ -1089,28 +1089,24 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           const relaunch = () => {
             if (spawned) return;
             spawned = true;
-            const child =
-              process.platform === "win32"
-                ? spawn(
-                    "cmd.exe",
-                    [
-                      "/c",
-                      `npm run build -w @nzosa/core && node apps/web/build.js --serve --port ${targetPort} --ledgers "${ledgerRoot}" --ledger "${targetLedger}"`,
-                    ],
-                    { cwd: repoRoot, detached: true, windowsHide: true, stdio: "ignore" },
-                  )
-                : spawn(
-                    "sh",
-                    [
-                      "-c",
-                      'npm run build -w @nzosa/core && node apps/web/build.js --serve --port "$1" --ledgers "$2" --ledger "$3"',
-                      "--",
-                      String(targetPort),
-                      ledgerRoot,
-                      targetLedger,
-                    ],
-                    { cwd: repoRoot, detached: true, stdio: "ignore" },
-                  );
+            // Spawn Node directly (no cmd.exe / sh shell) so paths and ledger
+            // names are passed as exact argv entries without Windows quote
+            // escaping turning `"ledger"` into literal `\"ledger\"`.
+            const child = spawn(
+              process.execPath,
+              [
+                join(repoRoot, "apps", "web", "build.js"),
+                "--serve",
+                "--rebuild-core",
+                "--port",
+                String(targetPort),
+                "--ledgers",
+                ledgerRoot,
+                "--ledger",
+                targetLedger,
+              ],
+              { cwd: repoRoot, detached: true, windowsHide: true, stdio: "ignore" },
+            );
             child.unref();
             process.exit(0);
           };

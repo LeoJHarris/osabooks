@@ -131,6 +131,19 @@ const portalOptions = {
 };
 
 if (serve) {
+  if (process.argv.includes("--rebuild-core")) {
+    const repoRoot = join(root, "..", "..");
+    const tscBin = join(repoRoot, "node_modules", "typescript", "bin", "tsc");
+    try {
+      execFileSync(process.execPath, [tscBin, "--build", join(repoRoot, "packages", "core")], {
+        cwd: repoRoot,
+        stdio: "inherit",
+      });
+    } catch {
+      // Even if core typechecking fails (e.g. an in-progress edit), still start
+      // the server so the browser doesn't hang waiting on Restart.
+    }
+  }
   // esbuild only rebuilds now; serving is ours, because the ledger folder needs
   // an API in front of it and esbuild's server has no room for one.
   const ctx = await watch(options);
