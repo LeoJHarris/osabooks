@@ -29,6 +29,8 @@ interface ChatMessage {
   text: string;
   toolsUsed?: string[];
   error?: boolean;
+  /** Show a Refresh button to re-check whether an AI key has been added. */
+  needsKeyRefresh?: boolean;
 }
 
 const STARTER_QUESTIONS = [
@@ -169,6 +171,16 @@ function renderMessages(): void {
       body.className = "ask-ai-md";
       body.innerHTML = markdownToHtml(msg.text, { appLinks: true });
       item.append(body);
+      if (msg.needsKeyRefresh === true) {
+        const refresh = document.createElement("button");
+        refresh.type = "button";
+        refresh.className = "ask-ai-icon-btn ask-ai-msg-refresh";
+        refresh.textContent = "Refresh";
+        refresh.addEventListener("click", () => {
+          void refreshAskAiStatus(refresh);
+        });
+        item.append(refresh);
+      }
       if (msg.toolsUsed && msg.toolsUsed.length > 0) {
         const meta = document.createElement("div");
         meta.className = "ask-ai-tools-used";
@@ -181,6 +193,25 @@ function renderMessages(): void {
   list.scrollTop = list.scrollHeight;
 }
 
+async function refreshAskAiStatus(button?: HTMLButtonElement): Promise<void> {
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Checking…";
+  }
+  cachedStatus = await aiStatus();
+  if (button) {
+    button.disabled = false;
+    button.textContent = "Refresh";
+  }
+  if (panelOpen) {
+    renderGate();
+    const input = document.getElementById("ask-ai-input");
+    if (input instanceof HTMLTextAreaElement && !input.closest("form")?.hidden) {
+      input.focus();
+    }
+  }
+}
+
 function renderGate(): void {
   const gate = document.getElementById("ask-ai-gate");
   const composer = document.getElementById("ask-ai-form");
@@ -191,7 +222,7 @@ function renderGate(): void {
   gate.textContent = "";
   if (badge) badge.textContent = "";
 
-  const showGate = (heading: string, detail: string, buttonLabel?: string): void => {
+  const showGate = (heading: string, detail: string, buttonLabel?: string, showRefresh = false): void => {
     gate.hidden = false;
     composer.hidden = true;
     list.hidden = true;
@@ -200,15 +231,31 @@ function renderGate(): void {
     const p = document.createElement("p");
     p.textContent = detail;
     gate.append(h, p);
-    if (buttonLabel) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "primary";
-      btn.textContent = buttonLabel;
-      btn.addEventListener("click", () => {
-        showPage("aisetup", "top");
-      });
-      gate.append(btn);
+    if (buttonLabel || showRefresh) {
+      const actions = document.createElement("div");
+      actions.className = "ask-ai-gate-actions";
+      if (buttonLabel) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "primary";
+        btn.textContent = buttonLabel;
+        btn.addEventListener("click", () => {
+          showPage("aisetup", "top");
+        });
+        actions.append(btn);
+      }
+      if (showRefresh) {
+        const refreshBtn = document.createElement("button");
+        refreshBtn.type = "button";
+        refreshBtn.className = "ask-ai-icon-btn";
+        refreshBtn.textContent = "Refresh";
+        refreshBtn.title = "Check again once you have added your AI key";
+        refreshBtn.addEventListener("click", () => {
+          void refreshAskAiStatus(refreshBtn);
+        });
+        actions.append(refreshBtn);
+      }
+      gate.append(actions);
     }
   };
 
@@ -217,6 +264,7 @@ function renderGate(): void {
       "AI is off for these books",
       "Turn on AI in AI set-up to ask questions about your books using your own AI key. Nothing is sent until you ask.",
       "Open AI set-up",
+      true,
     );
     return;
   }
@@ -227,6 +275,7 @@ function renderGate(): void {
       "Needs local or online books",
       "Ask AI uses your own AI key kept in your local OsaBooks folder or online books account.",
       "Open AI set-up",
+      true,
     );
     return;
   }
@@ -238,9 +287,10 @@ function renderGate(): void {
 
   if (!cachedStatus.configured) {
     showGate(
-      "Add your AI key to ask questions",
-      "Ask AI uses your own Google Gemini, Anthropic Claude, OpenAI, or OpenRouter key. Add one in AI set-up.",
+      "No AI key loaded",
+      "Ask AI uses your own Google Gemini, Anthropic Claude, OpenAI, or OpenRouter key. Add one in AI set-up, then click Refresh.",
       "Open AI set-up",
+      true,
     );
     return;
   }
@@ -249,8 +299,9 @@ function renderGate(): void {
   if (provider === "jev") {
     showGate(
       "Jev keys are for coding suggestions only",
-      "To ask questions about your books, add a Google Gemini, Anthropic Claude, OpenAI, or OpenRouter key in AI set-up.",
+      "To ask questions about your books, add a Google Gemini, Anthropic Claude, OpenAI, or OpenRouter key in AI set-up, then click Refresh.",
       "Open AI set-up",
+      true,
     );
     return;
   }
@@ -376,15 +427,44 @@ async function submitQuestion(raw: string): Promise<void> {
   renderMessages();
 
   try {
-    if (cachedStatus === null) cachedStatus = await aiStatus();
-    const provider = cachedStatus?.configured ? detectProvider(cachedStatus.key) : "gemini";
+    if (!cachedStatus?.configured) cachedStatus = await aiStatus();
+    if (!aiAllowed() || !cachedStatus?.configured) {
+      messages.push({
+        role: "assistant",
+        text: "No AI key loaded. Add your key in [AI set-up](app:page:aisetup), then click Refresh.",
+        error: true,
+        needsKeyRefresh: true,
+      });
+      return;
+    }
+    const provider = detectProvider(cachedStatus.key);
+    if (provider === "jev") {
+      messages.push({
+        role: "assistant",
+        text: "No supported AI key loaded for questions. Add a Gemini, Claude, OpenAI, or OpenRouter key in [AI set-up](app:page:aisetup), then click Refresh.",
+        error: true,
+        needsKeyRefresh: true,
+      });
+      return;
+    }
     const result =
       provider === "gemini"
         ? await askWithGeminiTools(question)
         : await askWithSnapshot(question);
 
     if (result.error !== undefined) {
-      messages.push({ role: "assistant", text: result.error, error: true });
+      const noKey = /no key set|google gemini key only/i.test(result.error);
+      if (noKey) {
+        cachedStatus = null;
+        messages.push({
+          role: "assistant",
+          text: "No AI key loaded. Add your key in [AI set-up](app:page:aisetup), then click Refresh.",
+          error: true,
+          needsKeyRefresh: true,
+        });
+      } else {
+        messages.push({ role: "assistant", text: result.error, error: true });
+      }
     } else {
       messages.push({ role: "assistant", text: result.text, toolsUsed: result.toolsUsed });
     }

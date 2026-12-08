@@ -5296,6 +5296,15 @@ summary:focus-visible,
   font-size: 13px;
   line-height: 1.5;
 }
+.ask-ai-gate-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ask-ai-msg-refresh {
+  margin-top: 8px;
+}
 
 .ask-ai-messages {
   flex: 1;
