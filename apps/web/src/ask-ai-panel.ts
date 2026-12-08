@@ -144,6 +144,12 @@ function renderMessages(): void {
       "Ask a question about these books or how to do something in OsaBooks. Read-only: nothing in your books is changed.";
     empty.append(lead);
 
+    const warning = document.createElement("p");
+    warning.className = "ask-ai-warning";
+    warning.textContent =
+      "May share information from these books with your agent. Answers should be checked for accuracy.";
+    empty.append(warning);
+
     const chips = document.createElement("div");
     chips.className = "ask-ai-starters";
     for (const q of STARTER_QUESTIONS) {
@@ -156,6 +162,17 @@ function renderMessages(): void {
       });
       chips.append(btn);
     }
+
+    const mcpBtn = document.createElement("button");
+    mcpBtn.type = "button";
+    mcpBtn.className = "ask-ai-starter ask-ai-starter-mcp";
+    mcpBtn.textContent =
+      "Try the MCP, found here, allows you to connect your books directly in your agent chat.";
+    mcpBtn.addEventListener("click", () => {
+      showPage("connector", "top");
+    });
+    chips.append(mcpBtn);
+
     empty.append(chips);
     list.append(empty);
     return;
@@ -517,7 +534,6 @@ export function wireAskAi(): void {
   const toggle = toggleButtonEl();
   const closeBtn = document.getElementById("ask-ai-close");
   const clearBtn = document.getElementById("ask-ai-clear");
-  const mcpLink = document.getElementById("ask-ai-mcp-link");
   const form = document.getElementById("ask-ai-form");
   const input = document.getElementById("ask-ai-input");
   const messagesEl = document.getElementById("ask-ai-messages");
@@ -525,7 +541,6 @@ export function wireAskAi(): void {
   toggle?.addEventListener("click", () => setAskAiOpen(!panelOpen));
   closeBtn?.addEventListener("click", () => setAskAiOpen(false));
   clearBtn?.addEventListener("click", () => resetAskAiChat());
-  mcpLink?.addEventListener("click", () => showPage("connector", "top"));
 
   form?.addEventListener("submit", (event) => {
     event.preventDefault();
