@@ -31,8 +31,11 @@ const CORS: Record<string, string> = {
   "access-control-expose-headers": "www-authenticate, mcp-session-id",
 };
 
-/** The parts the tools read, and the one they add to. */
-const PARTS = ["transactions", "decisions", "entities", "chart", "rules", "invoices", "suggested"];
+/**
+ * The parts the tools read, and the one they add to.
+ * "posted" added so the ledger tools can read posted entries (read only).
+ */
+const PARTS = ["transactions", "decisions", "entities", "chart", "rules", "invoices", "posted", "suggested"];
 
 /** Roles that may suggest; a read-only member only reads. */
 const SUGGESTERS = new Set(["owner", "bookkeeper", "accountant"]);

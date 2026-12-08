@@ -12,6 +12,7 @@ import type {
   Transaction,
 } from "@nzosa/core";
 import type { BookFile, BookSource } from "./source.js";
+import type { HeldAttachment, HeldJournal, PostedEntryHeld } from "./ledger-tools.js";
 
 /**
  * A folder of books, read once and kept until a file in it changes.
@@ -34,6 +35,11 @@ export interface Books {
   locks: LockDates | undefined;
   /** What the app has done with each suggestion, by suggestion key. */
   suggestionsDone: Record<string, SuggestionDone>;
+  /** manual journals, attachment records, opening balances and posted entries, read only. */
+  manualJournals: HeldJournal[];
+  attachments: HeldAttachment[];
+  openingBalances: { asAt?: string; accounts?: Record<string, number> } | undefined;
+  posted: PostedEntryHeld[];
 }
 
 type Rules = NonNullable<Parameters<typeof codingEngine>[0]["rules"]>;
@@ -72,6 +78,8 @@ export class BookShelf {
     const entities = (this.part("entities.json") ?? { entities: [], accounts: {}, banks: {} }) as EntityModel;
     const chart = asArray<Account>(this.part("chart.json"));
     const rules = rulesFrom(this.part("rules.json"));
+    const postedPart = (this.part("posted.json") ?? {}) as { entries?: Record<string, PostedEntryHeld> | PostedEntryHeld[] };
+    const postedEntries = Array.isArray(postedPart.entries) ? postedPart.entries : Object.values(postedPart.entries ?? {});
 
     const engine = codingEngine({
       transactions,
@@ -92,6 +100,10 @@ export class BookShelf {
       split: new Set(Object.keys((decisions["splits"] ?? {}) as Record<string, unknown>)),
       locks: decisions["lockDates"] as LockDates | undefined,
       suggestionsDone: (decisions["suggestionsHandled"] ?? {}) as Record<string, SuggestionDone>,
+      manualJournals: asArray<HeldJournal>(decisions["manualJournals"]),
+      attachments: asArray<HeldAttachment>(decisions["attachments"]),
+      openingBalances: decisions["openingBalances"] as Books["openingBalances"],
+      posted: postedEntries,
     };
   }
 }

@@ -84,7 +84,8 @@ test("the server lists its tools, and every one is read-only by name", () => {
   const names = answer.result.tools.map((t) => t.name);
   assert.deepEqual(names, [
     "list_entities", "search_transactions", "get_unreconciled_transactions",
-    "get_coding_progress", "check_daily_balances", "search_invoices", "list_accounts",
+    "get_coding_progress", "check_daily_balances", "search_invoices",
+    "search_manual_journals", "get_director_expense_claims", "get_account_balances", "list_accounts",
   ]);
   for (const name of names) assert.doesNotMatch(name, /^(set|write|post|delete|update|create)_/);
 });
@@ -368,4 +369,50 @@ test("search_invoices finds invoices by contact, number or line description and 
 
   const wrongEntity = call(ctx, "search_invoices", { entity: "personal", query: "James" });
   assert.equal(wrongEntity.total, 0);
+});
+
+// the ledger tools read manual journals, attachments and the posted ledger, and write nothing.
+test("director expense claims and ledger balances are read from journals and postings", async () => {
+  const { PartsSource } = await import("../dist/source.js");
+  const parts = {
+    entities: { entities: [{ id: "co", name: "Co Ltd" }], accounts: {}, banks: {} },
+    chart: [
+      { code: "485", name: "Subscriptions" },
+      { code: "910", name: "Loan from Director" },
+      { code: "960", name: "Retained Earnings" },
+    ],
+    decisions: {
+      openingBalances: { asAt: "2026-04-01", accounts: { "910": -1000, "960": 1000 } },
+      manualJournals: [
+        { id: "J1", date: "2026-05-02", narration: "Paid by director: hosting", lines: [
+          { code: "Subscriptions - 485", amount: 2300, description: "Host", gst: "INPUT2" },
+          { code: "Loan from Director - 910", amount: -2300, description: "Host" },
+        ] },
+        { id: "J2", date: "2026-06-02", narration: "Paid by director: tool", lines: [
+          { code: "Subscriptions - 485", amount: 500 },
+          { code: "Loan from Director - 910", amount: -500 },
+        ], deleted: { at: "2026-06-03T00:00:00Z" } },
+      ],
+      attachments: [{ id: "att-1", name: "host.pdf", size: 10, type: "application/pdf", added: "2026-06-01", owner: { kind: "journal", id: "J1" } }],
+    },
+    posted: { entries: { e1: { id: "ent_1_manual_J1", seq: 1, date: "2026-05-02", sourceRef: "manual:J1", lines: [
+      { accountCode: "485", amount: 2300 }, { accountCode: "910", amount: -2300 },
+    ] } } },
+  };
+  const ctx = { shelf: new BookShelf(new PartsSource(parts, "Co Ltd")), allowed: undefined, maxRows: 200 };
+  const claims = call(ctx, "get_director_expense_claims");
+  assert.equal(claims.summary.claims, 1);
+  assert.equal(claims.summary.deletedClaims, 1);
+  assert.equal(claims.summary.total, "23.00");
+  assert.equal(claims.summary.gstClaimed, "3.00");
+  assert.equal(claims.summary.withReceipt, 1);
+  assert.deepEqual(claims.summary.openingBalanceOwed.map((o) => o.owed), ["10.00"]);
+  assert.equal(claims.rows[0].status, "posted");
+  assert.equal(claims.rows[0].receipts[0].text.name, "host.pdf");
+  assert.equal(call(ctx, "search_manual_journals", { includeDeleted: true }).total, 2);
+  assert.equal(call(ctx, "search_manual_journals", { hasReceipt: false }).total, 0);
+  const tb = call(ctx, "get_account_balances", { account: "910" });
+  assert.equal(tb.balanced, true);
+  assert.deepEqual(tb.balances.find((b) => b.accountCode === "910").balance, "-33.00");
+  assert.equal(tb.entries.length, 1);
 });
