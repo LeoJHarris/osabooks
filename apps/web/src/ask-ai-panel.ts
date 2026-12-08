@@ -437,6 +437,7 @@ export function wireAskAi(): void {
   const toggle = toggleButtonEl();
   const closeBtn = document.getElementById("ask-ai-close");
   const clearBtn = document.getElementById("ask-ai-clear");
+  const mcpLink = document.getElementById("ask-ai-mcp-link");
   const form = document.getElementById("ask-ai-form");
   const input = document.getElementById("ask-ai-input");
   const messagesEl = document.getElementById("ask-ai-messages");
@@ -444,6 +445,7 @@ export function wireAskAi(): void {
   toggle?.addEventListener("click", () => setAskAiOpen(!panelOpen));
   closeBtn?.addEventListener("click", () => setAskAiOpen(false));
   clearBtn?.addEventListener("click", () => resetAskAiChat());
+  mcpLink?.addEventListener("click", () => showPage("connector", "top"));
 
   form?.addEventListener("submit", (event) => {
     event.preventDefault();

@@ -15,6 +15,7 @@ test("Ask AI trigger button and slide-over panel markup are present in index.htm
   assert.match(html, /id="ask-ai-input"/);
   assert.match(html, /id="ask-ai-clear"/);
   assert.match(html, /id="ask-ai-close"/);
+  assert.match(html, /id="ask-ai-mcp-link"/);
 });
 
 test("Ask AI tools module is strictly read-only and never imports save/store writers", () => {
