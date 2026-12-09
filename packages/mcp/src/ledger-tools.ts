@@ -1,4 +1,5 @@
-import type { Account } from "@nzosa/core";
+import { gstPeriods, gstReturnFromPosted, plClassForType, sectionForType } from "@nzosa/core";
+import type { Account, Cents, PostedPart } from "@nzosa/core";
 import type { Books } from "./load.js";
 import { ToolError, date, money, scope, text } from "./tools.js";
 import type { Tool, ToolContext } from "./tools.js";
@@ -397,4 +398,141 @@ export const LEDGER_TOOLS: Tool[] = [
       };
     },
   },
+
+  {
+    name: "get_profit_and_loss",
+    description:
+      "Profit and loss from the posted ledger for a date range: income and expense accounts with totals and net profit. " +
+      "Defaults to the New Zealand financial year (1 April to 31 March) that contains today. Amounts exclude GST where GST was posted separately.",
+    inputSchema: {
+      type: "object",
+      properties: { entity: ENTITY, from: FROM, to: TO },
+      additionalProperties: false,
+    },
+    run(args, context) {
+      const books = context.shelf.get();
+      const entity = scope(books, context, args);
+      const fy = financialYear();
+      const from = date(args, "from") ?? fy.from;
+      const to = date(args, "to") ?? fy.to;
+      if (from > to) throw new ToolError("from is after to.");
+
+      const byCode = new Map<string, number>();
+      for (const e of books.posted) {
+        if (e.date < from || e.date > to) continue;
+        for (const l of e.lines) {
+          if (entity !== undefined && l.entityId !== undefined && l.entityId !== entity) continue;
+          byCode.set(l.accountCode, (byCode.get(l.accountCode) ?? 0) + l.amount);
+        }
+      }
+      const income: { accountCode: string; accountName: string; group: string; amount: string; c: number }[] = [];
+      const expenses: typeof income = [];
+      let totalIncome = 0;
+      let totalExpenses = 0;
+      const unknown: string[] = [];
+      for (const [code, net] of byCode) {
+        if (net === 0) continue;
+        const acct = books.chart.find((a: Account) => a.code === code);
+        if (!acct) {
+          unknown.push(code);
+          continue;
+        }
+        const section = sectionForType(acct.type);
+        if (section === null) continue;
+        const group = String(plClassForType(acct.type) ?? section);
+        if (section === "income") {
+          totalIncome += -net;
+          income.push({ accountCode: code, accountName: acct.name, group, amount: money(-net as Cents), c: -net });
+        } else {
+          totalExpenses += net;
+          expenses.push({ accountCode: code, accountName: acct.name, group, amount: money(net as Cents), c: net });
+        }
+      }
+      const tidy = (rows: typeof income) => rows.sort((a, b) => b.c - a.c).map(({ c: _c, ...r }) => r);
+      return {
+        entity: entity ?? null,
+        period: { from, to },
+        totalIncome: money(totalIncome as Cents),
+        totalExpenses: money(totalExpenses as Cents),
+        netProfit: money((totalIncome - totalExpenses) as Cents),
+        income: tidy(income),
+        expenses: tidy(expenses),
+        ...(unknown.length > 0 ? { accountsNotInChart: unknown.sort() } : {}),
+        notes: [
+          "From the posted ledger only: uncoded or unposted bank lines are not included.",
+          "Opening balances are balance-sheet amounts and are not part of profit.",
+          ...(unknown.length > 0
+            ? ["accountsNotInChart are posted accounts with no chart entry, usually bank or feed accounts (balance sheet), so they are left out of profit."]
+            : []),
+        ],
+      };
+    },
+  },
+
+  {
+    name: "get_gst_summary",
+    description:
+      "GST returns worked from the posted ledger with OsaBooks' own return calculation, one per GST period in the range: " +
+      "total sales and GST on sales, total purchases and GST on purchases, and the net to pay or refund. " +
+      "Uses each entity's GST basis and period length. Defaults to the financial year containing today. Not a filed return.",
+    inputSchema: {
+      type: "object",
+      properties: { entity: ENTITY, from: FROM, to: TO },
+      additionalProperties: false,
+    },
+    run(args, context) {
+      const books = context.shelf.get();
+      const entity = scope(books, context, args);
+      const fy = financialYear();
+      const from = date(args, "from") ?? fy.from;
+      const to = date(args, "to") ?? fy.to;
+      if (from > to) throw new ToolError("from is after to.");
+
+      const registered = books.entities.entities.filter(
+        (e) => (entity === undefined || e.id === entity) && e.gstRegistered !== false && e.kind !== "personal",
+      );
+      const chosen = registered[0];
+      const months = chosen?.gstFrequency ?? 2;
+      const basis = registered.some((e) => e.gstBasis === "accruals") ? "invoice" : "payments";
+      const bankLines = new Map(books.transactions.map((t) => [t.id, t]));
+      const periods = gstPeriods({ from, to }, { months, anchorMonth: 3 });
+      const returns = periods.map((period) => {
+        const r = gstReturnFromPosted(books.postedPart as unknown as PostedPart, period, {
+          basis,
+          rounding: "per-line",
+          refundsAsAdjustments: true,
+          includeLine: (line) => entity === undefined || line.entityId === undefined || line.entityId === entity,
+          bankLine: (id) => bankLines.get(id),
+        });
+        return {
+          from: r.period.from,
+          to: r.period.to,
+          totalSales: money(r.boxes.box5),
+          gstOnSales: money(r.boxes.box10),
+          totalPurchases: money(r.boxes.box11),
+          gstOnPurchases: money(r.boxes.box14),
+          net: money(r.boxes.box15),
+          outcome: r.boxes.outcome === "pay" ? "to pay" : r.boxes.outcome === "refund" ? "refund" : "nil",
+        };
+      });
+      return {
+        entity: entity ?? null,
+        gstRegistered: registered.length > 0,
+        basis: basis === "invoice" ? "invoice (accruals)" : "payments (cash)",
+        periodMonths: months,
+        periods: returns,
+        notes: [
+          "Worked from the posted ledger with OsaBooks' core GST return; check against the app's GST return page before relying on it.",
+          "Lines not yet posted are not included. Nothing here is filed.",
+        ],
+      };
+    },
+  },
 ];
+
+/** The New Zealand financial year (1 April to 31 March) containing today. */
+function financialYear(): { from: string; to: string } {
+  const now = new Date();
+  const y = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+  return { from: `${y}-04-01`, to: `${y + 1}-03-31` };
+}

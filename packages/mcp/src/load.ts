@@ -40,6 +40,8 @@ export interface Books {
   attachments: HeldAttachment[];
   openingBalances: { asAt?: string; accounts?: Record<string, number> } | undefined;
   posted: PostedEntryHeld[];
+  /** The posted part as stored, for the core GST return. */
+  postedPart: { migratedAt?: string; entries: Record<string, PostedEntryHeld>; reversals: Record<string, string> };
 }
 
 type Rules = NonNullable<Parameters<typeof codingEngine>[0]["rules"]>;
@@ -104,6 +106,13 @@ export class BookShelf {
       attachments: asArray<HeldAttachment>(decisions["attachments"]),
       openingBalances: decisions["openingBalances"] as Books["openingBalances"],
       posted: postedEntries,
+      postedPart: {
+        ...(postedPart as object),
+        entries: Array.isArray(postedPart.entries)
+          ? Object.fromEntries(postedPart.entries.map((e) => [e.id, e]))
+          : (postedPart.entries ?? {}),
+        reversals: ((postedPart as { reversals?: Record<string, string> }).reversals ?? {}),
+      },
     };
   }
 }

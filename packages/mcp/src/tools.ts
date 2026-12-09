@@ -223,7 +223,13 @@ export const TOOLS: Tool[] = [
           gstFrequencyMonths: e.gstFrequency ?? null,
           owners: (e.owners ?? []).map((o) => ({ name: o.name, percent: o.percent })),
         })),
+        // Bank lines only: manual journals and posted entries are counted apart, so a book
+        // with journals and no bank lines is not read as an empty one.
         transactions: books.transactions.length,
+        bankTransactions: books.transactions.length,
+        manualJournals: books.manualJournals.filter((j) => !j.deleted).length,
+        postedEntries: books.posted.length,
+        notes: ["`transactions` counts imported bank lines only. Manual journals and posted ledger entries are counted separately."],
       };
     },
   },
