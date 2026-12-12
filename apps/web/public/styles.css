@@ -2936,8 +2936,12 @@ a.import-subnav-link.active,
   display: none !important;
 }
 
-.sidebar-sublink {
-  color: var(--on-navy-dim);
+.sidebar-sublinks-nested {
+  margin-left: 40px;
+}
+
+.sidebar-sublink,
+.sidebar-nav button.sidebar-sublink {
   font-size: 11.5px;
   text-decoration: none;
   padding: 4px 8px;
@@ -2945,7 +2949,14 @@ a.import-subnav-link.active,
   transition: color 0.12s, background 0.12s;
 }
 
-.sidebar-sublink:hover {
+.sidebar-sublink,
+.sidebar-nav button.sidebar-sublink:not(.active) {
+  color: var(--on-navy-dim);
+  font-weight: 500;
+}
+
+.sidebar-sublink:hover,
+.sidebar-nav button.sidebar-sublink:not(.active):hover {
   color: var(--on-navy-strong);
   background: var(--navy-2);
 }

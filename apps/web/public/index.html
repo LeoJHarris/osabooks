@@ -103,11 +103,10 @@
                 <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 7h12M4 13h12M8 4l-4 3 4 3M12 10l4 3-4 3"/></svg>
                 <span>Reconcile</span>
               </button>
-              <button type="button" data-page="rules">
-                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 6h12M4 10h12M4 14h7"/><circle cx="14.5" cy="14" r="1.5"/></svg>
-                <span>Rules</span>
-              </button>
-              <div class="sidebar-sublinks" id="sidebar-rules-sublinks" hidden>
+              <div class="sidebar-sublinks open" id="sidebar-reconcile-sublinks">
+                <button type="button" data-page="rules" class="sidebar-sublink"><span>Rules</span></button>
+              </div>
+              <div class="sidebar-sublinks sidebar-sublinks-nested" id="sidebar-rules-sublinks" hidden>
                 <a href="#rules-body" class="sidebar-sublink">Coding rules</a>
                 <a href="#rules-between" class="sidebar-sublink">Rules for money between entities</a>
               </div>
@@ -388,7 +387,7 @@
                 <span>Start here</span>
               </button>
               <div class="sidebar-sublinks" id="sidebar-setup-sublinks" hidden>
-                <button type="button" data-page="setup" class="sidebar-sublink">Initial set-up</button>
+                <button type="button" data-page="setup" class="sidebar-sublink"><span>Initial set-up</span></button>
               </div>
               <button type="button" data-page="check" data-module="xero sheet">
                 <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5 8 14l8-8"/></svg>

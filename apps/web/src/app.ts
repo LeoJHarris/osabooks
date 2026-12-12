@@ -181,6 +181,7 @@ export function showPage(page: string, scrollTo?: "top" | "bottom" | number): vo
   for (const [id, owners] of [
     ["sidebar-import-sublinks", ["import"]],
     ["sidebar-setup-sublinks", ["migration", "setup"]],
+    ["sidebar-reconcile-sublinks", ["reconcile", "rules"]],
     ["sidebar-rules-sublinks", ["rules"]],
   ] as const) {
     const sublinks = document.getElementById(id);

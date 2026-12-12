@@ -592,13 +592,18 @@ export function placeBankImport(connected: boolean): void {
   const moving = sublinks === null ? [button] : [button, sublinks];
   if (connected) {
     const setup = document.querySelector('.sidebar-group[data-group="setup"] .sidebar-group-items');
-    const after = setup?.querySelector('button[data-page="migration"]');
+    const after =
+      setup?.querySelector("#sidebar-setup-sublinks") ??
+      setup?.querySelector('button[data-page="migration"]');
     if (after) after.after(...moving);
     else setup?.prepend(...moving);
     return;
   }
   const daily = document.querySelector('.sidebar-group[data-group="today"] .sidebar-group-items');
   const after =
-    daily?.querySelector('button[data-page="actions"]') ?? daily?.querySelector('button[data-page="reconcile"]');
+    daily?.querySelector('button[data-page="actions"]') ??
+    daily?.querySelector("#sidebar-rules-sublinks") ??
+    daily?.querySelector("#sidebar-reconcile-sublinks") ??
+    daily?.querySelector('button[data-page="reconcile"]');
   if (after) after.after(...moving);
 }
