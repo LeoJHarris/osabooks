@@ -593,16 +593,6 @@ const UNSHARED_PAGES = new Set(["aisetup", "books"]);
  * and caps length so huge tables never exhaust the user's token quota.
  */
 function captureCurrentScreen(maxChars = 10_000): Record<string, unknown> {
-  const toggle = typeof document !== "undefined"
-    ? document.getElementById("ask-ai-share-screen")
-    : null;
-  if (toggle instanceof HTMLInputElement && !toggle.checked) {
-    return {
-      page: state.page,
-      shared: false,
-      reason: "Screen sharing is turned off in the Ask AI panel. The user can tick 'Share current screen' if they want you to read the active page.",
-    };
-  }
   if (UNSHARED_PAGES.has(state.page)) {
     return {
       page: state.page,
@@ -704,6 +694,12 @@ export function askAiSystemPrompt(): string {
   ].join("\n");
 }
 
+function questionAsksAboutScreen(question: string): boolean {
+  return /\b(this page|this screen|this report|on screen|on my screen|currently open|looking at|why does this|what is this|what does this|showing here|this table|this figure|these numbers|bank reconciliation|reconciliation report)\b/i.test(
+    question,
+  );
+}
+
 /**
  * Compact grounded snapshot for non-Gemini providers (Claude, OpenAI, OpenRouter)
  * that use the single-prompt `/api/ai/ask` route instead of Gemini tool calling.
@@ -747,7 +743,7 @@ export function buildBookSnapshotForQuestion(question: string): string {
                   : "app:page:contacts",
       })),
       matchingPagesAndSettings: navMatches,
-      currentScreen: captureCurrentScreen(4_000),
+      ...(questionAsksAboutScreen(question) ? { currentScreen: captureCurrentScreen(4_000) } : {}),
     },
     null,
     2,
