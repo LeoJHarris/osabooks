@@ -182,6 +182,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   aicheck: "ai accounts check review year end openaccountants quick questions profit unusual chase cash analyses",
   books: "ledger switch open new set clear archive",
   history: "undo changes log who",
+  search: "find lookup filter full search",
   settings: "lock dates lock gst lock year lock payment terms due days invoices due bills due numbering invoice number colour time zone report basis cash accrual asset expense accounts immutable general ledger",
   pl: "profit and loss income statement p&l",
   balancesheet: "assets liabilities equity",
@@ -208,10 +209,13 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   payrolltax: "941 payroll tax withholding social security medicare futa 940",
 };
 
+type SearchCategory = "pages" | "accounts" | "contacts" | "documents" | "lines" | "journals";
+
 interface Destination {
   label: string;
   where: string;
   words: string;
+  category?: SearchCategory;
   go: () => void;
 }
 
@@ -302,18 +306,19 @@ function actions(): Destination[] {
 }
 
 /** Chart accounts by code or name: opened on the chart, the row found. */
-function accountsMatching(query: string): Destination[] {
+function accountsMatching(query: string, limit = 4): Destination[] {
   const words = query.toLowerCase().split(/\s+/).filter((w) => w !== "");
   if (words.length === 0) return [];
   return state.chart
     .filter((a) => a.code.trim() !== "" || a.name.trim() !== "")
     .filter((a) => words.every((w) => `${a.code} ${a.name}`.toLowerCase().includes(w)))
     .sort((a, b) => (a.code.toLowerCase().startsWith(words[0]!) ? 0 : 1) - (b.code.toLowerCase().startsWith(words[0]!) ? 0 : 1))
-    .slice(0, 4)
+    .slice(0, limit)
     .flatMap((a) => [{
       label: `${a.code} ${a.name}`.trim(),
       where: `Account · ${a.type || "no type yet"}`,
       words: "",
+      category: "accounts" as const,
       go: () => {
         showPage("entities");
         setTimeout(() => {
@@ -333,6 +338,7 @@ function accountsMatching(query: string): Destination[] {
           label: `Bank lines coded to ${a.code.trim()}`,
           where: "Reconcile",
           words: "",
+          category: "lines" as const,
           go: () =>
             searchOn("reconcile", "reconcile-search", a.code.trim(), () => {
               state.reconcileFocus = null;
@@ -348,7 +354,7 @@ function accountsMatching(query: string): Destination[] {
 }
 
 /** What the books hold that matches: contacts, documents, bank lines, journals. */
-function inTheBooks(query: string): Destination[] {
+function inTheBooks(query: string, limit = 8): Destination[] {
   const hits = searchBooks(query, {
     contacts: state.ledger.contacts ?? [],
     invoices: state.ledger.invoices ?? [],
@@ -356,11 +362,16 @@ function inTheBooks(query: string): Destination[] {
     journals: state.ledger.manualJournals ?? [],
     money: booksMoney,
     bankName: bankLabel,
-  });
+  }, limit);
   return hits.map((hit) => ({
     label: hit.title,
     where: hit.detail.startsWith(KIND_SAID[hit.kind]) ? hit.detail : `${KIND_SAID[hit.kind]} · ${hit.detail}`,
     words: "",
+    category:
+      hit.kind === "contact" ? "contacts"
+        : hit.kind === "invoice" || hit.kind === "bill" ? "documents"
+        : hit.kind === "journal" ? "journals"
+        : "lines",
     go: () => {
       if (hit.kind === "contact") searchOn("contacts", "contacts-search", hit.id);
       else if (hit.kind === "invoice") {
@@ -380,7 +391,7 @@ function inTheBooks(query: string): Destination[] {
   }));
 }
 
-function matches(query: string): Destination[] {
+function pageMatches(query: string, limit: number): Destination[] {
   const words = query.toLowerCase().split(/\s+/).filter((word) => word !== "");
   if (words.length === 0) return [];
   const phrase = words.join(" ");
@@ -392,12 +403,181 @@ function matches(query: string): Destination[] {
       // Names before other words for them, so "gst" finds the GST pages
       // ahead of a report that merely mentions GST among its keywords.
       const score = label.startsWith(phrase) ? 0 : label.includes(phrase) ? 1 : 2;
-      return [{ destination, score }];
+      return [{ destination: { ...destination, category: "pages" as const }, score }];
     })
     .sort((a, b) => a.score - b.score)
-    .slice(0, 8)
-    .map((scored) => scored.destination)
-    .concat(query.trim().length >= 2 ? [...accountsMatching(query), ...inTheBooks(query)] : []);
+    .slice(0, limit)
+    .map((scored) => scored.destination);
+}
+
+function matches(query: string): Destination[] {
+  if (query.trim() === "") return [];
+  return pageMatches(query, 8)
+    .concat(query.trim().length >= 2 ? [...accountsMatching(query, 4), ...inTheBooks(query, 8)] : []);
+}
+
+let searchPageQuery = "";
+let searchPageCategory: "all" | SearchCategory = "all";
+
+/** Open Search on its own full page, optionally pre-filled with a query. */
+export function openSearchPage(initialQuery?: string): void {
+  if (initialQuery !== undefined) {
+    searchPageQuery = initialQuery;
+    searchPageCategory = "all";
+  }
+  showPage("search", "top");
+  const input = document.getElementById("search-page-input");
+  if (input instanceof HTMLInputElement) {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+}
+
+const SEARCH_GROUPS: readonly { key: SearchCategory; label: string }[] = [
+  { key: "pages", label: "Pages, reports & settings" },
+  { key: "accounts", label: "Accounts" },
+  { key: "contacts", label: "Contacts" },
+  { key: "documents", label: "Invoices & bills" },
+  { key: "lines", label: "Bank lines" },
+  { key: "journals", label: "Manual journals" },
+];
+
+export function renderSearchPage(): void {
+  const host = document.getElementById("search-page-body");
+  if (host === null) return;
+  host.textContent = "";
+
+  const bar = document.createElement("div");
+  bar.className = "search-page-bar";
+  const input = document.createElement("input");
+  input.id = "search-page-input";
+  input.type = "search";
+  input.className = "search-page-input";
+  input.placeholder = "Search pages, settings, accounts, contacts, invoices, bills, bank lines, journals, or amounts\u2026";
+  input.value = searchPageQuery;
+  input.autocomplete = "off";
+  bar.append(input);
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.className = "ghost";
+  clearBtn.textContent = "Clear";
+  clearBtn.hidden = searchPageQuery.trim() === "";
+  bar.append(clearBtn);
+  host.append(bar);
+
+  const filters = document.createElement("div");
+  filters.className = "chips search-page-filters";
+  host.append(filters);
+
+  const resultsHost = document.createElement("div");
+  resultsHost.className = "search-page-results";
+  host.append(resultsHost);
+
+  const drawResults = (): void => {
+    const q = searchPageQuery.trim();
+    clearBtn.hidden = q === "";
+    filters.textContent = "";
+    resultsHost.textContent = "";
+
+    if (q === "") {
+      const tip = document.createElement("p");
+      tip.className = "hint";
+      tip.textContent =
+        "Type a payee, invoice number, exact dollar amount (e.g. 125.00), account code (e.g. 400), report, or setting name.";
+      resultsHost.append(tip);
+      return;
+    }
+
+    const allHits: Destination[] = [
+      ...pageMatches(q, 40),
+      ...(q.length >= 2 ? [...accountsMatching(q, 50), ...inTheBooks(q, 100)] : []),
+    ];
+
+    const byCategory = new Map<SearchCategory, Destination[]>();
+    for (const g of SEARCH_GROUPS) byCategory.set(g.key, []);
+    for (const hit of allHits) {
+      const key = hit.category ?? "pages";
+      byCategory.get(key)?.push(hit);
+    }
+
+    const addChip = (key: "all" | SearchCategory, label: string, count: number): void => {
+      if (key !== "all" && count === 0) return;
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = searchPageCategory === key ? "chip active" : "chip";
+      chip.textContent = `${label} (${count})`;
+      chip.addEventListener("click", () => {
+        searchPageCategory = key;
+        drawResults();
+      });
+      filters.append(chip);
+    };
+
+    addChip("all", "All", allHits.length);
+    for (const g of SEARCH_GROUPS) {
+      addChip(g.key, g.label, byCategory.get(g.key)?.length ?? 0);
+    }
+
+    if (allHits.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hint";
+      empty.textContent = `Nothing matches "${q}": no page, setting, account, or record.`;
+      resultsHost.append(empty);
+      return;
+    }
+
+    for (const g of SEARCH_GROUPS) {
+      if (searchPageCategory !== "all" && searchPageCategory !== g.key) continue;
+      const groupHits = byCategory.get(g.key) ?? [];
+      if (groupHits.length === 0) continue;
+
+      const section = document.createElement("section");
+      section.className = "search-page-group";
+      const heading = document.createElement("h3");
+      heading.textContent = `${g.label} (${groupHits.length})`;
+      section.append(heading);
+
+      const list = document.createElement("div");
+      list.className = "search-page-list";
+      for (const hit of groupHits) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "search-page-hit";
+        const main = document.createElement("span");
+        main.className = "search-page-hit-main";
+        const title = document.createElement("strong");
+        title.textContent = hit.label;
+        const detail = document.createElement("small");
+        detail.textContent = hit.where;
+        main.append(title, detail);
+        const arrow = document.createElement("span");
+        arrow.className = "search-page-hit-arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.textContent = "\u2192";
+        btn.append(main, arrow);
+        btn.addEventListener("click", () => hit.go());
+        list.append(btn);
+      }
+      section.append(list);
+      resultsHost.append(section);
+    }
+  };
+
+  input.addEventListener("input", () => {
+    searchPageQuery = input.value;
+    searchPageCategory = "all";
+    drawResults();
+  });
+  clearBtn.addEventListener("click", () => {
+    searchPageQuery = "";
+    searchPageCategory = "all";
+    input.value = "";
+    input.focus();
+    drawResults();
+  });
+
+  drawResults();
 }
 
 function wireSearch(): void {
@@ -421,19 +601,25 @@ function wireSearch(): void {
     destination.go();
   };
   const draw = (): void => {
-    shown = matches(input.value);
+    const q = input.value.trim();
+    const openFull: Destination = {
+      label: q === "" ? "Open Search page \u2192" : `Open full search for "${q}" \u2192`,
+      where: q === "" ? "Search across all pages, accounts & records" : "View all results on the Search page",
+      words: "",
+      go: () => openSearchPage(q),
+    };
+    shown = q === "" ? [openFull] : [...matches(input.value), openFull];
     selected = Math.min(selected, Math.max(shown.length - 1, 0));
     results.textContent = "";
-    results.hidden = input.value.trim() === "";
-    input.setAttribute("aria-expanded", String(!results.hidden));
+    results.hidden = false;
+    input.setAttribute("aria-expanded", "true");
     input.removeAttribute("aria-activedescendant");
-    if (shown.length === 0) {
+    if (q !== "" && shown.length === 1) {
       const none = document.createElement("div");
       none.className = "menu-search-empty";
-      none.textContent = `Nothing matches "${input.value.trim()}": no page, account or record.`;
+      none.textContent = `Nothing matches "${q}": no page, account or record.`;
       none.setAttribute("role", "status");
       results.append(none);
-      return;
     }
     shown.forEach((destination, index) => {
       const option = document.createElement("button");
@@ -442,7 +628,10 @@ function wireSearch(): void {
       option.setAttribute("aria-selected", String(index === selected));
       option.id = `menu-search-option-${index}`;
       if (index === selected) input.setAttribute("aria-activedescendant", option.id);
-      if (index === selected) option.className = "selected";
+      const isFullLink = destination === openFull;
+      option.className = [index === selected ? "selected" : "", isFullLink ? "menu-search-full-link" : ""]
+        .filter(Boolean)
+        .join(" ");
       const name = document.createElement("span");
       name.textContent = destination.label;
       const where = document.createElement("small");
@@ -461,7 +650,8 @@ function wireSearch(): void {
     draw();
   });
   input.addEventListener("focus", () => {
-    if (input.value.trim() !== "") draw();
+    selected = 0;
+    draw();
   });
   input.addEventListener("blur", () => {
     results.hidden = true;

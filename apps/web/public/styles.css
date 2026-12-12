@@ -3114,6 +3114,86 @@ a.import-subnav-link.active,
   font-size: 12px;
   color: var(--on-navy-dim);
 }
+.sidebar-nav .menu-search-results button.menu-search-full-link {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  margin-top: 4px;
+  padding-top: 8px;
+  border-radius: 0 0 6px 6px;
+}
+.search-page-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+  max-width: 720px;
+}
+.search-page-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  padding: 10px 14px;
+}
+.search-page-filters {
+  margin-bottom: 16px;
+}
+.search-page-group {
+  margin-bottom: 22px;
+  max-width: 820px;
+}
+.search-page-group h3 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.search-page-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.search-page-hit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.search-page-hit:last-child {
+  border-bottom: none;
+}
+.search-page-hit:hover {
+  background: var(--surface-alt, rgba(128, 128, 128, 0.08));
+}
+.search-page-hit-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.search-page-hit-main strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.search-page-hit-main small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.search-page-hit-arrow {
+  color: var(--muted);
+  font-size: 14px;
+  flex: 0 0 auto;
+}
 /* Narrowed to icons: no room for the search, and a folded group would hide
    icons with no heading left to unfold it from. */
 .shell.narrow .menu-search {

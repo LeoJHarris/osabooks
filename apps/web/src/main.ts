@@ -139,7 +139,7 @@ import {
 import { sessionFromUrl, signedIn } from "./cloud.js";
 import { connectInterrupts } from "./connect-consent.js";
 import { applyCountry, booksCountry } from "./country.js";
-import { reportsFromMenu, wireMenu } from "./menu.js";
+import { renderSearchPage, reportsFromMenu, wireMenu } from "./menu.js";
 import { wireAskAi } from "./ask-ai-panel.js";
 import { $, state } from "./state.js";
 import {
@@ -233,6 +233,7 @@ async function init(): Promise<void> {
     jobs: renderJobs,
     currencies: renderCurrencies,
     apps: renderApps,
+    search: renderSearchPage,
     settings: renderSettings,
     time: renderTime,
     aupayroll: renderAuPayroll,

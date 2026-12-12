@@ -73,6 +73,7 @@ export type PageName =
   | "jobs"
   | "currencies"
   | "apps"
+  | "search"
   | "settings"
   | "time"
   | "aupayroll"
@@ -128,6 +129,7 @@ const drawnWhenShown: Partial<Record<PageName, string>> = {
   reconcile: "page-reconcile",
   reports: "page-reports",
   rules: "page-rules",
+  search: "page-search",
   variance: "page-gst",
 };
 
@@ -151,7 +153,7 @@ export function redraw(page: PageName): void {
  */
 /** Pages that are the same whichever entity is chosen: no entity picker on them. */
 const BOOK_WIDE_PAGES = new Set([
-  "settings", "apps", "setup", "migration", "books", "history", "ai", "aisetup", "connector", "aicheck",
+  "search", "settings", "apps", "setup", "migration", "books", "history", "ai", "aisetup", "connector", "aicheck",
   "rules", "currencies", "items", "time", "opening", "import",
 ]);
 
@@ -242,6 +244,7 @@ export function showPage(page: string, scrollTo?: "top" | "bottom" | number): vo
   if (page === "jobs") redraw("jobs");
   if (page === "currencies") redraw("currencies");
   if (page === "apps") redraw("apps");
+  if (page === "search") redraw("search");
   if (page === "settings") redraw("settings");
   if (page === "time") redraw("time");
   if (page === "aupayroll") redraw("aupayroll");
