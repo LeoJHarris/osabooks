@@ -410,6 +410,7 @@ async function askWithGeminiTools(question: string): Promise<{ text: string; too
 async function askWithSnapshot(question: string): Promise<{ text: string; toolsUsed: string[]; error?: string }> {
   setStatusLine("Gathering book summary and asking AI…");
   const snapshot = buildBookSnapshotForQuestion(question);
+  const includedScreen = snapshot.includes('"currentScreen":');
   const prior = messages
     .filter((m) => m.error !== true)
     .slice(-(MAX_HISTORY_TURNS * 2))
@@ -418,6 +419,7 @@ async function askWithSnapshot(question: string): Promise<{ text: string; toolsU
 
   const prompt = [
     askAiSystemPrompt(),
+    "Answer directly from the CURRENT BOOKS SNAPSHOT JSON below (tool calling is not used in this mode; do not say a tool is unavailable if the information is in the snapshot).",
     "",
     "CURRENT BOOKS SNAPSHOT (JSON):",
     snapshot,
@@ -437,7 +439,10 @@ async function askWithSnapshot(question: string): Promise<{ text: string; toolsU
   if (text === "") {
     return { text: "", toolsUsed: [], error: "The model returned an empty answer." };
   }
-  return { text, toolsUsed: ["get_books_summary"] };
+  return {
+    text,
+    toolsUsed: includedScreen ? ["get_books_summary", "get_current_screen"] : ["get_books_summary"],
+  };
 }
 
 async function submitQuestion(raw: string): Promise<void> {

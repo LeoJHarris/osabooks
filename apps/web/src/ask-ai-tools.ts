@@ -689,15 +689,38 @@ export function askAiSystemPrompt(): string {
     "   - `[View bank line](app:tx:<id>)`",
     "   - `[Reconcile](app:page:reconcile)`",
     "4. For 'how do I…' or 'where is…' questions, call `find_pages_and_settings` first and include clickable links to the matching page or setting.",
-    "5. When the user asks about what is currently on screen ('this page', 'this report', 'why does this say…', or a screen like Bank Reconciliation), call `get_current_screen` to read the rendered page text.",
+    "5. When the user asks about what is currently on screen ('this page', 'on the page', 'this report', 'why does this say…') or asks about a label, heading, count, or item not obvious from the summary, inspect `currentScreen` (or call `get_current_screen` when tools are available).",
     "6. Keep tables and bullet lists compact so they read well inside a narrow side panel.",
   ].join("\n");
 }
 
-function questionAsksAboutScreen(question: string): boolean {
-  return /\b(this page|this screen|this report|on screen|on my screen|currently open|looking at|why does this|what is this|what does this|showing here|this table|this figure|these numbers|bank reconciliation|reconciliation report)\b/i.test(
-    question,
-  );
+const SCREEN_STOPWORDS = new Set([
+  "what", "when", "where", "which", "this", "that", "these", "those", "with", "from", "have", "does",
+  "about", "your", "there", "their", "they", "them", "been", "were", "will", "would", "could", "should",
+  "show", "tell", "give", "much", "many", "some", "into", "more", "than", "then", "only", "also", "mean",
+  "means", "please", "help", "check", "find", "list", "total", "year", "last", "next", "books",
+]);
+
+function questionAsksAboutScreen(question: string, screenText: string): boolean {
+  if (
+    /\b(page|screen|report|currently open|looking at|why does this|what is this|what does this|showing here|this table|this figure|these numbers|on here|listed here|above|below|reconciliation)\b/i.test(
+      question,
+    )
+  ) {
+    return true;
+  }
+  const haystack = screenText.toLowerCase();
+  if (haystack.trim() === "") return false;
+  const words = question
+    .toLowerCase()
+    .split(/[^a-z0-9-]+/)
+    .filter((w) => w.length >= 4 && !SCREEN_STOPWORDS.has(w));
+  if (words.length === 0) return false;
+  let hits = 0;
+  for (const w of words) {
+    if (haystack.includes(w)) hits += 1;
+  }
+  return words.length === 1 ? hits === 1 : hits >= 2;
 }
 
 /**
@@ -719,6 +742,13 @@ export function buildBookSnapshotForQuestion(question: string): string {
     money: booksMoney,
     bankName: safeBankName,
   }, 12);
+
+  const screenCandidate = captureCurrentScreen(4_000);
+  const screenText = typeof screenCandidate["text"] === "string"
+    ? `${String(screenCandidate["title"] ?? "")}\n${screenCandidate["text"]}`
+    : "";
+  const includeScreen =
+    screenCandidate["shared"] === true && questionAsksAboutScreen(question, screenText);
 
   return JSON.stringify(
     {
@@ -743,7 +773,7 @@ export function buildBookSnapshotForQuestion(question: string): string {
                   : "app:page:contacts",
       })),
       matchingPagesAndSettings: navMatches,
-      ...(questionAsksAboutScreen(question) ? { currentScreen: captureCurrentScreen(4_000) } : {}),
+      ...(includeScreen ? { currentScreen: screenCandidate } : {}),
     },
     null,
     2,
