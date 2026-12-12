@@ -5489,6 +5489,18 @@ summary:focus-visible,
   border-top: 1px solid var(--border);
 }
 
+.ask-ai-screen-bar {
+  padding: 6px 14px 2px;
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+}
+.ask-ai-screen-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
 .ask-ai-form {
   display: flex;
   gap: 8px;

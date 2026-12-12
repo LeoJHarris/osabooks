@@ -126,6 +126,12 @@ export const ASK_AI_TOOLS: readonly AskToolDeclaration[] = [
       required: ["query"],
     },
   },
+  {
+    name: "get_current_screen",
+    description:
+      "Read the visible rendered text and tables from the page or report currently open in OsaBooks (such as Bank Reconciliation, Balance Sheet, GST return, Actions required, Depreciation, Lock-date exceptions, or Settings). Call this whenever the user asks about what is currently on screen.",
+    parameters: { type: "OBJECT", properties: {} },
+  },
 ];
 
 /** Today where the books are kept, not in UTC: before 1pm in New Zealand UTC is still on yesterday. */
@@ -579,6 +585,73 @@ export function findPagesAndSettings(query: string): NavItem[] {
   return scored.slice(0, 12).map((x) => x.item);
 }
 
+const UNSHARED_PAGES = new Set(["aisetup", "books"]);
+
+/**
+ * Capture the visible rendered text of the currently active OsaBooks page.
+ * Skips sensitive setup/account screens, masks full NZ bank account numbers,
+ * and caps length so huge tables never exhaust the user's token quota.
+ */
+function captureCurrentScreen(maxChars = 10_000): Record<string, unknown> {
+  const toggle = typeof document !== "undefined"
+    ? document.getElementById("ask-ai-share-screen")
+    : null;
+  if (toggle instanceof HTMLInputElement && !toggle.checked) {
+    return {
+      page: state.page,
+      shared: false,
+      reason: "Screen sharing is turned off in the Ask AI panel. The user can tick 'Share current screen' if they want you to read the active page.",
+    };
+  }
+  if (UNSHARED_PAGES.has(state.page)) {
+    return {
+      page: state.page,
+      shared: false,
+      reason: "Sensitive setup and account screens are not shared with AI.",
+    };
+  }
+  if (typeof document === "undefined") {
+    return { page: state.page, shared: false, reason: "No browser screen available." };
+  }
+  const active = document.querySelector<HTMLElement>("section.page:not([hidden])");
+  if (!active) {
+    return { page: state.page, shared: false, reason: "No active page found." };
+  }
+
+  const reportSelect = state.page === "reports"
+    ? document.querySelector<HTMLSelectElement>("#report-kind")
+    : null;
+  const yearSelect = state.page === "reports"
+    ? document.querySelector<HTMLSelectElement>("#report-year")
+    : null;
+
+  const raw = (active.innerText || active.textContent || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    // Mask full NZ bank account numbers (XX-XXXX-XXXXXXX-XX) if rendered in text.
+    .replace(/\b\d{2}-\d{4}-\d{7}-\d{2,3}\b/g, "[bank account]")
+    .trim();
+
+  const truncated = raw.length > maxChars;
+  const text = truncated ? `${raw.slice(0, maxChars)}\n…[truncated, showing first ${maxChars} characters]` : raw;
+
+  return {
+    page: state.page,
+    ...(reportSelect !== null
+      ? {
+          report: reportSelect.value,
+          reportLabel: reportSelect.selectedOptions[0]?.textContent?.trim() ?? reportSelect.value,
+        }
+      : {}),
+    ...(yearSelect !== null && yearSelect.value !== "" ? { year: yearSelect.value } : {}),
+    ...(state.entityFilter !== "" ? { entityFilter: state.entityFilter } : {}),
+    shared: true,
+    truncated,
+    text,
+  };
+}
+
 /** Execute one read-only Ask AI tool call and return a compact JSON string. */
 export function runAskAiTool(name: string, args: Record<string, unknown>): string {
   try {
@@ -599,6 +672,8 @@ export function runAskAiTool(name: string, args: Record<string, unknown>): strin
         const query = String(args["query"] ?? "");
         return JSON.stringify({ query, matches: findPagesAndSettings(query) });
       }
+      case "get_current_screen":
+        return JSON.stringify(captureCurrentScreen());
       default:
         return JSON.stringify({ error: `Unknown tool: ${name}` });
     }
@@ -624,7 +699,8 @@ export function askAiSystemPrompt(): string {
     "   - `[View bank line](app:tx:<id>)`",
     "   - `[Reconcile](app:page:reconcile)`",
     "4. For 'how do I…' or 'where is…' questions, call `find_pages_and_settings` first and include clickable links to the matching page or setting.",
-    "5. Keep tables and bullet lists compact so they read well inside a narrow side panel.",
+    "5. When the user asks about what is currently on screen ('this page', 'this report', 'why does this say…', or a screen like Bank Reconciliation), call `get_current_screen` to read the rendered page text.",
+    "6. Keep tables and bullet lists compact so they read well inside a narrow side panel.",
   ].join("\n");
 }
 
@@ -671,6 +747,7 @@ export function buildBookSnapshotForQuestion(question: string): string {
                   : "app:page:contacts",
       })),
       matchingPagesAndSettings: navMatches,
+      currentScreen: captureCurrentScreen(4_000),
     },
     null,
     2,

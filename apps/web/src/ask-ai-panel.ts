@@ -119,6 +119,8 @@ function toolLabel(name: string): string {
       return "GST summary";
     case "find_pages_and_settings":
       return "pages & settings";
+    case "get_current_screen":
+      return "current screen";
     default:
       return name;
   }
