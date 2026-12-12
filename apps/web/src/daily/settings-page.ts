@@ -558,6 +558,10 @@ function hereControls(name: string): HTMLElement | null {
       preview.alt = `${entity?.name ?? "Business"} logo`;
       preview.style.maxHeight = "3.5rem";
       preview.style.maxWidth = "12rem";
+      preview.style.width = "auto";
+      preview.style.height = "auto";
+      preview.style.objectFit = "contain";
+      preview.style.alignSelf = "flex-start";
       preview.style.display = "block";
       const change = document.createElement("button");
       change.type = "button";

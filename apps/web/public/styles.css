@@ -2068,6 +2068,7 @@ main:has(#page-check:not([hidden])) { max-width: none; }
 .entity-filter.not-here { display: none !important; }
 .settings-row { display: flex; gap: 0.8rem; align-items: flex-start; justify-content: space-between;
   padding: 0.55rem 0; border-top: 1px solid rgba(128,128,128,0.2); flex-wrap: wrap; }
+.settings-row[hidden], .settings-group[hidden] { display: none; }
 .settings-row > div:first-child { flex: 1 1 18rem; min-width: 0; }
 .settings-what { margin: 0.15rem 0 0; font-size: 0.85rem; color: var(--muted, #667); }
 .settings-go { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
@@ -3003,16 +3004,18 @@ a.import-subnav-link.active,
 }
 .menu-search-row {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   align-items: center;
 }
 .menu-search-row input {
   flex: 1 1 auto;
+  width: 0;
   min-width: 0;
 }
-.quick-add-btn {
-  flex: none;
-  padding: 5px 8px;
+.sidebar-nav button.quick-add-btn {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 5px 9px;
   font-size: 12px;
   font-weight: 600;
   border-radius: 6px;
@@ -3021,9 +3024,11 @@ a.import-subnav-link.active,
   color: #fff;
   cursor: pointer;
   white-space: nowrap;
+  justify-content: center;
 }
-.quick-add-btn:hover {
+.sidebar-nav button.quick-add-btn:hover {
   filter: brightness(1.08);
+  background: var(--accent);
 }
 .quick-add-menu {
   position: absolute;

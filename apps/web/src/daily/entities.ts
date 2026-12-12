@@ -1379,6 +1379,10 @@ export function renderEntities(): void {
       preview.alt = "Logo";
       preview.style.maxHeight = "3.5rem";
       preview.style.maxWidth = "12rem";
+      preview.style.width = "auto";
+      preview.style.height = "auto";
+      preview.style.objectFit = "contain";
+      preview.style.alignSelf = "flex-start";
       preview.style.display = "block";
       logoPick.hidden = true;
       const change = document.createElement("button");
