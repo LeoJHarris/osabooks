@@ -2151,9 +2151,10 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
 
         const openMailClient = (): void => {
           download(html, filename, "text/html;charset=utf-8");
-          window.location.href =
+          const url =
             `mailto:${encodeURIComponent(message.to.trim())}?subject=${encodeURIComponent(message.subject)}` +
             `&body=${encodeURIComponent(message.body)}`;
+          window.open(url, "_blank", "noopener");
         };
 
         if (canSendDirect && message.to.trim() !== "") {

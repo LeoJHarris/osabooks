@@ -187,7 +187,11 @@ export function sendStatement(
     pastdue: moneyByCurrency(owingByCurrency(lines.filter((l) => l.owing > 0 && (l.due ?? l.issued) < today()), booksCurrency()), booksCurrency()),
     payment: (supplier.payTo ?? "").trim(),
   });
-  window.location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(words.subject)}&body=${encodeURIComponent(words.body)}`;
+  window.open(
+    `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(words.subject)}&body=${encodeURIComponent(words.body)}`,
+    "_blank",
+    "noopener",
+  );
   return true;
 }
 

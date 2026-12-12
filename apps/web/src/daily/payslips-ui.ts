@@ -188,5 +188,9 @@ export async function emailPayslip(slip: Payslip, email: string): Promise<void> 
   }
   const subject = `Payslip for ${slip.periodStart} to ${slip.periodEnd}`;
   const body = payslipText(slip, booksMoney);
-  window.location.href = `mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  window.open(
+    `mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+    "_blank",
+    "noopener",
+  );
 }
