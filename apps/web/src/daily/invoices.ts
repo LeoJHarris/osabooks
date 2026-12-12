@@ -183,6 +183,144 @@ const RECEIPT_ACCOUNT_KEY = "nzosa.receiptAccount";
  * the money would arrive there as a line of its own and be counted twice --
  * and not a control, tax or prepaid account.
  */
+type EmailPreviewChoice = "send" | "mailto" | "cancel";
+
+/** Show a preview of the invoice email before sending or opening the user's mail program. */
+function previewInvoiceEmail(opts: {
+  fromLabel: string;
+  replyTo: string;
+  to: string;
+  subject: string;
+  body: string;
+  filename: string;
+  attachmentHtml: string;
+  canSendDirect: boolean;
+}): Promise<EmailPreviewChoice> {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "email-preview-dialog";
+
+    const head = document.createElement("div");
+    head.className = "email-preview-head";
+    const title = document.createElement("h3");
+    title.textContent = "Email preview";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "email-preview-close";
+    closeBtn.setAttribute("aria-label", "Close preview");
+    closeBtn.textContent = "\u00d7";
+    head.append(title, closeBtn);
+
+    const meta = document.createElement("dl");
+    meta.className = "email-preview-meta";
+    const addMeta = (label: string, value: string): void => {
+      if (value === "") return;
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      meta.append(dt, dd);
+    };
+    addMeta("From", opts.fromLabel);
+    if (opts.replyTo !== "") addMeta("Reply-To", opts.replyTo);
+    addMeta("To", opts.to !== "" ? opts.to : "(choose recipient in your mail program)");
+    addMeta("Subject", opts.subject);
+
+    const card = document.createElement("div");
+    card.className = "email-preview-card";
+    const logoSrc = opts.attachmentHtml.match(
+      /<img\s+class="logo"\s+src="(data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)"/i,
+    )?.[1];
+    if (logoSrc !== undefined && opts.canSendDirect) {
+      const logoWrap = document.createElement("div");
+      logoWrap.className = "email-preview-logo";
+      const img = document.createElement("img");
+      img.src = logoSrc;
+      img.alt = "Business logo";
+      logoWrap.append(img);
+      card.append(logoWrap);
+    }
+    const paragraphs = opts.body.split(/\r?\n\r?\n+/);
+    for (const para of paragraphs) {
+      const p = document.createElement("p");
+      const lines = para.split(/\r?\n/);
+      lines.forEach((line, idx) => {
+        if (idx > 0) p.append(document.createElement("br"));
+        p.append(document.createTextNode(line));
+      });
+      card.append(p);
+    }
+
+    const attachmentRow = document.createElement("div");
+    attachmentRow.className = "email-preview-attachment";
+    const fileLabel = document.createElement("span");
+    fileLabel.textContent = opts.canSendDirect
+      ? `Attachment: ${opts.filename}`
+      : `File to attach (downloaded): ${opts.filename}`;
+    const viewFile = document.createElement("button");
+    viewFile.type = "button";
+    viewFile.className = "ghost";
+    viewFile.textContent = "Preview invoice";
+    viewFile.addEventListener("click", () => {
+      const blob = new Blob([opts.attachmentHtml], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    });
+    attachmentRow.append(fileLabel, viewFile);
+
+    const actions = document.createElement("div");
+    actions.className = "email-preview-actions";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.textContent = "Cancel";
+    actions.append(cancelBtn);
+
+    let answered = false;
+    const finish = (choice: EmailPreviewChoice): void => {
+      if (answered) return;
+      answered = true;
+      dialog.close();
+      dialog.remove();
+      resolve(choice);
+    };
+
+    if (opts.canSendDirect && opts.to !== "") {
+      const mailtoBtn = document.createElement("button");
+      mailtoBtn.type = "button";
+      mailtoBtn.textContent = "Use my mail program";
+      mailtoBtn.addEventListener("click", () => finish("mailto"));
+      const sendBtn = document.createElement("button");
+      sendBtn.type = "button";
+      sendBtn.className = "primary";
+      sendBtn.textContent = "Send email";
+      sendBtn.addEventListener("click", () => finish("send"));
+      actions.append(mailtoBtn, sendBtn);
+    } else {
+      const mailtoBtn = document.createElement("button");
+      mailtoBtn.type = "button";
+      mailtoBtn.className = "primary";
+      mailtoBtn.textContent = "Open in mail program";
+      mailtoBtn.addEventListener("click", () => finish("mailto"));
+      actions.append(mailtoBtn);
+    }
+
+    closeBtn.addEventListener("click", () => finish("cancel"));
+    cancelBtn.addEventListener("click", () => finish("cancel"));
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      finish("cancel");
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) finish("cancel");
+    });
+
+    dialog.append(head, meta, card, attachmentRow, actions);
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 /**
  * A key naming one email send, for the server to recognise a repeat: a digest
  * of what is sent and to whom, and the quarter-hour it was asked for in.
@@ -2157,62 +2295,64 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
           window.open(url, "_blank", "noopener");
         };
 
-        if (canSendDirect && message.to.trim() !== "") {
-          void (async () => {
-            const sendNow = await askOnPage(
-              `Send ${invoice.number || "this invoice"} to ${message.to.trim()} directly by email?`,
-              "Send email",
-              "Use my mail program",
-            );
-            if (!sendNow) {
-              openMailClient();
+        void (async () => {
+          const choice = await previewInvoiceEmail({
+            fromLabel: canSendDirect ? `${supplier.name} via OsaBooks` : "Your mail program",
+            replyTo: (supplier.email ?? "").trim(),
+            to: message.to.trim(),
+            subject: message.subject,
+            body: message.body,
+            filename,
+            attachmentHtml: html,
+            canSendDirect,
+          });
+          if (choice === "cancel") return;
+          if (choice === "mailto") {
+            openMailClient();
+            return;
+          }
+          mail.disabled = true;
+          // The same email -- these books, this invoice, this address, these
+          // words -- asked for again within fifteen minutes is the same send:
+          // a retry after an answer that never arrived is not sent twice.
+          // A new key on every click, as before, never matched anything.
+          const idempotencyKey = await sameSendKey([
+            openCloudBookId(),
+            `${invoice.kind ?? "sale"}:${invoice.number}`,
+            message.to.trim().toLowerCase(),
+            message.subject,
+            message.body,
+            html,
+          ]);
+          try {
+            const res = await callFunction<{ sent?: boolean; error?: string }>("send-invoice", {
+              book: openCloudBookId(),
+              to: message.to.trim(),
+              replyTo: (supplier.email ?? "").trim(),
+              fromName: supplier.name,
+              subject: message.subject,
+              text: message.body,
+              html,
+              filename,
+              documentKey: `${invoice.kind ?? "sale"}:${invoice.number}`,
+              idempotencyKey,
+            });
+            if (res?.sent === true) {
+              await tellOnPage(`Sent ${invoice.number || "invoice"} to ${message.to.trim()}.`);
               return;
             }
-            mail.disabled = true;
-            // The same email -- these books, this invoice, this address, these
-            // words -- asked for again within fifteen minutes is the same send:
-            // a retry after an answer that never arrived is not sent twice.
-            // A new key on every click, as before, never matched anything.
-            const idempotencyKey = await sameSendKey([
-              openCloudBookId(),
-              `${invoice.kind ?? "sale"}:${invoice.number}`,
-              message.to.trim().toLowerCase(),
-              message.subject,
-              message.body,
-              html,
-            ]);
-            try {
-              const res = await callFunction<{ sent?: boolean; error?: string }>("send-invoice", {
-                book: openCloudBookId(),
-                to: message.to.trim(),
-                replyTo: (supplier.email ?? "").trim(),
-                fromName: supplier.name,
-                subject: message.subject,
-                text: message.body,
-                html,
-                filename,
-                documentKey: `${invoice.kind ?? "sale"}:${invoice.number}`,
-                idempotencyKey,
-              });
-              if (res?.sent === true) {
-                await tellOnPage(`Sent ${invoice.number || "invoice"} to ${message.to.trim()}.`);
-                return;
-              }
-              throw new Error(res?.error ?? "Email could not be sent.");
-            } catch (err) {
-              const fallback = await askOnPage(
-                `${err instanceof Error ? err.message : "Could not send directly."}\n\nOpen in your own mail program instead?`,
-                "Open mail program",
-                "Cancel",
-              );
-              if (fallback) openMailClient();
-            } finally {
-              mail.disabled = false;
-            }
-          })();
-          return;
-        }
-        openMailClient();
+            throw new Error(res?.error ?? "Email could not be sent.");
+          } catch (err) {
+            const fallback = await askOnPage(
+              `${err instanceof Error ? err.message : "Could not send directly."}\n\nOpen in your own mail program instead?`,
+              "Open mail program",
+              "Cancel",
+            );
+            if (fallback) openMailClient();
+          } finally {
+            mail.disabled = false;
+          }
+        })();
       });
     }
     td.append(mail);
