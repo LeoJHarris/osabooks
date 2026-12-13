@@ -196,15 +196,15 @@ export function sendStatement(
 }
 
 /** The wording of the three emails, each editable, with what each blank stands for. */
-function openWordingEditor(): void {
+export function openWordingEditor(onSaved?: () => void): void {
   const box = document.createElement("dialog");
   box.className = "ask-on-page payment-file-view";
   const heading = document.createElement("h3");
-  heading.textContent = "What the emails say";
+  heading.textContent = "Email templates";
   const intro = document.createElement("p");
   intro.className = "payment-file-said";
   intro.textContent =
-    "Each opens in your own mail program, with the document saved to attach. A word in braces is filled in for each customer; " +
+    "Used when emailing invoices, statements, and reminders. A word in braces is filled in for each customer; " +
     "a line whose blank has nothing to fill it is left out.";
   box.append(heading, intro);
   const kinds: [WordingKind, string][] = [
@@ -289,6 +289,7 @@ function openWordingEditor(): void {
       state.persistent = await saveLedger(state.ledger);
       await record("emailWording", "Changed what the emails say", before, next);
       finish();
+      onSaved?.();
     })();
   });
   document.body.append(box);

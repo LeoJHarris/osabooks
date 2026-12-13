@@ -4,6 +4,7 @@ import { moduleOn } from "../modules.js";
 import { creditOnAccountSection, usedInPart } from "./credit-ui.js";
 import { attachmentsControl } from "./attachments-ui.js";
 import { openQuickEntry } from "./quick-entry.js";
+import { openWordingEditor } from "./contacts-page.js";
 import { cardPaymentSaid, checkCardPayments, checkCardPaymentsButton, closePayLink, payLinkFor, stripeConnected } from "./stripe-ui.js";
 import { COMMON_CURRENCIES } from "./currencies-page.js";
 import { giveDocument, heldJobs, jobChoices } from "./jobs-page.js";
@@ -185,7 +186,13 @@ const RECEIPT_ACCOUNT_KEY = "nzosa.receiptAccount";
  */
 type EmailPreviewChoice = "send" | "mailto" | "cancel";
 
-/** Show a preview of the invoice email before sending or opening the user's mail program. */
+interface EmailPreviewResult {
+  choice: EmailPreviewChoice;
+  subject: string;
+  body: string;
+}
+
+/** Show a preview of the invoice email (with inline & template editing) before sending. */
 function previewInvoiceEmail(opts: {
   fromLabel: string;
   replyTo: string;
@@ -195,8 +202,13 @@ function previewInvoiceEmail(opts: {
   filename: string;
   attachmentHtml: string;
   canSendDirect: boolean;
-}): Promise<EmailPreviewChoice> {
+  rebuildFromTemplate: () => { subject: string; body: string };
+}): Promise<EmailPreviewResult> {
   return new Promise((resolve) => {
+    let currentSubject = opts.subject;
+    let currentBody = opts.body;
+    let editing = false;
+
     const dialog = document.createElement("dialog");
     dialog.className = "email-preview-dialog";
 
@@ -204,52 +216,116 @@ function previewInvoiceEmail(opts: {
     head.className = "email-preview-head";
     const title = document.createElement("h3");
     title.textContent = "Email preview";
+    const headRight = document.createElement("div");
+    headRight.className = "email-preview-head-actions";
+    const editToggle = document.createElement("button");
+    editToggle.type = "button";
+    editToggle.className = "ghost";
+    editToggle.textContent = "Edit text";
+    const templateBtn = document.createElement("button");
+    templateBtn.type = "button";
+    templateBtn.className = "ghost";
+    templateBtn.textContent = "Edit template";
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "email-preview-close";
     closeBtn.setAttribute("aria-label", "Close preview");
     closeBtn.textContent = "\u00d7";
-    head.append(title, closeBtn);
+    headRight.append(editToggle, templateBtn, closeBtn);
+    head.append(title, headRight);
 
     const meta = document.createElement("dl");
     meta.className = "email-preview-meta";
-    const addMeta = (label: string, value: string): void => {
-      if (value === "") return;
+    const subjectDd = document.createElement("dd");
+    const addMeta = (label: string, value: string, ddEl?: HTMLElement): void => {
+      if (value === "" && ddEl === undefined) return;
       const dt = document.createElement("dt");
       dt.textContent = label;
-      const dd = document.createElement("dd");
+      const dd = ddEl ?? document.createElement("dd");
       dd.textContent = value;
       meta.append(dt, dd);
     };
     addMeta("From", opts.fromLabel);
     if (opts.replyTo !== "") addMeta("Reply-To", opts.replyTo);
     addMeta("To", opts.to !== "" ? opts.to : "(choose recipient in your mail program)");
-    addMeta("Subject", opts.subject);
+    addMeta("Subject", currentSubject, subjectDd);
 
     const card = document.createElement("div");
     card.className = "email-preview-card";
     const logoSrc = opts.attachmentHtml.match(
       /<img\s+class="logo"\s+src="(data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)"/i,
     )?.[1];
-    if (logoSrc !== undefined && opts.canSendDirect) {
-      const logoWrap = document.createElement("div");
-      logoWrap.className = "email-preview-logo";
-      const img = document.createElement("img");
-      img.src = logoSrc;
-      img.alt = "Business logo";
-      logoWrap.append(img);
-      card.append(logoWrap);
-    }
-    const paragraphs = opts.body.split(/\r?\n\r?\n+/);
-    for (const para of paragraphs) {
-      const p = document.createElement("p");
-      const lines = para.split(/\r?\n/);
-      lines.forEach((line, idx) => {
-        if (idx > 0) p.append(document.createElement("br"));
-        p.append(document.createTextNode(line));
+
+    const renderPreviewCard = (): void => {
+      subjectDd.textContent = currentSubject;
+      card.textContent = "";
+      if (logoSrc !== undefined && opts.canSendDirect) {
+        const logoWrap = document.createElement("div");
+        logoWrap.className = "email-preview-logo";
+        const img = document.createElement("img");
+        img.src = logoSrc;
+        img.alt = "Business logo";
+        logoWrap.append(img);
+        card.append(logoWrap);
+      }
+      const paragraphs = currentBody.split(/\r?\n\r?\n+/);
+      for (const para of paragraphs) {
+        const p = document.createElement("p");
+        const lines = para.split(/\r?\n/);
+        lines.forEach((line, idx) => {
+          if (idx > 0) p.append(document.createElement("br"));
+          p.append(document.createTextNode(line));
+        });
+        card.append(p);
+      }
+    };
+
+    const editorWrap = document.createElement("div");
+    editorWrap.className = "email-preview-editor";
+    editorWrap.hidden = true;
+    const subjLabel = document.createElement("label");
+    subjLabel.textContent = "Subject";
+    const subjInput = document.createElement("input");
+    subjInput.type = "text";
+    subjInput.value = currentSubject;
+    subjLabel.append(subjInput);
+    const bodyLabel = document.createElement("label");
+    bodyLabel.textContent = "Message";
+    const bodyInput = document.createElement("textarea");
+    bodyInput.rows = 8;
+    bodyInput.value = currentBody;
+    bodyLabel.append(bodyInput);
+    editorWrap.append(subjLabel, bodyLabel);
+
+    subjInput.addEventListener("input", () => {
+      currentSubject = subjInput.value;
+      subjectDd.textContent = currentSubject;
+    });
+    bodyInput.addEventListener("input", () => {
+      currentBody = bodyInput.value;
+    });
+
+    editToggle.addEventListener("click", () => {
+      editing = !editing;
+      editorWrap.hidden = !editing;
+      card.hidden = editing;
+      editToggle.textContent = editing ? "Preview" : "Edit text";
+      if (!editing) renderPreviewCard();
+      else bodyInput.focus();
+    });
+
+    templateBtn.addEventListener("click", () => {
+      openWordingEditor(() => {
+        const updated = opts.rebuildFromTemplate();
+        currentSubject = updated.subject;
+        currentBody = updated.body;
+        subjInput.value = currentSubject;
+        bodyInput.value = currentBody;
+        renderPreviewCard();
       });
-      card.append(p);
-    }
+    });
+
+    renderPreviewCard();
 
     const attachmentRow = document.createElement("div");
     attachmentRow.className = "email-preview-attachment";
@@ -282,7 +358,7 @@ function previewInvoiceEmail(opts: {
       answered = true;
       dialog.close();
       dialog.remove();
-      resolve(choice);
+      resolve({ choice, subject: currentSubject.trim() || opts.subject, body: currentBody });
     };
 
     if (opts.canSendDirect && opts.to !== "") {
@@ -315,7 +391,7 @@ function previewInvoiceEmail(opts: {
       if (event.target === dialog) finish("cancel");
     });
 
-    dialog.append(head, meta, card, attachmentRow, actions);
+    dialog.append(head, meta, card, editorWrap, attachmentRow, actions);
     document.body.append(dialog);
     dialog.showModal();
   });
@@ -2263,10 +2339,9 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
           supplier,
           { ...documentOptions(), ...(isEstimate(invoice) ? { title: quoteWord(), dueLabel: "Valid until" } : {}) },
         );
-        // The books' own wording, where they have changed it.
-        const own = state.ledger.emailWording?.invoice;
-        const message =
-          own === undefined
+        const buildMessage = (): { to: string; subject: string; body: string } => {
+          const own = state.ledger.emailWording?.invoice;
+          return own === undefined
             ? standard
             : {
                 to: standard.to,
@@ -2286,17 +2361,19 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
                   message: invoice.message ?? "",
                 }),
               };
+        };
+        const message = buildMessage();
 
-        const openMailClient = (): void => {
+        const openMailClient = (subject: string, body: string): void => {
           download(html, filename, "text/html;charset=utf-8");
           const url =
-            `mailto:${encodeURIComponent(message.to.trim())}?subject=${encodeURIComponent(message.subject)}` +
-            `&body=${encodeURIComponent(message.body)}`;
+            `mailto:${encodeURIComponent(message.to.trim())}?subject=${encodeURIComponent(subject)}` +
+            `&body=${encodeURIComponent(body)}`;
           window.open(url, "_blank", "noopener");
         };
 
         void (async () => {
-          const choice = await previewInvoiceEmail({
+          const preview = await previewInvoiceEmail({
             fromLabel: canSendDirect ? `${supplier.name} via OsaBooks` : "Your mail program",
             replyTo: (supplier.email ?? "").trim(),
             to: message.to.trim(),
@@ -2305,10 +2382,11 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
             filename,
             attachmentHtml: html,
             canSendDirect,
+            rebuildFromTemplate: buildMessage,
           });
-          if (choice === "cancel") return;
-          if (choice === "mailto") {
-            openMailClient();
+          if (preview.choice === "cancel") return;
+          if (preview.choice === "mailto") {
+            openMailClient(preview.subject, preview.body);
             return;
           }
           mail.disabled = true;
@@ -2320,8 +2398,8 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
             openCloudBookId(),
             `${invoice.kind ?? "sale"}:${invoice.number}`,
             message.to.trim().toLowerCase(),
-            message.subject,
-            message.body,
+            preview.subject,
+            preview.body,
             html,
           ]);
           try {
@@ -2330,8 +2408,8 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
               to: message.to.trim(),
               replyTo: (supplier.email ?? "").trim(),
               fromName: supplier.name,
-              subject: message.subject,
-              text: message.body,
+              subject: preview.subject,
+              text: preview.body,
               html,
               filename,
               documentKey: `${invoice.kind ?? "sale"}:${invoice.number}`,
@@ -2348,7 +2426,7 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
               "Open mail program",
               "Cancel",
             );
-            if (fallback) openMailClient();
+            if (fallback) openMailClient(preview.subject, preview.body);
           } finally {
             mail.disabled = false;
           }
