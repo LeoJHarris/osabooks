@@ -104,11 +104,13 @@ Deno.serve(async (request: Request) => {
   const action = String(body.action ?? "");
   if (book === "") return reply({ error: "which books?" }, 400);
 
-  // Seeing whether Wise is connected is for anybody in these books; changing
-  // it, or reading from Wise, is for the people who write to them.
-  const roles = action === "status" ? ["owner", "bookkeeper", "accountant"] : ["owner", "bookkeeper"];
+  // Reading or changing Wise integration state is for book writers only
+  // (owners, bookkeepers, accountants via has_role), and never on deleted books.
+  const roles = ["owner", "bookkeeper"];
   const allowed = await asCaller(jwt, "has_role", { book, roles });
   if (allowed !== true) return reply({ error: "not your books" }, 403);
+  const live = await asCaller(jwt, "book_live", { book });
+  if (live !== true) return reply({ error: "these books have been deleted" }, 410);
 
   try {
     if (action === "status") {

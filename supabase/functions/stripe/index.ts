@@ -258,6 +258,8 @@ Deno.serve(async (request: Request) => {
         : ["owner", "bookkeeper"];
   const allowed = await asCaller(jwt, "has_role", { book, roles });
   if (allowed !== true) return reply({ error: "not allowed for these books" }, 403);
+  const live = await asCaller(jwt, "book_live", { book });
+  if (live !== true) return reply({ error: "these books have been deleted" }, 410);
 
   try {
     if (action === "status") {
