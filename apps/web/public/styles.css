@@ -2109,6 +2109,8 @@ main:has(#page-check:not([hidden])) { max-width: none; }
    the books' (who can see them, backup), which follow the list. */
 details.two-factor { margin: 0.4rem 0 1rem; font-size: 0.9rem; }
 details.two-factor > summary { cursor: pointer; font-weight: 600; }
+.two-factor-qr { display: block; margin: 0.75rem 0; padding: 12px; width: 204px; height: 204px;
+  box-sizing: border-box; background: #ffffff; border-radius: 8px; }
 /* Panels of a page (the Books page): each part on a faint background of its
    own, tinted from the theme so they hold in dark mode too, so where one part
    ends and the next begins shows at a glance. */
