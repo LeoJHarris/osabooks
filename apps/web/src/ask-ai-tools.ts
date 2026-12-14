@@ -587,12 +587,78 @@ export function findPagesAndSettings(query: string): NavItem[] {
 
 const UNSHARED_PAGES = new Set(["aisetup", "books"]);
 
+const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "DATALIST", "SVG", "TEMPLATE"]);
+const BLOCK_TAGS = new Set([
+  "TR", "P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "SECTION", "ARTICLE", "HEADER", "FOOTER", "DT", "DD", "SUMMARY",
+]);
+
+/**
+ * Extract clean visible text from a DOM subtree without dumping unselected
+ * <select> options (which previously bloated tables like IR10 and hid which
+ * box was actually selected on each row).
+ */
+function extractVisibleScreenText(root: HTMLElement): string {
+  const out: string[] = [];
+  const walk = (node: Node): void => {
+    if (node.nodeType === 3 /* TEXT_NODE */) {
+      const t = (node.textContent ?? "").replace(/\s+/g, " ");
+      if (t.trim() !== "") out.push(t);
+      return;
+    }
+    if (!(node instanceof HTMLElement)) return;
+    const tag = node.tagName;
+    if (SKIP_TAGS.has(tag) || node.hidden) return;
+    if (typeof window !== "undefined" && window.getComputedStyle(node).display === "none") return;
+
+    if (tag === "BR") {
+      out.push("\n");
+      return;
+    }
+    if (node instanceof HTMLSelectElement) {
+      const selected = node.selectedOptions[0]?.textContent?.trim() ?? node.value;
+      if (selected !== "") out.push(` ${selected} `);
+      return;
+    }
+    if (node instanceof HTMLInputElement) {
+      const type = node.type.toLowerCase();
+      if (type === "hidden" || type === "password" || type === "file") return;
+      if (type === "checkbox" || type === "radio") {
+        out.push(node.checked ? " [checked] " : " [unchecked] ");
+        return;
+      }
+      if (node.value.trim() !== "") out.push(` ${node.value.trim()} `);
+      return;
+    }
+    if (node instanceof HTMLTextAreaElement) {
+      if (node.value.trim() !== "") out.push(` ${node.value.trim()} `);
+      return;
+    }
+
+    const isCell = tag === "TD" || tag === "TH";
+    const isBlock = BLOCK_TAGS.has(tag);
+    if (isBlock) out.push("\n");
+    for (const child of node.childNodes) walk(child);
+    if (isCell) out.push("\t");
+    else if (isBlock) out.push("\n");
+  };
+  walk(root);
+  return out
+    .join("")
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\t+/g, " | ")
+    .replace(/[ ]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /**
  * Capture the visible rendered text of the currently active OsaBooks page.
  * Skips sensitive setup/account screens, masks full NZ bank account numbers,
  * and caps length so huge tables never exhaust the user's token quota.
  */
-function captureCurrentScreen(maxChars = 10_000): Record<string, unknown> {
+function captureCurrentScreen(maxChars = 18_000): Record<string, unknown> {
   if (UNSHARED_PAGES.has(state.page)) {
     return {
       page: state.page,
@@ -615,10 +681,7 @@ function captureCurrentScreen(maxChars = 10_000): Record<string, unknown> {
     ? document.querySelector<HTMLSelectElement>("#report-year")
     : null;
 
-  const raw = (active.innerText || active.textContent || "")
-    .replace(/\r\n/g, "\n")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
+  const raw = extractVisibleScreenText(active)
     // Mask full NZ bank account numbers (XX-XXXX-XXXXXXX-XX) if rendered in text.
     .replace(/\b\d{2}-\d{4}-\d{7}-\d{2,3}\b/g, "[bank account]")
     .trim();
@@ -743,7 +806,7 @@ export function buildBookSnapshotForQuestion(question: string): string {
     bankName: safeBankName,
   }, 12);
 
-  const screenCandidate = captureCurrentScreen(4_000);
+  const screenCandidate = captureCurrentScreen(16_000);
   const screenText = typeof screenCandidate["text"] === "string"
     ? `${String(screenCandidate["title"] ?? "")}\n${screenCandidate["text"]}`
     : "";
