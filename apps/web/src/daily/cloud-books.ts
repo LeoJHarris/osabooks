@@ -412,20 +412,24 @@ async function booksList(body: HTMLElement, email: string): Promise<void> {
   account.append(who);
   body.append(account);
 
-  // Arrived from a password reset link: ask for the new password immediately.
-  if (passwordRecoveryPending()) {
-    account.append(passwordUpdateBox(true));
-  }
-
   // Signed in, but this account has an authenticator and has not given its
-  // code: nothing opens until it does, so the code is all this page asks for.
-  // The list would otherwise read "no books yet", which is not true.
+  // code: nothing opens (and Supabase requires AAL2 before updating a password),
+  // so ask for the authenticator code first.
   const askFor = await codeAskedFor();
   if (askFor !== null) {
+    if (passwordRecoveryPending()) {
+      account.append(note("Enter your authenticator code first, then choose your new password."));
+    }
     account.append(askFor);
     const waiting = await booksWaitingForCode();
     if (waiting !== null) account.append(waiting);
     return;
+  }
+
+  // Arrived from a password reset link (and AAL2 is satisfied if MFA is enabled):
+  // ask for the new password immediately.
+  if (passwordRecoveryPending()) {
+    account.append(passwordUpdateBox(true));
   }
 
   // This account's own two-factor sign-in, under who is signed in: it is the

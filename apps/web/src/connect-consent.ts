@@ -8,6 +8,7 @@ import {
   signedIn,
   signedInWithCode,
   takeAuthError,
+  wireCloudIdleTimeout,
 } from "./cloud.js";
 import { codeAskedFor } from "./daily/two-factor-ui.js";
 import { knownApp, returnHost } from "@nzosa/core";
@@ -34,6 +35,7 @@ export async function connectInterrupts(): Promise<boolean> {
   screen.className = "connect-screen";
   document.body.textContent = "";
   document.body.append(screen);
+  wireCloudIdleTimeout(() => location.reload());
   await draw(screen, id);
   return true;
 }

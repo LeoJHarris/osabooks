@@ -24,6 +24,7 @@ import {
   signOut,
   signUp,
   signedInWithCode,
+  wireCloudIdleTimeout,
 } from "../cloud.js";
 import { cloudConfigured } from "../cloud-config.js";
 import { codeAskedFor, twoFactorSettings } from "../daily/two-factor-ui.js";
@@ -866,6 +867,14 @@ $("portal-signout").addEventListener("click", () => {
     selectedBookId = null;
     renderAuth();
   });
+});
+
+wireCloudIdleTimeout((reason) => {
+  employers = [];
+  payload = null;
+  selectedBookId = null;
+  setStatus(reason, true);
+  renderAuth();
 });
 
 sessionFromUrl();
