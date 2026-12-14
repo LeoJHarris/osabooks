@@ -2,18 +2,23 @@ import { countryChoices, defaultCountry, rememberNewBooksCountry } from "../new-
 import { ownProjectPanel } from "./own-project.js";
 import { cloudConfigured } from "../cloud-config.js";
 import {
+  clearPasswordRecovery,
   couldNotStart,
   createBook,
   currentSession,
   googleOffered,
   listBooks,
+  passwordRecoveryPending,
+  requestPasswordReset,
   signIn,
   signInWithGoogle,
   takeAuthError,
   signOut,
   renameBook,
   signUp,
+  updatePassword,
 } from "../cloud.js";
+import { reloadOnto } from "../reload-onto.js";
 import { backupTools, buildBackup, restoredName } from "../backup.js";
 import { renderMembers } from "./cloud-members.js";
 import { booksWaitingForCode, codeAskedFor, twoFactorSettings } from "./two-factor-ui.js";
@@ -84,12 +89,18 @@ function signInForm(body: HTMLElement): void {
   make.type = "button";
   make.textContent = "Create an account";
 
+  const forgot = document.createElement("button");
+  forgot.type = "button";
+  forgot.className = "link-button";
+  forgot.textContent = "Forgot password?";
+
   const said = document.createElement("p");
   said.className = "cloud-said";
 
   const working = (on: boolean, what: string): void => {
     enter.disabled = on;
     make.disabled = on;
+    forgot.disabled = on;
     if (on) say(said, what);
   };
 
@@ -98,9 +109,8 @@ function signInForm(body: HTMLElement): void {
     working(true, "Signing in…");
     void signIn(email.value.trim(), password.value).then((result) => {
       if (result.ok) {
-        // Everything on screen belongs to the books that were open, so the
-        // honest thing is to start again rather than repaint around it.
-        location.reload();
+        // Reload onto Books so if two-factor sign-in is enabled, the code prompt appears immediately.
+        reloadOnto("books");
         return;
       }
       working(false, "");
@@ -128,11 +138,32 @@ function signInForm(body: HTMLElement): void {
         );
         return;
       }
-      location.reload();
+      reloadOnto("books");
     });
   });
 
-  form.append(emailLabel, passwordLabel, enter, make);
+  forgot.addEventListener("click", () => {
+    const addr = email.value.trim();
+    if (addr === "" || !addr.includes("@")) {
+      say(said, "Enter your email address above first, then click Forgot password.", true);
+      email.focus();
+      return;
+    }
+    working(true, "Sending password reset link…");
+    void requestPasswordReset(addr).then((result) => {
+      working(false, "");
+      if (!result.ok) {
+        say(said, result.why, true);
+        return;
+      }
+      say(
+        said,
+        `If an account exists for ${addr}, a password reset link has been sent. Open the link in that email to choose a new password.`,
+      );
+    });
+  });
+
+  form.append(emailLabel, passwordLabel, enter, make, forgot);
 
   // Google first when the project offers it: no password to make or forget.
   const google = document.createElement("div");
@@ -291,6 +322,74 @@ async function deletedSets(body: HTMLElement): Promise<void> {
   body.append(fold);
 }
 
+/** Set a new password (open immediately after a recovery link, or collapsible under Account). */
+function passwordUpdateBox(recovery: boolean): HTMLElement {
+  const details = document.createElement("details");
+  details.className = "two-factor";
+  details.open = recovery;
+  const summary = document.createElement("summary");
+  summary.textContent = recovery ? "Choose a new password" : "Change password";
+  details.append(summary);
+
+  const form = document.createElement("form");
+  form.className = "cloud-form";
+  const next = document.createElement("input");
+  next.type = "password";
+  next.autocomplete = "new-password";
+  next.placeholder = "At least 10 characters";
+  next.required = true;
+  next.minLength = 10;
+  const nextLabel = document.createElement("label");
+  nextLabel.append("New password", next);
+
+  const again = document.createElement("input");
+  again.type = "password";
+  again.autocomplete = "new-password";
+  again.placeholder = "Repeat new password";
+  again.required = true;
+  again.minLength = 10;
+  const againLabel = document.createElement("label");
+  againLabel.append("Confirm password", again);
+
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.className = "primary";
+  save.textContent = "Update password";
+
+  const said = document.createElement("p");
+  said.className = "cloud-said";
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (next.value.length < 10) {
+      say(said, "Use a password of at least 10 characters.", true);
+      return;
+    }
+    if (next.value !== again.value) {
+      say(said, "The two passwords do not match.", true);
+      again.focus();
+      return;
+    }
+    save.disabled = true;
+    say(said, "Updating password…");
+    void updatePassword(next.value).then((result) => {
+      save.disabled = false;
+      if (!result.ok) {
+        say(said, result.why, true);
+        return;
+      }
+      clearPasswordRecovery();
+      next.value = "";
+      again.value = "";
+      say(said, "Password updated.");
+    });
+  });
+
+  form.append(nextLabel, againLabel, save);
+  details.append(form, said);
+  return details;
+}
+
 async function booksList(body: HTMLElement, email: string): Promise<void> {
   const who = document.createElement("p");
   who.className = "cloud-who";
@@ -313,6 +412,11 @@ async function booksList(body: HTMLElement, email: string): Promise<void> {
   account.append(who);
   body.append(account);
 
+  // Arrived from a password reset link: ask for the new password immediately.
+  if (passwordRecoveryPending()) {
+    account.append(passwordUpdateBox(true));
+  }
+
   // Signed in, but this account has an authenticator and has not given its
   // code: nothing opens until it does, so the code is all this page asks for.
   // The list would otherwise read "no books yet", which is not true.
@@ -330,6 +434,9 @@ async function booksList(body: HTMLElement, email: string): Promise<void> {
   if (twoFactor !== null) {
     if (twoFactor instanceof HTMLDetailsElement) twoFactor.open = true;
     account.append(twoFactor);
+  }
+  if (!passwordRecoveryPending()) {
+    account.append(passwordUpdateBox(false));
   }
 
   const mine = pageSection("Your books on the server", "books");

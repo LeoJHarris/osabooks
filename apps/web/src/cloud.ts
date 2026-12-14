@@ -187,6 +187,48 @@ export async function signIn(
   return { ok: true };
 }
 
+const RECOVERY_PENDING = "nzosa:password-recovery";
+
+/** Whether the user just arrived from a password reset email link and should pick a new password. */
+export function passwordRecoveryPending(): boolean {
+  try {
+    return sessionStorage.getItem(RECOVERY_PENDING) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function clearPasswordRecovery(): void {
+  try {
+    sessionStorage.removeItem(RECOVERY_PENDING);
+  } catch {
+    // sessionStorage unavailable
+  }
+}
+
+/** Send a password reset link to the given email address. */
+export async function requestPasswordReset(
+  email: string,
+): Promise<{ ok: true } | { ok: false; why: string }> {
+  const back = encodeURIComponent(location.href.split("#")[0] ?? location.href);
+  const reply = await auth(`recover?redirect_to=${back}`, { email });
+  const problem = reply.error_description ?? reply.msg ?? reply.message;
+  if (problem !== undefined) return { ok: false, why: problem };
+  return { ok: true };
+}
+
+/** Update the currently signed-in account's password (after recovery or from account settings). */
+export async function updatePassword(
+  password: string,
+): Promise<{ ok: true } | { ok: false; why: string }> {
+  const { status, reply } = await authAs("PUT", "user", { password });
+  if (status === 200) {
+    clearPasswordRecovery();
+    return { ok: true };
+  }
+  return { ok: false, why: said(reply, "Could not update the password.") };
+}
+
 /**
  * Making an account.
  *
@@ -311,6 +353,13 @@ export async function sessionFromUrl(): Promise<boolean> {
       refreshToken,
       expiresAt: Math.floor(Date.now() / 1000) + Number(params.get("expires_in") ?? 3600),
     });
+    if (params.get("type") === "recovery") {
+      try {
+        sessionStorage.setItem(RECOVERY_PENDING, "1");
+      } catch {
+        // sessionStorage unavailable
+      }
+    }
     return true;
   } catch {
     return false;
@@ -459,6 +508,7 @@ export async function signOut(): Promise<void> {
       // them all.
     }
   }
+  clearPasswordRecovery();
   remember(null);
 }
 
@@ -1025,7 +1075,7 @@ export function signedInWithCode(): boolean {
   return (claimsOf(held.accessToken) as { aal?: string }).aal === "aal2";
 }
 
-async function authAs(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<{ status: number; reply: Record<string, unknown> }> {
+async function authAs(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<{ status: number; reply: Record<string, unknown> }> {
   const token = await freshToken();
   if (token === null) return { status: 401, reply: { msg: "Not signed in." } };
   try {

@@ -24,6 +24,7 @@ import { isPersistedGl } from "../posted-gl.js";
 import { activeEntries, cashBasisFromPosted, formatJournalNumber } from "@nzosa/core";
 import {
   recordFiledReturn,
+  saveEntities,
   confirmedVarianceInput,
   varianceInput,
   accountsFor,
@@ -3870,6 +3871,75 @@ function renderGstReturn(body: HTMLElement, year: number): void {
       whose.append(button);
     }
     body.append(whose);
+  }
+
+  // --- amber setup banner when GST number is missing so filing readiness is immediately visible ---
+  const gstNumberCheck = filer !== undefined ? filer.gstNumber : filers.length > 0 ? undefined : entity?.gstNumber;
+  if (booksCountry().id === "nz" && (gstNumberCheck ?? "").trim() === "" && (filer !== undefined || (filers.length === 0 && entity !== undefined))) {
+    const banner = document.createElement("div");
+    banner.className = "gst-setup-banner";
+    banner.setAttribute("role", "alert");
+    const msg = document.createElement("p");
+    msg.className = "gst-setup-banner-title";
+    msg.textContent =
+      filer !== undefined
+        ? `GST number not set for ${filer.owner} — add it in Entities & accounts to file their share with Inland Revenue.`
+        : "GST number not set — add your GST / IRD number (and NZBN if applicable) to file with Inland Revenue.";
+    banner.append(msg);
+
+    const row = document.createElement("form");
+    row.className = "gst-setup-banner-form";
+    if (filer === undefined && entity !== undefined) {
+      const gstInput = document.createElement("input");
+      gstInput.type = "text";
+      gstInput.placeholder = "GST / IRD number (e.g. 123-456-789)";
+      gstInput.value = entity.gstNumber ?? "";
+      gstInput.setAttribute("aria-label", "GST or IRD number");
+
+      const nzbnInput = document.createElement("input");
+      nzbnInput.type = "text";
+      nzbnInput.placeholder = "NZBN (optional, e.g. 9429041234567)";
+      nzbnInput.value = entity.nzbn ?? "";
+      nzbnInput.setAttribute("aria-label", "NZBN");
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "submit";
+      saveBtn.className = "primary";
+      saveBtn.textContent = "Save";
+
+      row.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const gstVal = gstInput.value.trim();
+        const nzbnVal = nzbnInput.value.trim();
+        if (gstVal === "" && nzbnVal === "") {
+          gstInput.focus();
+          return;
+        }
+        saveBtn.disabled = true;
+        const live = state.ledger.entities ?? emptyEntityModel();
+        void saveEntities({
+          ...live,
+          entities: live.entities.map((e) => {
+            if (e.id !== entity.id) return e;
+            const next = { ...e };
+            if (gstVal === "") delete next.gstNumber;
+            else next.gstNumber = gstVal;
+            if (nzbnVal === "") delete next.nzbn;
+            else next.nzbn = nzbnVal;
+            return next;
+          }),
+        }).then(() => redraw("reports"));
+      });
+      row.append(gstInput, nzbnInput, saveBtn);
+    }
+
+    const goEntities = document.createElement("button");
+    goEntities.type = "button";
+    goEntities.textContent = "Entities & accounts →";
+    goEntities.addEventListener("click", () => showPage("entities"));
+    row.append(goEntities);
+    banner.append(row);
+    body.append(banner);
   }
 
   // --- the heading: whose, which period, when, and which way the money goes ---

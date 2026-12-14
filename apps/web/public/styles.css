@@ -2111,6 +2111,30 @@ details.two-factor { margin: 0.4rem 0 1rem; font-size: 0.9rem; }
 details.two-factor > summary { cursor: pointer; font-weight: 600; }
 .two-factor-qr { display: block; margin: 0.75rem 0; padding: 12px; width: 204px; height: 204px;
   box-sizing: border-box; background: #ffffff; border-radius: 8px; }
+.gst-setup-banner {
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius);
+  border: 1px solid #d97706;
+  border-left: 4px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+}
+.gst-setup-banner-title {
+  margin: 0 0 0.6rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.gst-setup-banner-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.gst-setup-banner-form input {
+  padding: 0.35rem 0.55rem;
+  font-size: 0.9rem;
+  min-width: 14rem;
+}
 /* Panels of a page (the Books page): each part on a faint background of its
    own, tinted from the theme so they hold in dark mode too, so where one part
    ends and the next begins shows at a glance. */

@@ -7,7 +7,8 @@ import { watchForSuggestions } from "./suggested-inbox.js";
 import { redraw, registerPages, showPage } from "./app.js";
 import type { PageName } from "./app.js";
 import { pageAfterReload, reloadOnto } from "./reload-onto.js";
-import { wireCloudIdleTimeout } from "./cloud.js";
+import { authenticators, currentSession, passwordRecoveryPending, signedInWithCode, wireCloudIdleTimeout } from "./cloud.js";
+import { twoFactorOffered } from "./daily/two-factor-ui.js";
 import { applyModules } from "./modules.js";
 import {
   dismissLoading,
@@ -569,6 +570,18 @@ async function init(): Promise<void> {
         `${refused.name} did not open. If you use two-factor sign-in, give the code from your authenticator app ` +
         "on the Books page; otherwise your access to these books may have ended.";
       state.page = "books";
+    }
+
+    // Arrived from a password reset link, or signed in with an authenticator
+    // whose 2FA code has not been entered yet: go straight to Books so the
+    // prompt is immediately visible.
+    if (passwordRecoveryPending()) {
+      state.page = "books";
+    } else if (currentSession() !== null && !signedInWithCode() && twoFactorOffered()) {
+      const mine = await authenticators();
+      if (mine !== null && mine.some((a) => a.verified)) {
+        state.page = "books";
+      }
     }
 
     // The copy left at an old address (moved.ts): nothing kept in this
