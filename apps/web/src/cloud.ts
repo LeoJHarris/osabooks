@@ -49,11 +49,22 @@ let session: CloudSession | null = null;
 // anybody did every morning. It is this browser's alone: the refresh token is
 // no more powerful than being signed in already, and the alternative --
 // holding it only in memory -- trades a real annoyance for no real gain.
+const SESSION_STARTED_KEY = "nzosa:session-started";
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
+
 function remember(next: CloudSession | null): void {
   session = next;
   try {
-    if (next === null) localStorage.removeItem(SESSION_KEY);
-    else localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+    if (next === null) {
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(SESSION_STARTED_KEY);
+    } else {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+      if (localStorage.getItem(SESSION_STARTED_KEY) === null) {
+        localStorage.setItem(SESSION_STARTED_KEY, String(Date.now()));
+      }
+    }
   } catch {
     // A browser that refuses storage still works; it just asks again later.
   }
@@ -415,6 +426,57 @@ export async function signOut(): Promise<void> {
     }
   }
   remember(null);
+}
+
+/**
+ * Enforce idle session timeout (30 min) and maximum session lifetime (12 hours)
+ * for signed-in cloud sessions (IRD OSF REQ.07 & REQ.08). Local/desktop/demo
+ * sessions without a cloud sign-in are unaffected.
+ */
+export function wireCloudIdleTimeout(onTimedOut: (reason: string) => void): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  let lastActivity = Date.now();
+  let signingOut = false;
+
+  const touch = (): void => {
+    lastActivity = Date.now();
+  };
+  for (const event of ["pointerdown", "keydown", "scroll", "touchstart"] as const) {
+    window.addEventListener(event, touch, { passive: true });
+  }
+
+  const check = (): void => {
+    if (signingOut || currentSession() === null) return;
+    const now = Date.now();
+    let startedAt = now;
+    try {
+      const raw = localStorage.getItem(SESSION_STARTED_KEY);
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed > 0) startedAt = parsed;
+      } else {
+        localStorage.setItem(SESSION_STARTED_KEY, String(now));
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+
+    let reason: string | null = null;
+    if (now - lastActivity >= IDLE_TIMEOUT_MS) {
+      reason = "Signed out after 30 minutes of inactivity. Sign in again to continue.";
+    } else if (now - startedAt >= MAX_SESSION_MS) {
+      reason = "Your sign-in session reached 12 hours. Sign in again to continue.";
+    }
+    if (reason === null) return;
+
+    signingOut = true;
+    void signOut().finally(() => onTimedOut(reason!));
+  };
+
+  setInterval(check, 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") check();
+  });
 }
 
 /**

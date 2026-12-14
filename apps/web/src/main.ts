@@ -6,7 +6,8 @@ import { INBOX_FRESH_HOURS, readMorning, restoreMorning } from "./nightly.js";
 import { watchForSuggestions } from "./suggested-inbox.js";
 import { redraw, registerPages, showPage } from "./app.js";
 import type { PageName } from "./app.js";
-import { pageAfterReload } from "./reload-onto.js";
+import { pageAfterReload, reloadOnto } from "./reload-onto.js";
+import { wireCloudIdleTimeout } from "./cloud.js";
 import { applyModules } from "./modules.js";
 import {
   dismissLoading,
@@ -633,6 +634,7 @@ function wireUp(): void {
   wireMenu();
   wireAskAi();
   wireNumberPad();
+  wireCloudIdleTimeout((reason) => reloadOnto("books", reason));
 
   // Leaving while a save is still on its way: a tick on Reconcile moves on
   // before the server has answered, so closing or reloading straight after
