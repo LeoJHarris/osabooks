@@ -12,6 +12,7 @@
 //   4. OsaBooks for Windows               -- a published release with every app change
 //   5. OsaBooks Pro for Windows           -- the same, in osabooks-pro-releases
 //   6. server functions                   -- none changed since they were last deployed
+//      and the filing service (filing-1)  -- running the last Pro commit that changed it
 //
 // Reads only: it fetches, asks GitHub and git, and changes nothing. Run from
 // either checkout; the other is found beside it (or OSABOOKS_OPEN_DIR /
@@ -218,6 +219,33 @@ windows("OsaBooks Pro for Windows", "hidicker/osabooks-pro-releases", PRO, proHe
     const names = [...new Set(changed.map((f) => f.split("/functions/")[1]?.split("/")[0]).filter(Boolean))];
     if (names.length === 0) say(true, place, `nothing changed since the last deploy (${since.slice(0, 10)})`);
     else say(false, place, `changed since the last deploy (${since.slice(0, 10)}): ${names.join(", ")}. Each needs the owner's approval to deploy`);
+  }
+}
+
+// 6, continued. The filing service on filing-1: the commit it runs, which
+// its /health answer carries (written by pro/filing/deploy.sh), against the
+// last Pro commit that changed what it runs.
+{
+  const place = "filing service (filing.osabooks.app)";
+  const FILING = ["pro/filing", "packages/core/src"];
+  let running = null;
+  try {
+    const response = await fetch(`https://filing.osabooks.app/health?nc=${Date.now()}`, { cache: "no-store" });
+    if (response.ok) running = response.headers.get("x-osabooks-version");
+  } catch {
+    // Said below.
+  }
+  const head = proOrigin || proHead;
+  const last = git(PRO, "log", "-1", "--format=%h", head, "--", ...FILING);
+  if (running === null || running === "" || running === "unknown") {
+    unknown(place, "it did not say which commit it runs (deployed before it could, or not answering)");
+  } else if (!contains(PRO, running, head) && running !== short(head)) {
+    unknown(place, `runs ${running}, which osabooks-pro's main does not have`);
+  } else if (last === "" || contains(PRO, last, running)) {
+    say(true, place, `runs ${running}`);
+  } else {
+    const missing = commitsTouching(PRO, `${running}..${head}`, FILING);
+    say(false, place, `runs ${running}; ${plural(missing.length, "commit")} since change it${sample(missing)}. In osabooks-pro: npm run build, then bash pro/filing/deploy.sh`);
   }
 }
 
