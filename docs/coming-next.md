@@ -64,8 +64,7 @@ not listed, open an issue on GitHub.
 
 - **Undoing a merge of two accounts** in full, with everything it moved.
 - **US business meals**, half deductible.
-- **One-click Lender / Bank Pack PDF**, bundling a 2-year comparative P&L,
-  Balance Sheet, aged receivables/payables, 12-month cashflow/budget, and
-  GST/tax summary for bank or loan applications.
+- **Personal budgeting**, under Personal & Personal Rentals.
+- **Granular per-feature AI opt-out toggles** in Settings (categorisation, receipt scanning, Ask AI, summaries).
 - **Multilingual UI** (Chinese, Korean, Hindi, Tagalog, Vietnamese) for
-  non-English-first small business owners.
+  non-English-first business owners.
