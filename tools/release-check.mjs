@@ -180,9 +180,13 @@ function windows(place, repo, dir, head) {
     return;
   }
   // The tag is in the open repo for its own program; Pro's releases live in a
-  // repository with no source, so its date is what can be compared.
+  // repository with no source, so its date is what can be compared. Not Pro's
+  // own tags: the Pro checkout fetches the open repo's, and a Pro release
+  // named like an OsaBooks for Windows one (both v2026.12.16) was measured
+  // from the open repo's commit, so every Pro-only commit counted as missing.
   let missing;
   try {
+    if (repo !== "hidicker/osabooks") throw new Error("compared by date");
     git(dir, "rev-parse", "-q", "--verify", `refs/tags/${published.tagName}`);
     missing = commitsTouching(dir, `${published.tagName}..${head}`, SHIPPED);
   } catch {
