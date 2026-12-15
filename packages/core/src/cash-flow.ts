@@ -83,35 +83,25 @@ export interface CashFlowOptions {
   opening?: { asAt: string; accounts: Readonly<Record<string, Cents>> };
 }
 
-/** The heading a coded line goes under, from its explicit detailType, type, and name. */
-export function cashFlowActivity(type: string | null, name = "", detailType?: AccountDetailType): CashFlowActivity {
-  if (detailType !== undefined) {
-    if (detailType === "loan_payable" || detailType === "shareholder_current" || detailType === "owner_drawings" || detailType === "owner_capital") {
-      return "financing";
-    }
-    if (detailType === "loan_receivable" || detailType === "accumulated_depreciation") {
-      return "investing";
-    }
-    if (detailType === "depreciation_expense" || detailType === "gst_control" || detailType === "transfers_in_transit") {
-      return "operating";
-    }
+/**
+ * The heading a coded line goes under: from the account's confirmed sub-type,
+ * and otherwise its type alone. Never from its name (P4): what a name says is
+ * offered once as a suggestion for the person to confirm (suggestDetailType),
+ * and an account nobody has confirmed is counted and said on the report.
+ * `_name` is kept so callers need not change.
+ */
+export function cashFlowActivity(type: string | null, _name = "", detailType?: AccountDetailType): CashFlowActivity {
+  if (detailType === "loan_payable" || detailType === "shareholder_current" || detailType === "owner_drawings" || detailType === "owner_capital") {
+    return "financing";
   }
-  const t = (type ?? "").trim().toLowerCase();
-  const n = name.toLowerCase();
-  // Drawings are the owner's money even in a chart that types them an expense.
-  if (/drawings|funds introduced|dividends? paid/.test(n)) return "financing";
-  // Income and expenses are operating whatever they are called: "Mortgage
-  // interest" is interest paid, not the mortgage, and went under financing.
-  if (isProfitAndLossType(t)) {
+  if (detailType === "loan_receivable" || detailType === "accumulated_depreciation") {
+    return "investing";
+  }
+  if (detailType === "depreciation_expense" || detailType === "gst_control" || detailType === "transfers_in_transit") {
     return "operating";
   }
-  // The name first where it says more than the type: a "Loan" filed as a
-  // current liability is borrowing, and "Owner Drawings" is the owner's money
-  // whatever type it was given.
-  if (/\bloans?\b|mortgage|borrow|hire purchase|finance lease/.test(n)) {
-    return /\bloan to\b|advance to/.test(n) ? "investing" : "financing";
-  }
-  if (/drawings|funds introduced|capital|shareholder|current account|owner|dividends? paid/.test(n)) return "financing";
+  const t = (type ?? "").trim().toLowerCase();
+  if (isProfitAndLossType(t)) return "operating";
   if (/^(fixed asset|non-?current asset)$/.test(t)) return "investing";
   if (/^(non-?current liability|term liability|liability|equity|retained earnings)$/.test(t)) return "financing";
   return "operating";
@@ -317,7 +307,7 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
       if (detailType === "gst_control" || isGstControlCode(line.accountCode)) {
         label = "GST collected / paid";
         activity = "operating";
-      } else if (detailType === "transfers_in_transit" || /in transit/i.test(line.accountName) || line.accountCode === "899") {
+      } else if (detailType === "transfers_in_transit") {
         label = "Transfers in transit";
         activity = "operating";
       } else if (loans.has(line.accountCode)) {
@@ -361,11 +351,6 @@ export function cashFlowFromJournals(options: GlCashFlowOptions): CashFlowStatem
     closingCash: (openingCash + netChange) as Cents,
     openingKnown,
   };
-}
-
-/** Whether a fixed-asset contra account represents accumulated depreciation/amortisation. */
-function isAccumulatedDepreciation(name: string): boolean {
-  return /accumulated\s+(depreciation|amorti[sz]ation)|accum\.?\s*dep|depreciation\s+provision/i.test(name);
 }
 
 /**
@@ -452,7 +437,7 @@ export function indirectCashFlowFromJournals(options: GlCashFlowOptions): CashFl
         addBucket(workingCapital, "wc", "Change in GST", cashImpact);
         continue;
       }
-      if (detailType === "transfers_in_transit" || /in transit/i.test(line.accountName) || line.accountCode === "899") {
+      if (detailType === "transfers_in_transit") {
         addBucket(workingCapital, "wc", "Change in Transfers in transit", cashImpact);
         continue;
       }
@@ -473,7 +458,7 @@ export function indirectCashFlowFromJournals(options: GlCashFlowOptions): CashFl
 
       if (isProfitAndLossType(type ?? "") && activity === "operating") {
         netProfit += cashImpact;
-      } else if (detailType === "accumulated_depreciation" || (activity === "investing" && isAccumulatedDepreciation(label))) {
+      } else if (detailType === "accumulated_depreciation") {
         depreciationAddBack += cashImpact;
       } else if (activity === "operating") {
         addBucket(workingCapital, "wc", `Change in ${label}`, cashImpact);

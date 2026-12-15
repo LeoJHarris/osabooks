@@ -97,6 +97,7 @@ export type EventKind =
   | "stockAdjustments"
   /** One account in the chart. `id` is its code and name. */
   | "chart"
+  | "chartSubTypes"
   /** Entities, their owners and their account assignments, whole. */
   | "entities"
   /** Which invoice a receipt settles. `id` is the transaction. */
@@ -708,6 +709,19 @@ export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger 
       }
       return { ...ledger, chart };
     }
+    case "chartSubTypes": {
+      // Sub-types confirmed together: each account named in `before` gets the
+      // sub-type it had back, and nothing else about it or any other moves.
+      const was = new Map(((event.before ?? []) as Account[]).map((a) => [`${a.code}|${a.name}`, a.detailType]));
+      const chart = (ledger.chart ?? []).map((a) => {
+        const key = `${a.code}|${a.name}`;
+        if (!was.has(key)) return a;
+        const detailType = was.get(key);
+        const { detailType: _drop, ...rest } = a;
+        return detailType === undefined ? rest : { ...rest, detailType };
+      });
+      return { ...ledger, chart };
+    }
     case "entities":
       return { ...ledger, entities: event.before as EntityModel };
     case "taxExtras":
@@ -896,6 +910,7 @@ export const KIND_LABELS: Record<EventKind, string> = {
   coding: "Coding",
   split: "Split",
   chart: "Chart of accounts",
+  chartSubTypes: "Account sub-types",
   contacts: "Customers and vendors",
   reconciliation: "Bank statement reconciled",
   budgets: "Budgets",

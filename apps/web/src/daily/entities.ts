@@ -1,4 +1,5 @@
-import { canonicalType, detailTypesForAccountType, parseAccountDetailType } from "@nzosa/core";
+import { type AccountDetailType, canonicalType, detailTypeLabel, detailTypesForAccountType, parseAccountDetailType, suggestDetailType } from "@nzosa/core";
+import { subTypeReview } from "./subtype-review.js";
 import { needsAttentionSection } from "./needs-attention.js";
 import { isIncomeType, isProfitAndLossType, placeOfType } from "@nzosa/core";
 import { moduleOn } from "../modules.js";
@@ -1540,6 +1541,10 @@ export function renderEntities(): void {
   saveChart.title = "The chart as a spreadsheet, in Xero's layout with this app's columns after";
   saveChart.addEventListener("click", () => download(formatChartOfAccounts(state.chart), "chart-of-accounts.csv", "text/csv"));
   body.append(actionsRow(tidy, load, loadInput, saveChart));
+  // Sub-types nobody has confirmed yet, straight after a chart is loaded and
+  // until each has been: suggested, to confirm all at once or one by one.
+  const review = subTypeReview();
+  if (review !== null) body.append(review);
 
   // Search / filter input for the Chart of Accounts table.
   const searchBar = document.createElement("div");
@@ -1638,16 +1643,21 @@ export function renderEntities(): void {
     });
     typeCell.append(typeSelect);
     const detailChoices = detailTypesForAccountType(account.type);
-    if (detailChoices.length > 0 || account.detailType !== undefined) {
+    {
       const detailSelect = document.createElement("select");
       detailSelect.className = "account-detail-select";
       detailSelect.setAttribute("aria-label", `Sub-type of ${accountSaid}`);
-      detailSelect.title = "Optional sub-type for Cash Flow, Fixed Assets, and Tax";
-      const standard = document.createElement("option");
-      standard.value = "";
-      standard.textContent = "Standard";
-      standard.selected = account.detailType === undefined;
-      detailSelect.append(standard);
+      detailSelect.title = "Sub-type for Cash Flow, Fixed Assets, and Tax";
+      // Not yet confirmed: said, not shown as Standard, which is itself a choice.
+      if (account.detailType === undefined) {
+        const unset = document.createElement("option");
+        unset.value = "";
+        unset.textContent = `Not confirmed (suggested: ${detailTypeLabel(suggestDetailType(account))})`;
+        unset.selected = true;
+        unset.disabled = true;
+        detailSelect.append(unset);
+        detailSelect.classList.add("type-unset");
+      }
       for (const choice of detailChoices) {
         const opt = document.createElement("option");
         opt.value = choice.value;
@@ -1663,6 +1673,7 @@ export function renderEntities(): void {
         detailSelect.append(extra);
       }
       detailSelect.addEventListener("change", () => {
+        if (detailSelect.value === "") return;
         void setAccountDetailType(account, detailSelect.value);
       });
       typeCell.append(detailSelect);
@@ -2098,6 +2109,31 @@ function addAccountForm(model: EntityModel, accountRows: readonly { label: strin
   name.type = "text";
   name.placeholder = "e.g. Entertainment - Non deductible";
 
+  // Every account has a sub-type: suggested from the type, code and name as
+  // they are typed, until the person picks one themselves.
+  const subType = document.createElement("select");
+  let subTypePicked = false;
+  subType.addEventListener("change", () => {
+    subTypePicked = true;
+  });
+  const fillSubTypes = (): void => {
+    const keep = subTypePicked ? subType.value : "";
+    const choices = detailTypesForAccountType(type.value);
+    const suggested = suggestDetailType({ code: code.value, name: name.value, type: type.value });
+    subType.textContent = "";
+    for (const choice of choices) {
+      const option = document.createElement("option");
+      option.value = choice.value;
+      option.textContent = choice.label;
+      subType.append(option);
+    }
+    subType.value = keep !== "" && choices.some((c) => c.value === keep) ? keep : suggested;
+  };
+  type.addEventListener("change", fillSubTypes);
+  code.addEventListener("input", fillSubTypes);
+  name.addEventListener("input", fillSubTypes);
+  fillSubTypes();
+
   const gst = document.createElement("select");
   for (const [value, caption] of [
     ["15", `${gstPercent()}% — GST charged or claimed`],
@@ -2193,6 +2229,7 @@ function addAccountForm(model: EntityModel, accountRows: readonly { label: strin
     field("Type", type, typeHint),
     field("Code", code, codeHint),
     field("Name", name),
+    field("Sub-type", subType),
     gstField,
     entityField,
   );
@@ -2222,7 +2259,7 @@ function addAccountForm(model: EntityModel, accountRows: readonly { label: strin
     }
     add.disabled = true;
     void addChartAccount(
-      { code: code.value.trim(), name: name.value.trim(), type: type.value, label },
+      { code: code.value.trim(), name: name.value.trim(), type: type.value, label, detailType: parseAccountDetailType(subType.value) ?? "standard" },
       type.value === "Bank" ? "" : gst.value,
       type.value === "Bank" ? "" : entity.value,
     ).then(() => {
@@ -2242,11 +2279,11 @@ function actionsRow(...buttons: HTMLElement[]): HTMLElement {
 
 /** Put a new account in the chart with its GST treatment and entity, as one change. */
 async function addChartAccount(
-  made: { code: string; name: string; type: string; label: string },
+  made: { code: string; name: string; type: string; label: string; detailType: AccountDetailType },
   rate: string,
   entityId: string,
 ): Promise<void> {
-  const account: Account = { code: made.code, name: made.name, type: made.type, taxCode: "", description: "" };
+  const account: Account = { code: made.code, name: made.name, type: made.type, detailType: made.detailType, taxCode: "", description: "" };
   const chart = [...state.chart, account];
   state.chart = chart;
   const model = state.ledger.entities ?? emptyEntityModel();
@@ -3092,7 +3129,7 @@ async function setAccountDetailType(account: Account, raw: string): Promise<void
   state.persistent = await savePart(state.ledger, "chart");
   await record(
     "chart",
-    `${account.code || account.name} sub-type set to ${detailType ?? "standard"}`,
+    `${account.code || account.name} sub-type set to ${detailType === undefined ? "not confirmed" : detailTypeLabel(detailType)}`,
     wasAccount,
     chart[index >= 0 ? index : chart.length - 1] ?? null,
     `${account.code}|${account.name}`,

@@ -56,6 +56,8 @@ test("GL Cash Flow (cashFlowFromJournals): separates GST, keeps Transfers in Tra
     period: { from: "2026-04-01", to: "2026-04-30" },
     banks: new Set(["bnz-1"]),
     typeOf: (c) => (c === "200" ? "Revenue" : "Liability"),
+    // Its confirmed sub-type says it is the transit account; its name does not.
+    detailTypeOf: (c) => (c === "899" ? "transfers_in_transit" : undefined),
     opening: { asAt: "2026-04-01", accounts: { "bnz-1": 10000 } },
   });
   assert.equal(cf.openingCash, 10000);

@@ -19,9 +19,14 @@ import type { GstSide, GstTreatment } from "./gst.js";
 /**
  * Structured sub-classification for accounts whose behaviour in Cash Flow,
  * Fixed Assets, or Tax depends on more than their top-level account type.
- * When set, it takes precedence over account-name heuristics.
+ *
+ * Every account is given one and a person confirms it: `standard` says
+ * "nothing special", so an account with none is one nobody has decided yet,
+ * not an ordinary one. Reports read only what was confirmed, never the
+ * account's name (P4); names only make the suggestion a person confirms.
  */
 export type AccountDetailType =
+  | "standard"
   | "accumulated_depreciation"
   | "depreciation_expense"
   | "non_deductible_expense"
@@ -34,6 +39,7 @@ export type AccountDetailType =
   | "transfers_in_transit";
 
 export const ACCOUNT_DETAIL_TYPES: readonly AccountDetailType[] = [
+  "standard",
   "accumulated_depreciation",
   "depreciation_expense",
   "non_deductible_expense",
@@ -53,10 +59,59 @@ export function parseAccountDetailType(raw: string): AccountDetailType | undefin
     : undefined;
 }
 
-/** Context-aware sub-type options relevant to a given top-level account type. */
+/** The sub-types an account of this type can have, "Standard" first. */
 export function detailTypesForAccountType(
   type: string,
 ): readonly { value: AccountDetailType; label: string }[] {
+  return [{ value: "standard", label: "Standard" }, ...specialDetailTypes(type)];
+}
+
+/** A sub-type's words, for a picker or History. */
+export function detailTypeLabel(detailType: AccountDetailType): string {
+  if (detailType === "standard") return "Standard";
+  for (const type of ["Fixed Asset", "Current Asset", "Current Liability", "Equity", "Expense"]) {
+    const found = specialDetailTypes(type).find((c) => c.value === detailType);
+    if (found) return found.label;
+  }
+  return detailType.replace(/_/g, " ");
+}
+
+/**
+ * The sub-type to suggest for an account: by its standard Xero code first,
+ * then by what its name says, and Standard otherwise. Only ever a suggestion
+ * for a person to confirm or change; nothing reads it as the answer.
+ */
+export function suggestDetailType(account: Pick<Account, "code" | "name" | "type">): AccountDetailType {
+  const allowed = new Set(specialDetailTypes(account.type).map((c) => c.value));
+  const ok = (d: AccountDetailType): AccountDetailType | undefined => (allowed.has(d) ? d : undefined);
+  const byCode = defaultDetailTypeForCode(account.code, account.type);
+  if (byCode !== undefined && allowed.has(byCode)) return byCode;
+  const n = account.name.toLowerCase();
+  const byName =
+    (/accumulated\s+(depreciation|amorti[sz]ation)|accum\.?\s*dep|depreciation\s+provision/.test(n) ? ok("accumulated_depreciation") : undefined) ??
+    (/depreciation|amorti[sz]ation/.test(n) ? ok("depreciation_expense") : undefined) ??
+    (/in transit|clearing/.test(n) || account.code.trim() === "899" ? ok("transfers_in_transit") : undefined) ??
+    (/\bgst\b|sales tax|\bvat\b/.test(n) ? ok("gst_control") : undefined) ??
+    (/\bloan to\b|advance to/.test(n) ? ok("loan_receivable") : undefined) ??
+    (/\bloans?\b|mortgage|borrow|hire purchase|finance lease/.test(n) ? ok("loan_payable") : undefined) ??
+    (/shareholder|current account/.test(n) ? ok("shareholder_current") : undefined) ??
+    (/drawings|dividends? paid/.test(n) ? ok("owner_drawings") : undefined) ??
+    (/funds introduced|capital/.test(n) ? ok("owner_capital") : undefined) ??
+    (/entertainment|non-?deductible|fines|penalt/.test(n) ? ok("non_deductible_expense") : undefined);
+  return byName ?? "standard";
+}
+
+/** Accounts whose sub-type nobody has confirmed yet: the ones to ask about. */
+export function accountsNeedingDetailType(chart: readonly Account[]): Account[] {
+  return chart.filter((a) => a.detailType === undefined && a.inactive !== true);
+}
+
+/** Charts this app ships: every account's sub-type is settled, so a blank is Standard. */
+export function withStandardDetailTypes(accounts: Account[]): Account[] {
+  return accounts.map((a) => (a.detailType === undefined ? { ...a, detailType: "standard" as const } : a));
+}
+
+function specialDetailTypes(type: string): readonly { value: AccountDetailType; label: string }[] {
   const canon = canonicalType(type);
   if (canon === "fixed asset" || canon === "non-current asset") {
     return [
@@ -212,7 +267,9 @@ export function parseChartOfAccounts(text: string): ChartImportResult {
   }
 
   const reader = new ColumnReader(header.columns);
-  const hasDetailColumn = header.columns.has("detail type");
+  // Asked through the reader, which spells headers its own way: the raw
+  // "detail type" never matched, so every chart was read as having none.
+  const hasDetailColumn = reader.has("Detail Type");
   const accounts: Account[] = [];
   const problems: { message: string; line: number }[] = [];
   const seen = new Set<string>();
@@ -245,8 +302,10 @@ export function parseChartOfAccounts(text: string): ChartImportResult {
     // type at all; a payable is a current liability.
     const given = cells.get("*Type");
     const type = given === "" && /payables?\b/i.test(name) ? "Current Liability" : given;
-    const explicitDetail = parseAccountDetailType(cells.get("Detail Type"));
-    const detailType = hasDetailColumn ? explicitDetail : (explicitDetail ?? defaultDetailTypeForCode(code, type));
+    // Only as the file says: a Xero export has no sub-types, and the ones its
+    // codes suggest are offered for a person to confirm (suggestDetailType),
+    // not filled in here unseen.
+    const detailType = hasDetailColumn ? parseAccountDetailType(cells.get("Detail Type")) : undefined;
     accounts.push({
       code,
       name,

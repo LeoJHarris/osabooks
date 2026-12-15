@@ -1,5 +1,5 @@
 import type { Account } from "./chart.js";
-import { parseChartOfAccounts } from "./chart.js";
+import { parseChartOfAccounts, withStandardDetailTypes } from "./chart.js";
 import { starterChart } from "./starter-chart.js";
 
 /**
@@ -154,8 +154,8 @@ const KR_CHART_CSV = `*Code,*Name,*Type,*Tax Code,Description,Detail Type
 
 /** The starter chart for a country: New Zealand's where the country has none. */
 export function starterChartFor(country: string): Account[] {
-  if (country === "au") return parseChartOfAccounts(AU_CHART_CSV).accounts;
-  if (country === "us") return parseChartOfAccounts(US_CHART_CSV).accounts;
-  if (country === "kr") return parseChartOfAccounts(KR_CHART_CSV).accounts;
+  if (country === "au") return withStandardDetailTypes(parseChartOfAccounts(AU_CHART_CSV).accounts);
+  if (country === "us") return withStandardDetailTypes(parseChartOfAccounts(US_CHART_CSV).accounts);
+  if (country === "kr") return withStandardDetailTypes(parseChartOfAccounts(KR_CHART_CSV).accounts);
   return starterChart();
 }

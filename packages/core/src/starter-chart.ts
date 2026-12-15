@@ -1,5 +1,5 @@
 import type { Account } from "./chart.js";
-import { parseChartOfAccounts } from "./chart.js";
+import { parseChartOfAccounts, withStandardDetailTypes } from "./chart.js";
 
 /**
  * The chart a new set of books starts with.
@@ -96,5 +96,5 @@ const STARTER_CHART_CSV = `*Code,*Name,*Type,*Tax Code,Description,GST Treatment
  * books rename an account in another.
  */
 export function starterChart(): Account[] {
-  return parseChartOfAccounts(STARTER_CHART_CSV).accounts;
+  return withStandardDetailTypes(parseChartOfAccounts(STARTER_CHART_CSV).accounts);
 }

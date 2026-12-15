@@ -16,7 +16,7 @@ const types = {
   "Rates - 420": "Expense",
   "GST - 820": "Current Liability",
   "Computer Equipment - 720": "Fixed Asset",
-  "Loan - 900": "Current Liability",
+  "Loan - 900": "Non-current Liability",
   "Owner Drawings - 980": "Equity",
 };
 
@@ -66,11 +66,18 @@ test("own transfers drop out, and the statement adds up from opening to closing 
   assert.equal(s.openingKnown, true);
 });
 
-test("a loan or drawings is financing whatever type it was given; money lent out is investing", () => {
-  assert.equal(cashFlowActivity("Current Liability", "Loan - 900"), "financing");
-  assert.equal(cashFlowActivity("Current Asset", "Loan to Tui Ridge"), "investing");
-  assert.equal(cashFlowActivity("Equity", "Owner Funds Introduced"), "financing");
-  assert.equal(cashFlowActivity("Expense", "Rates"), "operating");
+test("a loan or drawings is financing by its confirmed sub-type, whatever type it was given; money lent out is investing", () => {
+  assert.equal(cashFlowActivity("Current Liability", "Loan - 900", "loan_payable"), "financing");
+  assert.equal(cashFlowActivity("Current Asset", "Loan to Tui Ridge", "loan_receivable"), "investing");
+  assert.equal(cashFlowActivity("Equity", "Owner Funds Introduced", "owner_capital"), "financing");
+  assert.equal(cashFlowActivity("Expense", "Rates", "standard"), "operating");
+});
+
+test("a name alone moves nothing (P4): an unconfirmed or Standard account goes by its type", () => {
+  assert.equal(cashFlowActivity("Current Liability", "Loan - 900"), "operating");
+  assert.equal(cashFlowActivity("Current Liability", "Loan - 900", "standard"), "operating");
+  assert.equal(cashFlowActivity("Expense", "Owner Drawings"), "operating");
+  assert.equal(cashFlowActivity("Fixed Asset", "Accumulated Depreciation - Vehicles"), "investing");
 });
 
 test("interest is operating, even on a mortgage or a loan", () => {
@@ -78,7 +85,7 @@ test("interest is operating, even on a mortgage or a loan", () => {
   assert.equal(cashFlowActivity("Expense", "Mortgage interest"), "operating");
   assert.equal(cashFlowActivity("Overhead", "Interest on loan - 437RL"), "operating");
   assert.equal(cashFlowActivity("Revenue", "Interest on loan to Tui Ridge"), "operating");
-  assert.equal(cashFlowActivity("Expense", "Owner Drawings"), "financing");
+  assert.equal(cashFlowActivity("Expense", "Owner Drawings", "owner_drawings"), "financing");
 });
 
 test("a loan account is not cash: money moved to it is financing, by loan", () => {
@@ -168,6 +175,7 @@ test("indirect cash flow reconciles Net Profit + depreciation + working capital 
     banks: new Set(["bank1"]),
     typeOf: (c) => typeMap[c] ?? null,
     nameOf: (c) => nameMap[c] ?? c,
+    detailTypeOf: (c) => (c === "721" ? "accumulated_depreciation" : undefined),
     opening: { asAt: "2025-04-01", accounts: { bank1: 1000000 } },
   };
 
@@ -195,7 +203,7 @@ test("indirect cash flow reconciles Net Profit + depreciation + working capital 
   assert.equal(indirect.closingCash, 6750000);
 });
 
-test("detailType overrides account-name heuristics in Cash Flow and round-trips through default COAs", () => {
+test("detailType decides Cash Flow and round-trips through default COAs", () => {
   // Custom-named accounts without matching keywords
   assert.equal(cashFlowActivity("Current Liability", "ANZ Business Facility"), "operating");
   assert.equal(cashFlowActivity("Current Liability", "ANZ Business Facility", "loan_payable"), "financing");

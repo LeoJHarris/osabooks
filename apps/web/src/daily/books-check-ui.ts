@@ -12,6 +12,7 @@ import { postedJournals } from "../books.js";
 import { booksCountry, booksMoney } from "../country.js";
 import { state } from "../state.js";
 import { showOneLine } from "./reconcile-page.js";
+import { subTypesToConfirm } from "./subtype-review.js";
 
 let cached: {
   ledger: unknown;
@@ -91,20 +92,41 @@ export function booksCheckNow(): BooksCheckResult {
 export function booksCheckSection(): HTMLElement | null {
   if (state.ledger.transactions.length === 0) return null;
   const { findings, gstThresholds } = booksCheckNow();
-  if (findings.length === 0) return null;
+  const subTypes = subTypesToConfirm();
+  const count = findings.length + (subTypes > 0 ? 1 : 0);
+  if (count === 0) return null;
 
   const box = document.createElement("details");
   box.className = "needs-attention books-check";
-  box.open = findings.length <= 2;
+  box.open = count <= 2;
 
   const summary = document.createElement("summary");
   summary.textContent =
-    findings.length === 1
+    count === 1
       ? "Books check: 1 thing worth checking"
-      : `Books check: ${findings.length} things worth checking`;
+      : `Books check: ${count} things worth checking`;
   box.append(summary);
 
   const list = document.createElement("ul");
+  if (subTypes > 0) {
+    const li = document.createElement("li");
+    li.style.marginBottom = "0.65rem";
+    const title = document.createElement("strong");
+    title.textContent = subTypes === 1 ? "1 account's sub-type is not confirmed" : `${subTypes} accounts' sub-types are not confirmed`;
+    const detail = document.createElement("div");
+    detail.className = "field-hint";
+    detail.style.margin = "0.15rem 0 0.35rem";
+    detail.textContent =
+      "Each is suggested from the account's code and name. Until confirmed, the Cash Flow places these accounts by type alone, " +
+      "so depreciation, loans and transfers in transit can land in the wrong section.";
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "link-button";
+    go.textContent = "Confirm sub-types →";
+    go.addEventListener("click", () => showPage("entities"));
+    li.append(title, detail, go);
+    list.append(li);
+  }
   for (const finding of findings) {
     const li = document.createElement("li");
     li.style.marginBottom = "0.65rem";

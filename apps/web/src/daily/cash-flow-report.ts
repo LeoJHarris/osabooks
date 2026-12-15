@@ -1,4 +1,5 @@
 import { accountsForEditing, bankLabel, ledgerAccountFor, postedJournals } from "../books.js";
+import { subTypesNotice } from "./subtype-review.js";
 import { state } from "../state.js";
 import { note } from "../ui.js";
 import { accountEntityKey, canonicalType, cashFlowFromJournals, emptyEntityModel, indirectCashFlowFromJournals, isLoanBank } from "@nzosa/core";
@@ -162,6 +163,8 @@ export function renderCashFlow(body: HTMLElement, year: number, excludeAdjusting
   toggle.append(tick, " Month by month");
   toggleBar.append(toggle);
   body.append(toggleBar);
+  const unconfirmed = subTypesNotice("the cash flow");
+  if (unconfirmed !== null) body.append(unconfirmed);
 
   // After the switches, so the other source can still be chosen.
   if (statement === null) {

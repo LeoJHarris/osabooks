@@ -361,6 +361,10 @@ export function accountDecided(): (id: string) => boolean {
  * adds it. An asset, since the money is still yours while it travels.
  */
 export function transitAccount(chart: readonly Account[] = state.chart): { code: string; name: string } | null {
+  // The one confirmed as the transit account first; the name only where
+  // nobody has said which it is yet.
+  const confirmed = chart.find((a) => a.code.trim() !== "" && a.detailType === "transfers_in_transit" && a.inactive !== true);
+  if (confirmed !== undefined) return { code: confirmed.code.trim(), name: confirmed.name };
   const hit = chart.find(
     (a) =>
       a.code.trim() !== "" &&
