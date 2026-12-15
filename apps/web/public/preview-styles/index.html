@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>OsaBooks — UI &amp; Homepage Style Explorations</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13.5px/1.4 system-ui, -apple-system, sans-serif; background: #111; color: #f4f4f5; display: flex; flex-direction: column; height: 100vh; }
+  .bar { background: #18181b; border-bottom: 1px solid #2e2e34; padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .mode { display: inline-flex; background: #09090b; border: 1px solid #2e2e34; border-radius: 8px; padding: 3px; gap: 3px; }
+  .mode button { border: 0; background: transparent; color: #a1a1aa; padding: 6px 12px; border-radius: 6px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+  .mode button.on { background: #f97316; color: #fff; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+  .tab { border: 1px solid #32323a; background: #222228; color: #d4d4d8; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .tab:hover { border-color: #71717a; color: #fff; }
+  .tab.on { background: #fff; color: #09090b; border-color: #fff; }
+  .open-raw { color: #fb923c; text-decoration: none; font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+  iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="mode">
+    <button id="m-app" class="on" type="button">App UI (5)</button>
+    <button id="m-home" type="button">Homepage (5)</button>
+  </div>
+  <div id="tabs" class="tabs"></div>
+  <a id="open-raw" class="open-raw" href="app-1-warm-editorial.html" target="_blank" rel="noopener">Open full screen ↗</a>
+</div>
+<iframe id="frame" title="Style preview"></iframe>
+<script src="gallery.js" defer></script>
+</body>
+</html>

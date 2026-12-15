@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App Style 3 â€” Swiss Fintech Daylight (Stripe / Mercury)</title>
+<style>
+  :root {
+    --bg: #f6f9fc; --surface: #ffffff; --border: #e3e8ee; --ink: #0a2540;
+    --muted: #596778; --accent: #4f46e5; --accent-soft: #eef2ff; --green: #059669; --green-soft: #ecfdf5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+  aside { background: var(--surface); border-right: 1px solid var(--border); padding: 20px 16px; display: flex; flex-direction: column; gap: 18px; }
+  .brand { font-size: 18px; font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: 8px; }
+  .brand .dot { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
+  .brand small { font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 2px 7px; border-radius: 4px; }
+  nav { display: flex; flex-direction: column; gap: 3px; }
+  .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #8792a2; margin: 10px 8px 4px; }
+  nav a { text-decoration: none; color: var(--muted); padding: 7px 10px; border-radius: 7px; font-weight: 500; display: flex; justify-content: space-between; }
+  nav a:hover { background: var(--bg); color: var(--ink); }
+  nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .org { margin-top: auto; padding: 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; }
+  .org small { color: var(--muted); display: block; font-size: 11px; }
+
+  main { padding: 28px 36px; max-width: 1140px; width: 100%; }
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+  h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+  .btns { display: flex; gap: 10px; }
+  .btn { background: var(--surface); border: 1px solid var(--border); color: var(--ink); padding: 8px 14px; border-radius: 7px; font-weight: 600; font-size: 13px; box-shadow: 0 1px 2px rgba(10,37,64,.04); cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+  .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; box-shadow: 0 1px 3px rgba(10,37,64,.04); }
+  .metric small { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .metric strong { display: block; font-size: 24px; font-weight: 700; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+  .metric .up { font-size: 12px; font-weight: 600; color: var(--green); }
+
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 2px 6px rgba(10,37,64,.05); overflow: hidden; }
+  .panel-bar { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .tabs { display: flex; gap: 18px; font-size: 13.5px; font-weight: 600; }
+  .tabs span { color: var(--muted); padding-bottom: 4px; }
+  .tabs span.on { color: var(--accent); border-bottom: 2px solid var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 13px 20px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: #fafbfd; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--green-soft); color: var(--green); }
+  .tag.ai { background: var(--accent-soft); color: var(--accent); }
+  .act { background: var(--surface); border: 1px solid var(--border); color: var(--accent); border-radius: 6px; padding: 5px 12px; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+  .act:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><span class="dot"></span>OsaBooks <small>DIRECT</small></div>
+  <nav>
+    <div class="label">Daily</div>
+    <a href="#">Home &amp; Actions <span>3</span></a>
+    <a href="#" class="active">Reconcile <span>8</span></a>
+    <a href="#">Invoices</a>
+    <a href="#">Bills</a>
+    <div class="label">Accounting</div>
+    <a href="#">GST &amp; IRD Filing</a>
+    <a href="#">Reports</a>
+    <a href="#">Chart of Accounts</a>
+    <a href="#">Bank Reconciliation</a>
+  </nav>
+  <div class="org"><small>Entity</small><strong>Arrow Rock Trading Ltd</strong></div>
+</aside>
+<main>
+  <div class="header">
+    <h1>Bank Reconciliation Feed</h1>
+    <div class="btns">
+      <button class="btn">Ask AI</button>
+      <button class="btn">+ New</button>
+      <button class="btn primary">Confirm 6 ready</button>
+    </div>
+  </div>
+  <div class="cards">
+    <div class="metric"><small>Cash Position</small><strong>$23,940.35</strong><span class="up">â— BNZ Feed Synced</span></div>
+    <div class="metric"><small>Needs Review</small><strong>8</strong><span style="color:var(--accent);font-size:12px;font-weight:600">6 auto-suggested</span></div>
+    <div class="metric"><small>GST Return (Nov)</small><strong>$1,482.10</strong><span style="color:var(--muted);font-size:12px">Due 15 Jan 2027</span></div>
+    <div class="metric"><small>YTD Net Profit</small><strong>$18,420.00</strong><span class="up">â–² 14.2% vs prior yr</span></div>
+  </div>
+  <div class="panel">
+    <div class="panel-bar">
+      <div class="tabs"><span class="on">Unconfirmed (8)</span><span>Confirmed (915)</span><span>Transfers (50)</span></div>
+      <span style="font-size:12.5px;color:var(--muted)">BNZ 01 Â· NZD</span>
+    </div>
+    <table>
+      <thead><tr><th>Date</th><th>Counterparty</th><th>Account &amp; Tax</th><th class="num">Amount</th><th class="num">Status</th></tr></thead>
+      <tbody>
+        <tr><td>14 Dec</td><td><strong>Spark NZ Limited</strong><br><span style="color:var(--muted);font-size:12px">Monthly fibre &amp; mobile</span></td><td><span class="tag">489 Telephone &amp; Internet Â· 15%</span></td><td class="num">-$149.50</td><td class="num"><button class="act">Approve</button></td></tr>
+        <tr><td>13 Dec</td><td><strong>Stripe Payout #8841</strong><br><span style="color:var(--muted);font-size:12px">Matched INV-0412, INV-0413</span></td><td><span class="tag">200 Sales Â· Invoice match</span></td><td class="num" style="color:var(--green);font-weight:600">+$1,265.00</td><td class="num"><button class="act">Approve</button></td></tr>
+        <tr><td>12 Dec</td><td><strong>Z Energy Nelson</strong><br><span style="color:var(--muted);font-size:12px">EFTPOS Fuel</span></td><td><span class="tag ai">AI: 449 Motor Vehicle Â· 15%</span></td><td class="num">-$118.40</td><td class="num"><button class="act">Approve</button></td></tr>
+        <tr><td>11 Dec</td><td><strong>Bunnings Trade</strong><br><span style="color:var(--muted);font-size:12px">Workshop shelving</span></td><td><span class="tag ai">AI: 429 General Expenses Â· 15%</span></td><td class="num">-$342.00</td><td class="num"><button class="act">Approve</button></td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

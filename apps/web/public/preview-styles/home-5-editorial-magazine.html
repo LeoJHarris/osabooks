@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homepage Option 5 â€” Split Magazine Manifesto (Substack / FT)</title>
+<style>
+  :root { --bg: #f9f5ee; --ink: #111111; --muted: #55504a; --burgundy: #881337; --rule: #d8cfc1; --card: #fffdf9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16.5px/1.65 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); }
+  .split { display: grid; grid-template-columns: 44% 56%; min-height: 100vh; }
+  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+  .left { padding: 44px 42px; border-right: 1px solid var(--rule); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; }
+  @media (max-width: 900px) { .left { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--rule); } }
+  .brand { font-family: Georgia, serif; font-size: 24px; font-weight: 700; letter-spacing: -.01em; display: flex; justify-content: space-between; align-items: center; }
+  .brand span { font-family: system-ui; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; color: var(--burgundy); }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-size: clamp(40px, 4.5vw, 58px); line-height: 1.05; letter-spacing: -.02em; margin: 22px 0 18px; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0 0 28px; }
+  .ctas { display: flex; flex-direction: column; gap: 10px; max-width: 320px; }
+  .btn { padding: 13px 20px; border-radius: 6px; font-weight: 700; text-decoration: none; text-align: center; border: 1px solid var(--ink); color: var(--ink); background: transparent; font-size: 15px; }
+  .btn.solid { background: var(--burgundy); border-color: var(--burgundy); color: #fff; }
+  .foot-meta { font-size: 13px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 16px; }
+  .foot-meta strong { color: var(--burgundy); }
+
+  .right { padding: 48px 46px; display: flex; flex-direction: column; gap: 28px; }
+  .kicker { font-size: 11.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--burgundy); margin-bottom: 6px; }
+  .right h2 { font-family: Georgia, serif; font-size: 28px; margin: 0 0 14px; }
+  .mod-list { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 600px) { .mod-list { grid-template-columns: 1fr; } }
+  .item { background: var(--card); border: 1px solid var(--rule); padding: 18px 20px; }
+  .item h3 { font-family: Georgia, serif; margin: 0 0 6px; font-size: 18px; }
+  .item p { margin: 0; font-size: 14px; color: var(--muted); }
+  .quote { border-left: 3px solid var(--burgundy); padding: 4px 0 4px 18px; font-family: Georgia, serif; font-size: 19px; color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="split">
+  <section class="left">
+    <div class="brand">OsaBooks <span>Open Source</span></div>
+    <div>
+      <h1>Free bookkeeping software.</h1>
+      <p class="lede">Connect your own AI inside OsaBooks, connect via MCP to work with your books in your preferred AI interface, or use it entirely without AI as traditional bookkeeping software.</p>
+      <div class="ctas">
+        <a class="btn solid" href="#">Sign in or start your books</a>
+        <a class="btn" href="#">Try the demo</a>
+        <a class="btn" href="#">Download free</a>
+      </div>
+    </div>
+    <div class="foot-meta"><strong>Only 10 of 15 free online accounts still available.</strong><br>No subscription Â· Runs on your computer or online.</div>
+  </section>
+  <section class="right">
+    <div class="quote">â€œYour ledger is yours â€” plain double-entry books that run on your own computer or online, with zero monthly subscription.â€</div>
+    <div>
+      <div class="kicker">Modular by design</div>
+      <h2>Turn on only what your books need</h2>
+      <div class="mod-list">
+        <div class="item"><h3>Business &amp; Company</h3><p>Invoices, quotes, bills, purchase orders, shareholders, receivables &amp; payables.</p></div>
+        <div class="item"><h3>GST, BAS, VAT &amp; Sales Tax</h3><p>Period tax returns, Copy for myIR, and filing reconciliation.</p></div>
+        <div class="item"><h3>Payroll &amp; Employee Portal</h3><p>Pay runs, leave, tax, super, and self-service payslips.</p></div>
+        <div class="item"><h3>Fixed Assets &amp; Inventory</h3><p>Depreciation schedules, asset disposals, perpetual stock &amp; COGS.</p></div>
+        <div class="item"><h3>Planning &amp; Multi-Currency</h3><p>Budgets, classes, jobs, FX bank accounts &amp; invoices.</p></div>
+        <div class="item"><h3>Trusts, LTCs, Non-Profits &amp; Personal</h3><p>IR3, IR4, IR6, IR7, rentals, grants, and full migration from Xero/QB/MYOB.</p></div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
