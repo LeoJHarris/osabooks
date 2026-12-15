@@ -2136,16 +2136,26 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         const prompt = String(body.prompt ?? "");
         const pdf = String(body.pdf ?? "");
         const filename = String(body.filename ?? "document.pdf").slice(0, 120);
+        const rawMediaType = String(body.mediaType ?? "application/pdf").toLowerCase();
+        const ALLOWED_MEDIA_TYPES = new Set([
+          "application/pdf",
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/gif",
+          "image/heic",
+        ]);
+        const mediaType = ALLOWED_MEDIA_TYPES.has(rawMediaType) ? rawMediaType : "application/pdf";
         if (prompt === "" || pdf === "" || !/^[A-Za-z0-9+/=]+$/.test(pdf)) {
           send(response, 400, { error: "nothing to read" });
           return;
         }
-        // About ten megabytes of PDF: a myIR return is a few hundred kilobytes.
+        // About ten megabytes of PDF or image.
         if (pdf.length > 14_000_000) {
-          send(response, 413, { error: "That PDF is too large to send. A myIR return is well under 10 MB." });
+          send(response, 413, { error: "That file is too large to send (keep it under 10 MB)." });
           return;
         }
-        const cost = 10;
+        const cost = mediaType.startsWith("image/") ? 3 : 10;
         const used = aiUsedToday(ai);
         if (used + cost > AI_DAILY_LIMIT) {
           send(response, 429, {
@@ -2161,7 +2171,7 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
             ai.model ?? pickAiModel(provider, ai.models ?? [], ""),
             prompt,
             fetch,
-            { document: { base64: pdf, filename } },
+            { document: { base64: pdf, filename, mediaType } },
           );
         } catch (error) {
           send(response, 502, { error: String(error.message ?? error) });

@@ -267,10 +267,22 @@ export async function aiReadDocument(prompt: string, file: File): Promise<AiAnsw
   for (let i = 0; i < bytes.length; i += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
+  const mediaType =
+    file.type && (file.type === "application/pdf" || file.type.startsWith("image/"))
+      ? file.type
+      : /\.jpe?g$/i.test(file.name)
+        ? "image/jpeg"
+        : /\.png$/i.test(file.name)
+          ? "image/png"
+          : /\.webp$/i.test(file.name)
+            ? "image/webp"
+            : /\.heic$/i.test(file.name)
+              ? "image/heic"
+              : "application/pdf";
   const response = await local("/api/ai/document", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ prompt, pdf: btoa(binary), filename: file.name }),
+    body: JSON.stringify({ prompt, pdf: btoa(binary), filename: file.name, mediaType }),
   });
   if (response === null) return { error: "Could not reach the app." };
   const said = (await response.json().catch(() => ({}))) as AiAnswer;

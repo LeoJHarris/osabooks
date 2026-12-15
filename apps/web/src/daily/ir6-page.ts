@@ -3,6 +3,7 @@ import { banksOfEntity, bookYears, postedJournals, record, saveManualJournals } 
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, download, nameCell, note } from "../ui.js";
+import { openMyirCopyView, type MyirCopyRow } from "./myir-copy-ui.js";
 import {
   BALANCE_PLACES,
   EXPENSE_PLACEMENTS,
@@ -662,6 +663,56 @@ export function renderIr6Page(): void {
   }
 
   // The pack
+  const btnRow = document.createElement("div");
+  btnRow.className = "page-actions";
+  const copyIr6 = document.createElement("button");
+  copyIr6.type = "button";
+  copyIr6.className = "primary";
+  copyIr6.textContent = "Copy for myIR";
+  copyIr6.addEventListener("click", () => {
+    const IR6_CALC = new Set(["17", "19", "21", "23", "25", "27", "26I", "26T", "26Y"]);
+    const copyRows: MyirCopyRow[] = [
+      ...rows.map((r) => ({
+        section: "IR6 Trust Return",
+        box: `Box ${r.box}`,
+        label: r.label,
+        amount: r.amount,
+        calculated: IR6_CALC.has(r.box),
+      })),
+    ];
+    for (const s of sheet.beneficiaries) {
+      for (const r of ir6bRows(s)) {
+        copyRows.push({
+          section: `IR6B — ${s.name}`,
+          box: `Box ${r.box}`,
+          label: r.label,
+          amount: r.amount,
+          calculated: IR6_CALC.has(r.box),
+        });
+      }
+    }
+    if (trust.disclosureExempt !== true) {
+      const st = trustStatements({ journals, chart: state.chart, trust, inputs, from, to: balanceDate, sheet, only, openingBalances: state.ledger.openingBalances, banks: banksOfEntity(entity.id) });
+      for (const r of trustStatementRows(st)) {
+        copyRows.push({
+          section: "IR6 Financial Disclosures",
+          box: `Box ${r.box}`,
+          label: r.label,
+          amount: r.amount,
+          calculated: false,
+        });
+      }
+    }
+    openMyirCopyView({
+      title: `IR6 — ${entity.name} (FY${year})`,
+      subtitle: `Year ending ${taxYearEndSaid(year)}`,
+      whereInMyir: "In myIR: Income Tax -> File IR6 return",
+      wholeDollars: false,
+      hideZeroByDefault: true,
+      rows: copyRows,
+    });
+  });
+
   const save = document.createElement("button");
   save.type = "button";
   save.textContent = "Download the worksheet (CSV)";
@@ -676,7 +727,8 @@ export function renderIr6Page(): void {
     const text = lines.map((row) => row.map((cell) => spreadsheetCell(cell)).join(",")).join("\r\n");
     download(text, `ir6-worksheet-${year}.csv`, "text/csv");
   });
-  body.append(save);
+  btnRow.append(copyIr6, save);
+  body.append(btnRow);
 
   body.append(
     note(

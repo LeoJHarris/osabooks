@@ -7,6 +7,7 @@ import { emptyEntityModel, isRental, ownersOf, localToday } from "@nzosa/core";
 import type { Cents } from "@nzosa/core";
 import { ir3Csv, ir3For, renderIr3Details, renderTaxExtras } from "./reports.js";
 import { ir3PackHtml } from "./ir3-pack.js";
+import { openMyirCopyView, type MyirCopyRow } from "./myir-copy-ui.js";
 import { provisionalPaidFromIrd } from "./ird-provisional.js";
 import { checklistHtml, checklistOpen, checklistPanel } from "./personal-checklist.js";
 import { tripsStatus } from "./vehicle-trips-panel.js";
@@ -334,10 +335,49 @@ export function renderPersonalYearEnd(): void {
     shown.document.write(html);
     shown.document.close();
   });
+  const copyIr3 = document.createElement("button");
+  copyIr3.type = "button";
+  copyIr3.textContent = "Copy for myIR";
+  copyIr3.addEventListener("click", () => {
+    const rows: MyirCopyRow[] = result.boxes.map((b) => ({
+      section: "IR3 Individual Tax Return",
+      box: `Box ${b.box}`,
+      label: b.title,
+      amount: b.amount ?? 0,
+      ...(b.text !== undefined ? { text: b.text } : {}),
+      calculated: b.total === true,
+    }));
+    for (const sched of [...result.residential.properties, ...result.otherRentals]) {
+      const sec = `IR3R — ${sched.property}${sched.percent < 100 ? ` (${sched.percent}% share)` : ""}`;
+      rows.push({
+        section: sec,
+        box: "Income",
+        label: sched.residential ? "Gross residential rental income" : "Total rents",
+        amount: sched.rents,
+      });
+      if (sched.otherIncome !== 0) {
+        rows.push({ section: sec, box: "Income", label: "Other rental income", amount: sched.otherIncome });
+      }
+      rows.push({ section: sec, box: "Total", label: "Total rental income", amount: sched.totalIncome, calculated: true });
+      for (const h of sched.headings) {
+        rows.push({ section: sec, box: "Expense", label: h.label, amount: h.amount });
+      }
+      rows.push({ section: sec, box: "Total", label: "Total rental expenses", amount: sched.totalExpenses, calculated: true });
+      rows.push({ section: sec, box: "Net", label: "Net rents (your share)", amount: sched.netRents, calculated: true });
+    }
+    openMyirCopyView({
+      title: `IR3 — ${owner} (FY${year})`,
+      subtitle: `Year ending ${taxYearEndSaid(year)}`,
+      whereInMyir: "In myIR: Income Tax -> File IR3 return",
+      wholeDollars: false,
+      hideZeroByDefault: true,
+      rows,
+    });
+  });
   const csv = document.createElement("button");
   csv.type = "button";
   csv.textContent = "Download the boxes (CSV)";
   csv.addEventListener("click", () => download(ir3Csv(owner, year), `${owner} - ${year} IR3 boxes.csv`, "text/csv"));
-  actions.append(pack, csv);
+  actions.append(pack, copyIr3, csv);
   body.append(actions);
 }

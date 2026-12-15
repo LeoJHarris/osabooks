@@ -20,6 +20,8 @@ import { agedCsv, agedFor, agedTotal, renderAged } from "./aged-report.js";
 import { renderBankReconcile, bankReconcileCsv } from "./bank-reconcile-report.js";
 import { redraw, showPage } from "../app.js";
 import { needsAttentionSection } from "./needs-attention.js";
+import { booksCheckSection } from "./books-check-ui.js";
+import { openMyirCopyView, type MyirCopyRow } from "./myir-copy-ui.js";
 import { isPersistedGl } from "../posted-gl.js";
 import { activeEntries, cashBasisFromPosted, formatJournalNumber } from "@nzosa/core";
 import {
@@ -1793,6 +1795,43 @@ function renderIr10(body: HTMLElement, year: number): void {
   body.append(
     note(`${taxYearStartSaid(year)} to ${taxYearEndSaid(year)}${entity !== undefined ? ` · ${entity.name}` : ""}`),
   );
+  const copyIr10 = document.createElement("button");
+  copyIr10.type = "button";
+  copyIr10.className = "small";
+  copyIr10.style.marginBottom = "0.65rem";
+  copyIr10.textContent = "Copy for myIR";
+  copyIr10.addEventListener("click", () => {
+    const sectionFor = (boxNum: number): string => {
+      if (boxNum <= 11) return "Income";
+      if (boxNum <= 25) return "Expenses";
+      if (boxNum <= 29) return "Profit & Tax";
+      if (boxNum <= 43) return "Assets";
+      if (boxNum <= 51) return "Liabilities & Equity";
+      return "Other Details";
+    };
+    const rows: MyirCopyRow[] = [];
+    for (const line of IR10_LAYOUT) {
+      const box = summary.boxes[line.box];
+      if (box === undefined) continue;
+      rows.push({
+        section: sectionFor(line.box),
+        box: `Box ${line.box}`,
+        label: line.title,
+        amount: box.amount,
+        ...(box.text !== undefined ? { text: box.text } : {}),
+        calculated: box.calculated,
+      });
+    }
+    openMyirCopyView({
+      title: `IR10 — FY${year}`,
+      subtitle: `${taxYearStartSaid(year)} to ${taxYearEndSaid(year)}${entity !== undefined ? ` · ${entity.name}` : ""}`,
+      whereInMyir: "In myIR: Income Tax -> File IR4 / IR3 -> Financial statements summary (IR10)",
+      wholeDollars: true,
+      hideZeroByDefault: true,
+      rows,
+    });
+  });
+  body.append(copyIr10);
   if (basis === "accrual" && !fromImport) body.append(note(NO_JOURNAL_REPORT));
 
   if (state.ledger.openingBalances === undefined) {
@@ -4235,6 +4274,31 @@ function renderGstBoxes(body: HTMLElement, result: GstReturnResult, money: (cent
   details.append(detailBody);
   body.append(details);
 
+  const copyGst = document.createElement("button");
+  copyGst.type = "button";
+  copyGst.className = "small";
+  copyGst.style.margin = "0.4rem 0 0.65rem";
+  copyGst.textContent = "Copy for myIR";
+  copyGst.addEventListener("click", () => {
+    const GST_CALC_BOXES = new Set(["Box 7", "Box 8", "Box 10", "Box 12", "Box 14", "Box 15"]);
+    const rows: MyirCopyRow[] = gstReturnBoxRows(result).map((r) => ({
+      section: r.section === "sales" ? "Sales and Income" : "Purchases and Expenses",
+      box: r.box,
+      label: r.label,
+      amount: r.amount,
+      calculated: GST_CALC_BOXES.has(r.box),
+    }));
+    openMyirCopyView({
+      title: `GST101A (${result.period.from} to ${result.period.to})`,
+      subtitle: `${result.basis.charAt(0).toUpperCase()}${result.basis.slice(1)} basis`,
+      whereInMyir: "In myIR: GST -> File return",
+      wholeDollars: false,
+      hideZeroByDefault: false,
+      rows,
+    });
+  });
+  body.append(copyGst);
+
   const focusFor: Record<string, "sales" | "purchases" | "late"> = {
     "Box 5": "sales",
     "Box 6": "sales",
@@ -4592,6 +4656,29 @@ function renderRentalSchedules(body: HTMLElement, year: number): void {
             : "Registered for GST, so the figures exclude it."),
       ),
     );
+    const copyRental = document.createElement("button");
+    copyRental.type = "button";
+    copyRental.className = "small";
+    copyRental.style.marginBottom = "0.5rem";
+    copyRental.textContent = "Copy for myIR (IR3R)";
+    copyRental.addEventListener("click", () => {
+      const rows: MyirCopyRow[] = [
+        ...now.income.map((l) => ({ section: "Income", box: "Income", label: l.name, amount: l.amount })),
+        { section: "Income", box: "Total", label: "Total rental income", amount: now.totalIncome, calculated: true },
+        ...now.expenses.map((l) => ({ section: "Expenses", box: "Expense", label: l.name, amount: l.amount })),
+        { section: "Expenses", box: "Total", label: "Total rental expenses", amount: now.totalExpenses, calculated: true },
+        { section: "Summary", box: "Net", label: "Net rental income", amount: now.net, calculated: true },
+      ];
+      openMyirCopyView({
+        title: `IR3R — ${entity.name} (FY${year})`,
+        subtitle: `${taxYearStartSaid(year)} to ${taxYearEndSaid(year)}`,
+        whereInMyir: "In myIR: Income Tax -> Rental property details (IR3R)",
+        wholeDollars: false,
+        hideZeroByDefault: true,
+        rows,
+      });
+    });
+    body.append(copyRental);
     body.append(
       scheduleTable(
         year,
@@ -5782,6 +5869,8 @@ export function renderReportsPage(): void {
       "Choose a report. Star the ones you use most and they stay at the top.";
     const attentionHome = needsAttentionSection("reports");
     if (attentionHome !== null) body.append(attentionHome);
+    const checkHome = booksCheckSection();
+    if (checkHome !== null) body.append(checkHome);
     renderReportsHome(body);
     return;
   }

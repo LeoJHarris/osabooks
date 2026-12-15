@@ -3,6 +3,7 @@ import { bookYears, postedJournals, record, saveEntities } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, download, nameCell, note } from "../ui.js";
+import { openMyirCopyView, type MyirCopyRow } from "./myir-copy-ui.js";
 import {
   IR7_EXPENSE_PLACEMENTS,
   IR7_INCOME_CLASSES,
@@ -424,6 +425,45 @@ export function renderIr7Page(): void {
     }
   }
 
+  const btnRow = document.createElement("div");
+  btnRow.className = "page-actions";
+  const copyIr7 = document.createElement("button");
+  copyIr7.type = "button";
+  copyIr7.className = "primary";
+  copyIr7.textContent = "Copy for myIR";
+  copyIr7.addEventListener("click", () => {
+    const IR7_CALC = new Set(["22", "24", "25B", "26K"]);
+    const copyRows: MyirCopyRow[] = [
+      ...ir7Rows(sheet).map((r) => ({
+        section: "IR7 Partnership / LTC Return",
+        box: `Box ${r.box}`,
+        label: r.label,
+        amount: r.amount,
+        calculated: IR7_CALC.has(r.box),
+      })),
+    ];
+    for (const a of sheet.attributions) {
+      const sec = `${kind === "ltc" ? "IR7L" : "IR7P"} — ${a.name} (${a.percent}%)`;
+      for (const r of ir7AttributionRows(a)) {
+        copyRows.push({
+          section: sec,
+          box: `Box ${r.box}`,
+          label: r.label,
+          amount: r.amount,
+          calculated: IR7_CALC.has(r.box),
+        });
+      }
+    }
+    openMyirCopyView({
+      title: `IR7 — ${entity.name} (FY${year})`,
+      subtitle: `Year ending ${taxYearEndSaid(year)}`,
+      whereInMyir: "In myIR: Income Tax -> File IR7 return",
+      wholeDollars: false,
+      hideZeroByDefault: true,
+      rows: copyRows,
+    });
+  });
+
   const save = document.createElement("button");
   save.type = "button";
   save.textContent = "Download the worksheet (CSV)";
@@ -436,7 +476,8 @@ export function renderIr7Page(): void {
     const text = lines.map((row) => row.map((cell) => spreadsheetCell(cell)).join(",")).join("\r\n");
     download(text, `ir7-worksheet-${year}.csv`, "text/csv");
   });
-  body.append(save);
+  btnRow.append(copyIr7, save);
+  body.append(btnRow);
 
   body.append(
     note(

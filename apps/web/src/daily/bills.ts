@@ -40,6 +40,7 @@ import { booksCountry, booksCurrency, booksMoney, gstPercent, noSalesTax, sayTax
 import { openPaymentFile } from "./payment-file-ui.js";
 import { creditOnAccountSection } from "./credit-ui.js";
 import { openQuickEntry } from "./quick-entry.js";
+import { openScanReceipt } from "./scan-receipt-ui.js";
 
 /**
  * Bills: what these books owe suppliers.
@@ -926,6 +927,7 @@ function purchaseOrdersSection(): HTMLElement {
 export function wireBills(): void {
   $("bill-new").addEventListener("click", () => startNewBill());
   $("bill-quick").addEventListener("click", () => openQuickEntry("purchase"));
+  $("bill-scan").addEventListener("click", () => openScanReceipt());
   $("bill-bankfile").addEventListener("click", () => billsBankFile());
   $<HTMLInputElement>("bill-search").addEventListener("input", () => redraw("bills"));
   $<HTMLSelectElement>("bill-filter").addEventListener("change", () => redraw("bills"));

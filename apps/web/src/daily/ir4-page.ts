@@ -23,6 +23,7 @@ import {
 import type { Account, Cents, Entity, Ir4ExpensePlacement, Ir4IncomeClass, Ir4Inputs, IsoDate } from "@nzosa/core";
 import { taxYearEnd, taxYearEndSaid, taxYearStart } from "../tax-year.js";
 import { booksCurrency, booksMoney } from "../country.js";
+import { openMyirCopyView, type MyirCopyRow } from "./myir-copy-ui.js";
 
 /**
  * The IR4: a company's income tax return and its imputation credit account,
@@ -536,6 +537,40 @@ export function renderIr4Page(): void {
   calc.append(label, first, out);
   body.append(calc);
 
+  const btnRow = document.createElement("div");
+  btnRow.className = "page-actions";
+  const copyIr4 = document.createElement("button");
+  copyIr4.type = "button";
+  copyIr4.className = "primary";
+  copyIr4.textContent = "Copy for myIR";
+  copyIr4.addEventListener("click", () => {
+    const IR4_CALC_BOXES = new Set(["17A", "19D", "23", "25", "27", "29", "30B", "30J", "30L"]);
+    const rows: MyirCopyRow[] = [
+      ...ir4Rows(sheet).map((r) => ({
+        section: "IR4 Income & Tax",
+        box: `Box ${r.box}`,
+        label: r.label,
+        amount: r.amount,
+        calculated: IR4_CALC_BOXES.has(r.box),
+      })),
+      ...icaRows(sheet).map((r) => ({
+        section: "Imputation Credit Account",
+        box: `Box ${r.box}`,
+        label: r.label,
+        amount: r.amount,
+        calculated: false,
+      })),
+    ];
+    openMyirCopyView({
+      title: `IR4 — FY${year}`,
+      subtitle: `${entity.name} · Year ending ${taxYearEndSaid(year)}`,
+      whereInMyir: "In myIR: Income Tax -> File IR4 return",
+      wholeDollars: false,
+      hideZeroByDefault: true,
+      rows,
+    });
+  });
+
   const save = document.createElement("button");
   save.type = "button";
   save.textContent = "Download the worksheet (CSV)";
@@ -546,7 +581,8 @@ export function renderIr4Page(): void {
     const text = lines.map((row) => row.map((cell) => spreadsheetCell(cell)).join(",")).join("\r\n");
     download(text, `ir4-worksheet-${year}.csv`, "text/csv");
   });
-  body.append(save);
+  btnRow.append(copyIr4, save);
+  body.append(btnRow);
 
   body.append(
     note(

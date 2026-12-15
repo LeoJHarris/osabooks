@@ -15,6 +15,11 @@ not listed, open an issue on GitHub.
 - **Quarterly IRD benchmark interest rate table and check**, tracking IRD's
   quarterly prescribed FBT / shareholder overdrawn current account interest
   rate alongside the yearly tax rate checks.
+- **Direct IRD Gateway filing** for GST returns (GST101A) and payday payroll
+  filing.
+- **Import / landed-cost shipments**, grouping an overseas supplier invoice,
+  freight, broker fees, and a 100%-GST NZ Customs bill into one consignment to
+  calculate landed unit cost into perpetual inventory.
 
 ## Other countries
 
@@ -59,3 +64,8 @@ not listed, open an issue on GitHub.
 
 - **Undoing a merge of two accounts** in full, with everything it moved.
 - **US business meals**, half deductible.
+- **One-click Lender / Bank Pack PDF**, bundling a 2-year comparative P&L,
+  Balance Sheet, aged receivables/payables, 12-month cashflow/budget, and
+  GST/tax summary for bank or loan applications.
+- **Multilingual UI** (Chinese, Korean, Hindi, Tagalog, Vietnamese) for
+  non-English-first small business owners.

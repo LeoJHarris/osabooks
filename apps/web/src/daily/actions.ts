@@ -4,6 +4,7 @@ import { anyModuleOn } from "../modules.js";
 import { showPage } from "../app.js";
 import { showBetween } from "./between-report.js";
 import { renderDashboardSummary } from "./dashboard-report.js";
+import { booksCheckSection } from "./books-check-ui.js";
 import { openReport } from "../menu.js";
 import {
   invoiceBalanceMap,
@@ -906,6 +907,8 @@ export function renderActions(): void {
   body.textContent = "";
   const summary = renderDashboardSummary(() => openReport("dashboard"));
   if (summary !== null) body.append(summary);
+  const check = booksCheckSection();
+  if (check !== null) body.append(check);
   const all = actionItems();
   const items = all.filter((item) => snoozedUntil(item.key) === undefined);
   const resting = all.filter((item) => snoozedUntil(item.key) !== undefined);

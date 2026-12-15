@@ -68,11 +68,11 @@ export interface CallOptions {
    */
   browser?: boolean;
   /**
-   * A PDF sent with the prompt, for a question about a document -- a filed
-   * tax return -- rather than about lines of text. Base64, without the
-   * data: prefix. Each provider takes it in its own shape.
+   * A PDF or image sent with the prompt, for a question about a document -- a
+   * filed tax return or receipt photo -- rather than about lines of text.
+   * Base64, without the data: prefix. Each provider takes it in its own shape.
    */
-  document?: { base64: string; filename: string };
+  document?: { base64: string; filename: string; mediaType?: string };
 }
 
 interface ErrorBody {
@@ -341,6 +341,9 @@ export async function askModel(
     );
   }
 
+  const docMediaType = options.document?.mediaType || "application/pdf";
+  const docIsImage = docMediaType.startsWith("image/");
+
   if (provider === "anthropic") {
     const headers: Record<string, string> = {
       "content-type": "application/json",
@@ -363,8 +366,8 @@ export async function askModel(
                   ? prompt
                   : [
                       {
-                        type: "document",
-                        source: { type: "base64", media_type: "application/pdf", data: options.document.base64 },
+                        type: docIsImage ? "image" : "document",
+                        source: { type: "base64", media_type: docMediaType, data: options.document.base64 },
                       },
                       { type: "text", text: prompt },
                     ],
@@ -398,13 +401,18 @@ export async function askModel(
                 options.document === undefined
                   ? prompt
                   : [
-                      {
-                        type: "file",
-                        file: {
-                          filename: options.document.filename,
-                          file_data: `data:application/pdf;base64,${options.document.base64}`,
-                        },
-                      },
+                      docIsImage
+                        ? {
+                            type: "image_url",
+                            image_url: { url: `data:${docMediaType};base64,${options.document.base64}` },
+                          }
+                        : {
+                            type: "file",
+                            file: {
+                              filename: options.document.filename,
+                              file_data: `data:${docMediaType};base64,${options.document.base64}`,
+                            },
+                          },
                       { type: "text", text: prompt },
                     ],
             },
@@ -431,7 +439,7 @@ export async function askModel(
                 options.document === undefined
                   ? [{ text: prompt }]
                   : [
-                      { inlineData: { mimeType: "application/pdf", data: options.document.base64 } },
+                      { inlineData: { mimeType: docMediaType, data: options.document.base64 } },
                       { text: prompt },
                     ],
             },

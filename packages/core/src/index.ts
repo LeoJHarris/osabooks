@@ -553,3 +553,25 @@ export * from "./budgets.js";
 export * from "./xero-as-bank.js";
 export * from "./ask-ai-support.js";
 export * from "./cash-basis.js";
+export { booksCheck } from "./books-check.js";
+export type {
+  BooksCheckFinding,
+  BooksCheckItem,
+  BooksCheckKind,
+  BooksCheckOptions,
+  BooksCheckResult,
+  BooksCheckSeverity,
+  GstThresholdStatus,
+} from "./books-check.js";
+export {
+  entertainmentChoicesFor,
+  findReceiptBankMatches,
+  parseReceiptExtraction,
+  receiptExtractionPrompt,
+} from "./receipt-scan.js";
+export type {
+  EntertainmentChoice,
+  EntertainmentTreatment,
+  ReceiptBankMatch,
+  ScannedReceipt,
+} from "./receipt-scan.js";
