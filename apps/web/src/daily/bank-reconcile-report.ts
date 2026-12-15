@@ -235,6 +235,8 @@ export interface ReconcileModel {
   balanceCheck: BalanceCheck | null;
   outBy: Cents;
   breaksCount: number;
+  /** Days where the ledger differs from any source (imported statement, Akahu feed, or prior system). */
+  diffDaysCount: number;
   rows: ReconcileRow[];
 }
 
@@ -414,13 +416,16 @@ export function buildReconcileModel(accountId: string, year?: number): Reconcile
 
   if (year !== undefined) {
     const priorDate = taxYearEnd(year - 1);
-    if (openingHeld?.byDate?.[priorDate]?.[accountId] !== undefined) {
-      periodOpeningBalance = openingHeld.byDate[priorDate]![accountId]!;
-      periodOpeningDate = priorDate;
-      periodOpeningSource = `${prior()} year-end figure`;
+    // Always use the ledger's actual opening balance so Opening + Movement = Ledger closing holds.
+    periodOpeningBalance = runningLedger;
+    periodOpeningDate = priorDate;
+    const xeroPrior = openingHeld?.byDate?.[priorDate]?.[accountId];
+    if (xeroPrior !== undefined) {
+      periodOpeningSource =
+        xeroPrior === runningLedger
+          ? `agrees with ${prior()} year-end`
+          : `worked out from prior lines (${prior()} year-end was ${dollars(xeroPrior)})`;
     } else {
-      periodOpeningBalance = runningLedger;
-      periodOpeningDate = priorDate;
       periodOpeningSource = "worked out from the lines before it";
     }
   }
@@ -602,6 +607,13 @@ export function buildReconcileModel(accountId: string, year?: number): Reconcile
     latestBankDate = last.date;
   }
 
+  const diffDaysCount = rows.filter(
+    (r) =>
+      r.status === "break" ||
+      (r.bankDiff !== null && r.bankDiff !== 0) ||
+      (r.statusDiscrepancies !== undefined && r.statusDiscrepancies.length > 0),
+  ).length;
+
   return {
     accountId,
     accountLabel,
@@ -623,6 +635,7 @@ export function buildReconcileModel(accountId: string, year?: number): Reconcile
     balanceCheck,
     outBy: balanceCheck?.outBy ?? 0,
     breaksCount: balanceCheck?.breaks.length ?? 0,
+    diffDaysCount,
     rows,
   };
 }
@@ -682,7 +695,7 @@ export function renderBankReconcile(body: HTMLElement, year?: number): void {
   filterWrap.append(
     makeFilterBtn("all", "All days"),
     makeFilterBtn("activity", "With activity"),
-    makeFilterBtn("breaks", `Differences only (${model.breaksCount})`),
+    makeFilterBtn("breaks", `Differences only (${model.diffDaysCount})`),
   );
   toolbar.append(filterWrap);
 
@@ -821,7 +834,12 @@ export function renderBankReconcile(body: HTMLElement, year?: number): void {
   if (filterMode === "activity") {
     filteredRows = model.rows.filter((r) => r.transactions.length > 0 || (r.xeroEntries && r.xeroEntries.length > 0));
   } else if (filterMode === "breaks") {
-    filteredRows = model.rows.filter((r) => r.status === "break" || (r.bankDiff !== null && r.bankDiff !== 0));
+    filteredRows = model.rows.filter(
+      (r) =>
+        r.status === "break" ||
+        (r.bankDiff !== null && r.bankDiff !== 0) ||
+        (r.statusDiscrepancies !== undefined && r.statusDiscrepancies.length > 0),
+    );
   }
 
   body.append(note(`${filteredRows.length} of ${model.rows.length} days for ${model.accountLabel}.`));

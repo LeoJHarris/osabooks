@@ -6001,7 +6001,7 @@ export function renderReportsPage(): void {
   // Built from the coding, so said plainly when some of it is still only a
   // suggestion. Not held back: the figures are more useful with the likely
   // answer in them than without it, as long as nobody mistakes them for final.
-  const entryPage = kind === "manual" || kind === "agents" || kind === "yearend";
+  const entryPage = kind === "manual" || kind === "agents" || kind === "yearend" || kind === "gst";
   if (basisNow !== "accrual" && chosenYearNow !== undefined && !entryPage) {
     const provisional = provisionalNote(chosenYearNow);
     if (provisional) body.append(provisional);

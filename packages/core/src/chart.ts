@@ -163,6 +163,37 @@ export interface ChartImportResult {
 
 const REQUIRED = ["*Code", "*Name", "*Type"];
 
+/**
+ * Default sub-type for standard NZ Xero account codes when importing a chart
+ * that has no explicit "Detail Type" column. Matches strictly by code AND
+ * top-level account type — never by account-name keywords.
+ */
+export function defaultDetailTypeForCode(code: string, type: string): AccountDetailType | undefined {
+  const c = code.trim();
+  if (c === "") return undefined;
+  const canon = canonicalType(type);
+  if (canon === "expense" || canon === "overhead" || canon === "direct costs" || canon === "depreciation") {
+    if (c === "416") return "depreciation_expense";
+    if (c === "424") return "non_deductible_expense";
+  }
+  if (canon === "fixed asset" || canon === "non-current asset") {
+    if (c === "711" || c === "721" || c === "731" || c === "741" || c === "751" || c === "761") {
+      return "accumulated_depreciation";
+    }
+  }
+  if (canon === "current liability" || canon === "liability" || canon === "non-current liability" || canon === "term liability") {
+    if (c === "820") return "gst_control";
+    if (c === "900") return "loan_payable";
+    if (c === "910") return "shareholder_current";
+  }
+  if (canon === "equity") {
+    if (c === "970") return "owner_capital";
+    if (c === "980") return "owner_drawings";
+    if (c === "910") return "shareholder_current";
+  }
+  return undefined;
+}
+
 /** Read a Xero chart-of-accounts export. */
 export function parseChartOfAccounts(text: string): ChartImportResult {
   const records = parseCsvRecords(text);
@@ -176,6 +207,7 @@ export function parseChartOfAccounts(text: string): ChartImportResult {
   }
 
   const reader = new ColumnReader(header.columns);
+  const hasDetailColumn = header.columns.has("detail type");
   const accounts: Account[] = [];
   const problems: { message: string; line: number }[] = [];
   const seen = new Set<string>();
@@ -204,12 +236,12 @@ export function parseChartOfAccounts(text: string): ChartImportResult {
     const ledgerAccount = cells.get("Ledger Account");
     const parent = cells.get("Parent");
     const inactive = cells.get("Inactive");
-    const detailType = parseAccountDetailType(cells.get("Detail Type"));
-
     // Xero exports its payroll clearing account ("Wage Payables") with no
     // type at all; a payable is a current liability.
     const given = cells.get("*Type");
     const type = given === "" && /payables?\b/i.test(name) ? "Current Liability" : given;
+    const explicitDetail = parseAccountDetailType(cells.get("Detail Type"));
+    const detailType = hasDetailColumn ? explicitDetail : (explicitDetail ?? defaultDetailTypeForCode(code, type));
     accounts.push({
       code,
       name,

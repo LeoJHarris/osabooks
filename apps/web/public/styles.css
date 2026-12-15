@@ -1726,7 +1726,8 @@ main:has(#page-check:not([hidden])) { max-width: none; }
 .account-add input { font-size: 0.85rem; }
 .account-add input:first-child { max-width: 8rem; }
 .account-add input:nth-child(2) { min-width: 18rem; flex: 1; }
-.accounts-table select { font-size: 0.8rem; }
+.accounts-table select { font-size: 0.8rem; max-width: 11rem; text-overflow: ellipsis; }
+.accounts-table select.account-detail-select { display: block; margin-top: 0.25rem; font-size: 0.78rem; width: 100%; max-width: 11rem; }
 /* An account with no GST treatment is the one thing on this page that will
    quietly produce a wrong return, so it does not look like an empty field. */
 .accounts-table select.gst-unset { border-color: var(--review); color: var(--review); background-color: var(--review-bg); }

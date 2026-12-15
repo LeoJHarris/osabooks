@@ -1633,11 +1633,9 @@ export function renderEntities(): void {
     const detailChoices = detailTypesForAccountType(account.type);
     if (detailChoices.length > 0 || account.detailType !== undefined) {
       const detailSelect = document.createElement("select");
+      detailSelect.className = "account-detail-select";
       detailSelect.setAttribute("aria-label", `Sub-type of ${accountSaid}`);
       detailSelect.title = "Optional sub-type for Cash Flow, Fixed Assets, and Tax";
-      detailSelect.style.display = "block";
-      detailSelect.style.marginTop = "0.25rem";
-      detailSelect.style.fontSize = "0.85em";
       const standard = document.createElement("option");
       standard.value = "";
       standard.textContent = "Standard";
