@@ -2146,6 +2146,12 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           "image/heic",
         ]);
         const mediaType = ALLOWED_MEDIA_TYPES.has(rawMediaType) ? rawMediaType : "application/pdf";
+        // Only Gemini reads HEIC (an iPhone's own photo format); Claude and
+        // OpenAI refuse it, and the refusal read as a failed scan.
+        if (mediaType === "image/heic" && provider !== "gemini") {
+          send(response, 415, { error: "This AI key cannot read HEIC photos. Save the photo as JPEG or PNG and try again." });
+          return;
+        }
         if (prompt === "" || pdf === "" || !/^[A-Za-z0-9+/=]+$/.test(pdf)) {
           send(response, 400, { error: "nothing to read" });
           return;

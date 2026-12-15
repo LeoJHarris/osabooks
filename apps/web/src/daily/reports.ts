@@ -5725,15 +5725,17 @@ function renderReportsHome(body: HTMLElement): void {
       const currentPl = currentReport(currentRange);
       const priorPl = currentReport(priorRange);
       basisEl.value = prevBasis;
-      const opening = state.ledger.openingBalances;
-      const multiEntity = (state.ledger.entities?.entities.length ?? 0) >= 2;
+      // The entity chosen, as the balance sheet report keeps to it: the pack
+      // goes out under that entity's name, so it carries only its accounts,
+      // with its retained earnings, and not every entity's postings.
+      const { journals: bsJournals, opening } = entityPart(reportPostings(), state.ledger.openingBalances);
       const makeBs = (asAt: string) =>
         computeBalanceSheet({
-          retainedEarningsAccount: multiEntity ? null : retainedEarningsAccount(),
-          retainedEarningsLabel: multiEntity ? undefined : retainedEarningsLabel(),
+          retainedEarningsAccount: retainedEarningsAccount(),
+          retainedEarningsLabel: retainedEarningsLabel(),
           asAt,
           ...(opening ? { openingBalances: opening } : {}),
-          journals: reportPostings(),
+          journals: bsJournals,
           chart: state.chart,
           shareholderCurrentAccounts: currentAccountsGathered(),
           currentYearFrom: taxYearStart(taxYearOf(asAt)),
@@ -5749,7 +5751,6 @@ function renderReportsHome(body: HTMLElement): void {
           periodEnd: f.periodEnd,
           status: f.status,
           amount: (f.boxes.box15 ?? 0) as Cents,
-          filedAt: f.periodStart ?? undefined,
         }));
       const overrides = state.ledger.overrides ?? {};
       const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));

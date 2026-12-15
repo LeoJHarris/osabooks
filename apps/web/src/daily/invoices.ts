@@ -387,9 +387,8 @@ function previewInvoiceEmail(opts: {
       event.preventDefault();
       finish("cancel");
     });
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) finish("cancel");
-    });
+    // No closing on a click outside the box: the message can be edited here,
+    // and a stray click beside it threw the edits away.
 
     dialog.append(head, meta, card, editorWrap, attachmentRow, actions);
     document.body.append(dialog);

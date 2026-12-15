@@ -1,5 +1,5 @@
 /**
- * Scan Receipt workflow: upload a receipt photo (JPEG/PNG/WebP/HEIC) or PDF,
+ * Scan Receipt workflow: upload a receipt photo (JPEG/PNG/WebP) or PDF,
  * read it with the user's own AI key after explicit consent, check whether it
  * already matches a bank line, ask a plain-English deductibility question for
  * food/drink, and save a **Draft** bill with the receipt attached (P5 / P11:
@@ -32,6 +32,7 @@ import { billEntities, controlAccountFor, record } from "../books.js";
 import { numberingFor } from "../book-settings.js";
 import { booksCountry, booksCurrency, booksMoney } from "../country.js";
 import { putFile } from "../files.js";
+import { LockedChange, ReadOnlyChange } from "../lock.js";
 import { state } from "../state.js";
 import { save, savePart } from "../store.js";
 import { noteBriefly, tellOnPage } from "../ui.js";
@@ -65,7 +66,7 @@ export function openScanReceipt(): void {
 
   const fileInput = document.createElement("input");
   fileInput.type = "file";
-  fileInput.accept = "image/jpeg,image/png,image/webp,image/heic,.pdf,application/pdf";
+  fileInput.accept = "image/jpeg,image/png,image/webp,.pdf,application/pdf";
 
   const preview = document.createElement("img");
   preview.alt = "Receipt preview";
@@ -454,7 +455,11 @@ export function openScanReceipt(): void {
             state.persistent = await save(state.ledger);
           }
         } catch (err) {
+          // A refused save (lock date, read-only) is said by the lock guard,
+          // which puts the books back; swallowing it here hid it (P6).
+          if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
           console.error("attach scanned receipt:", err);
+          noteBriefly("The bill was saved, but the receipt could not be attached. Attach it from the bill.");
         }
       }
 

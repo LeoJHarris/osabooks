@@ -76,7 +76,12 @@ function sessionExpiryReason(now: number, lastActivity: number): string | null {
   return null;
 }
 
-function remember(next: CloudSession | null): void {
+/**
+ * Saves the session. `activity` is false for a background token refresh: that
+ * is the app keeping itself signed in, not the person doing anything, so it
+ * must not restart the 30-minute idle clock (OSF REQ.07).
+ */
+function remember(next: CloudSession | null, activity = true): void {
   session = next;
   try {
     if (next === null) {
@@ -89,7 +94,9 @@ function remember(next: CloudSession | null): void {
       if (localStorage.getItem(SESSION_STARTED_KEY) === null) {
         localStorage.setItem(SESSION_STARTED_KEY, now);
       }
-      localStorage.setItem(LAST_ACTIVITY_KEY, now);
+      if (activity || localStorage.getItem(LAST_ACTIVITY_KEY) === null) {
+        localStorage.setItem(LAST_ACTIVITY_KEY, now);
+      }
     }
   } catch {
     // A browser that refuses storage still works; it just asks again later.
@@ -217,10 +224,39 @@ export async function requestPasswordReset(
   return { ok: true };
 }
 
-/** Update the currently signed-in account's password (after recovery or from account settings). */
+/**
+ * Whether the signed-in account has a password at all. An account made with
+ * Google has none to confirm, so "Change password" cannot ask for it; null when
+ * the server could not be asked.
+ */
+export async function accountHasPassword(): Promise<boolean | null> {
+  const { status, reply } = await authAs("GET", "user");
+  if (status !== 200) return null;
+  const identities = Array.isArray(reply.identities) ? (reply.identities as { provider?: unknown }[]) : [];
+  return identities.some((identity) => identity.provider === "email");
+}
+
+/**
+ * Update the currently signed-in account's password (after recovery or from
+ * account settings).
+ *
+ * From account settings `current` is required: whoever is at a signed-in
+ * browser must not be able to take the account by choosing a new password.
+ * It is checked by signing in with it; the session that check makes is not
+ * kept. A recovery link has already proved the person has the mailbox, so it
+ * passes no `current`.
+ */
 export async function updatePassword(
   password: string,
+  current?: string,
 ): Promise<{ ok: true } | { ok: false; why: string }> {
+  if (current !== undefined) {
+    const email = currentSession()?.email ?? "";
+    if (email === "") return { ok: false, why: "Sign out and back in, then try again." };
+    const check = await auth("token?grant_type=password", { email, password: current });
+    if (check.status === 0) return { ok: false, why: why(check, "Could not reach the server.") };
+    if (sessionFrom(check) === null) return { ok: false, why: "The current password is not right." };
+  }
   const { status, reply } = await authAs("PUT", "user", { password });
   if (status === 200) {
     clearPasswordRecovery();
@@ -538,8 +574,11 @@ export function wireCloudIdleTimeout(onTimedOut: (reason: string) => void): void
     lastActivity = now;
     persistActivity(now);
   };
-  for (const event of ["pointerdown", "keydown", "scroll", "touchstart"] as const) {
-    window.addEventListener(event, touch, { passive: true });
+  // Capture phase: scrolling a report or list inside the page fires `scroll`
+  // on that panel, not on the window, and scroll events do not bubble. `wheel`
+  // covers a mouse wheel over a panel that cannot scroll any further.
+  for (const event of ["pointerdown", "keydown", "scroll", "wheel", "touchstart"] as const) {
+    window.addEventListener(event, touch, { passive: true, capture: true });
   }
 
   const check = (): void => {
@@ -613,7 +652,7 @@ async function refresh(held: CloudSession): Promise<string | null> {
     remember(null);
     return null;
   }
-  remember({ ...next, email: next.email === "" ? held.email : next.email });
+  remember({ ...next, email: next.email === "" ? held.email : next.email }, false);
   return next.accessToken;
 }
 

@@ -17,6 +17,7 @@ import {
   renameBook,
   signUp,
   updatePassword,
+  accountHasPassword,
 } from "../cloud.js";
 import { reloadOnto } from "../reload-onto.js";
 import { backupTools, buildBackup, restoredName } from "../backup.js";
@@ -333,6 +334,14 @@ function passwordUpdateBox(recovery: boolean): HTMLElement {
 
   const form = document.createElement("form");
   form.className = "cloud-form";
+  // Changing it from settings asks for the one in use; a recovery link has
+  // already proved the mailbox, and asks only for the new one.
+  const current = document.createElement("input");
+  current.type = "password";
+  current.autocomplete = "current-password";
+  current.required = !recovery;
+  const currentLabel = document.createElement("label");
+  currentLabel.append("Current password", current);
   const next = document.createElement("input");
   next.type = "password";
   next.autocomplete = "new-password";
@@ -361,6 +370,11 @@ function passwordUpdateBox(recovery: boolean): HTMLElement {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!recovery && current.value === "") {
+      say(said, "Enter your current password.", true);
+      current.focus();
+      return;
+    }
     if (next.value.length < 10) {
       say(said, "Use a password of at least 10 characters.", true);
       return;
@@ -372,21 +386,31 @@ function passwordUpdateBox(recovery: boolean): HTMLElement {
     }
     save.disabled = true;
     say(said, "Updating password…");
-    void updatePassword(next.value).then((result) => {
+    void updatePassword(next.value, recovery ? undefined : current.value).then((result) => {
       save.disabled = false;
       if (!result.ok) {
         say(said, result.why, true);
         return;
       }
       clearPasswordRecovery();
+      current.value = "";
       next.value = "";
       again.value = "";
       say(said, "Password updated.");
     });
   });
 
-  form.append(nextLabel, againLabel, save);
+  form.append(...(recovery ? [] : [currentLabel]), nextLabel, againLabel, save);
   details.append(form, said);
+  if (!recovery) {
+    // An account made with Google has no password to confirm. It can add one
+    // through "Forgot password" on the sign-in page, which proves the mailbox.
+    void accountHasPassword().then((has) => {
+      if (has !== false) return;
+      form.remove();
+      say(said, "You sign in with Google, so this account has no password. To add one, sign out and use \u201cForgot password\u201d on the sign-in page.");
+    });
+  }
   return details;
 }
 

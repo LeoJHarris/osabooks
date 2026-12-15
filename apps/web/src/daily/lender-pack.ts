@@ -4,7 +4,6 @@ export interface LenderPackGstRow {
   periodEnd: string;
   status: string;
   amount: Cents;
-  filedAt?: string | undefined;
 }
 
 export interface LenderPackBudgetSummary {
@@ -208,7 +207,7 @@ export function buildLenderPackHtml(input: LenderPackInput): string {
           input.gstRows.length === 0
             ? `<p class="muted">No filed GST returns recorded in these books yet.</p>`
             : `<table>
-                <thead><tr><th>Period ending</th><th>Status</th><th>Filed</th><th class="num">Amount</th></tr></thead>
+                <thead><tr><th>Period ending</th><th>Status</th><th class="num">Amount</th></tr></thead>
                 <tbody>
                   ${input.gstRows
                     .slice(0, 8)
@@ -216,7 +215,6 @@ export function buildLenderPackHtml(input: LenderPackInput): string {
                       (r) => `<tr>
                         <td>${esc(r.periodEnd)}</td>
                         <td>${esc(r.status)}</td>
-                        <td>${esc(r.filedAt ?? "—")}</td>
                         <td class="num">${esc(money(r.amount))}</td>
                       </tr>`,
                     )

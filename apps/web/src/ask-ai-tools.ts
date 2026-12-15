@@ -684,6 +684,11 @@ function captureCurrentScreen(maxChars = 18_000): Record<string, unknown> {
   const raw = extractVisibleScreenText(active)
     // Mask full NZ bank account numbers (XX-XXXX-XXXXXXX-XX) if rendered in text.
     .replace(/\b\d{2}-\d{4}-\d{7}-\d{2,3}\b/g, "[bank account]")
+    // IRD and GST numbers (12-345-678, 123-456-789, or the bare 8 or 9
+    // digits), which payroll, contact and tax pages show for each person.
+    .replace(/(?<![\d.,-])(?:\d{2,3}-\d{3}-\d{3}|\d{8,9})(?![\d.,-])/g, "[IRD number]")
+    // Email addresses of employees and contacts.
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]")
     .trim();
 
   const truncated = raw.length > maxChars;
