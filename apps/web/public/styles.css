@@ -2136,6 +2136,17 @@ details.two-factor > summary { cursor: pointer; font-weight: 600; }
   font-size: 0.9rem;
   min-width: 14rem;
 }
+.credit-notes-table td.report-date {
+  white-space: nowrap;
+}
+.credit-notes-table select.bank-link {
+  max-width: 18rem;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.credit-notes-table td:last-child {
+  white-space: nowrap;
+}
 /* Panels of a page (the Books page): each part on a faint background of its
    own, tinted from the theme so they hold in dark mode too, so where one part
    ends and the next begins shows at a glance. */
@@ -5267,7 +5278,7 @@ tr.row-found td { background: color-mix(in srgb, var(--accent) 18%, transparent)
     display: none;
   }
   .shell.menu-open .sidebar-nav button.sidebar-heading {
-    display: block;
+    display: flex;
   }
   .shell.menu-open .sidebar-nav button {
     padding: 9px 10px;

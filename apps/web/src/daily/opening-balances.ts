@@ -138,11 +138,14 @@ export function renderOpeningBalances(): void {
     status.className = "journal-balanced";
     const count = Object.keys(held.accounts).length;
     status.textContent =
-      `${count} opening balance${count === 1 ? "" : "s"} loaded: the opening position at ${held.asAt}` +
-      (held.source ? `, from ${held.source}` : "") +
-      // The same figures head the table under the year end the day before:
-      // closing on the 31st is opening on the 1st.
-      ". The table below shows them as the closing balances of the year before, and starts from them.";
+      count === 0
+        ? `No opening balances entered for ${held.asAt} (all accounts start at $0.00). ` +
+          "The year-end balances table below is calculated from your transactions."
+        : `${count} opening balance${count === 1 ? "" : "s"} loaded: the opening position at ${held.asAt}` +
+          (held.source ? `, from ${held.source}` : "") +
+          // The same figures head the table under the year end the day before:
+          // closing on the 31st is opening on the 1st.
+          ". The table below shows them as the closing balances of the year before, and starts from them.";
   }
   body.append(status);
 

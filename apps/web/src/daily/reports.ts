@@ -17,6 +17,7 @@ import { renderYearEnd } from "./year-end.js";
 import { agentReaderPanel } from "./agent-statement-reader.js";
 import { anyModuleOn, moduleOn, previousSystem } from "../modules.js";
 import { agedCsv, agedFor, agedTotal, renderAged } from "./aged-report.js";
+import { openLenderPack } from "./lender-pack.js";
 import { renderBankReconcile, bankReconcileCsv } from "./bank-reconcile-report.js";
 import { redraw, showPage } from "../app.js";
 import { needsAttentionSection } from "./needs-attention.js";
@@ -2693,9 +2694,13 @@ function trialBalanceFor(year: number) {
     const bank = bankIds.get(code.trim()) ?? bankIds.get(name.trim());
     if (bank !== undefined && typeOf(code, name) === "") return owedOn.get(bank) === true ? 1 : 0;
     const type = typeOf(code, name);
-    if (type === "") return /bank|card|cash/i.test(name) || code === "" ? 0 : 6;
+    if (type === "") {
+      if (/bank|card|cash/i.test(name) || code === "") return 0;
+      if (/rounding/i.test(name) || /^8\d\d$/.test(code.trim())) return 1;
+      return 6;
+    }
     if (/bank|asset|receivable|inventory|prepayment|current asset|fixed|depreciat/.test(type) && !/expense/.test(type)) return 0;
-    if (/liabilit|payable|gst|tax|loan|credit card/.test(type) && !/expense/.test(type)) return 1;
+    if (/liabilit|payable|gst|tax|loan|credit card|rounding/.test(type) && !/expense/.test(type)) return 1;
     if (/equity|retained|capital|drawing|funds/.test(type)) return 2;
     if (/revenue|income|sales/.test(type)) return 3;
     if (/expense|cost|overhead|depreciation/.test(type)) return 4;
@@ -5682,6 +5687,108 @@ function renderReportsHome(body: HTMLElement): void {
     return row;
   };
 
+  // One-click Lender / Bank Pack: 2-year comparative P&L & Balance Sheet, Aged AR/AP, and GST/compliance summary.
+  const lenderPackItem = (): HTMLElement => {
+    const row = document.createElement("div");
+    row.className = "reports-home-item";
+    const spacer = document.createElement("span");
+    const name = document.createElement("span");
+    name.className = "reports-open";
+    name.textContent = "Lender / Bank pack";
+    const about = document.createElement("span");
+    about.className = "reports-about";
+    about.textContent =
+      "One clean, watermark-free PDF pack for bank or finance applications: executive summary, 2-year comparative profit and loss " +
+      `and balance sheet, aged receivables and payables, and ${noSalesTax() ? "book" : sayTax("GST & ")}compliance summary.`;
+    const controls = document.createElement("div");
+    controls.className = "excel-extract-controls";
+    const yearSelect = document.createElement("select");
+    yearSelect.setAttribute("aria-label", "Which year the lender pack is for");
+    for (const y of years) {
+      const opt = document.createElement("option");
+      opt.value = String(y);
+      opt.textContent = `FY${y} (year to ${taxYearEndShort(y)})`;
+      yearSelect.append(opt);
+    }
+    const go = document.createElement("button");
+    go.type = "button";
+    go.textContent = "Open PDF / Print";
+    go.addEventListener("click", () => {
+      const year = Number(yearSelect.value);
+      if (!Number.isFinite(year)) return;
+      const priorYear = year - 1;
+      const currentRange = { from: taxYearStart(year), to: taxYearEnd(year) };
+      const priorRange = { from: taxYearStart(priorYear), to: taxYearEnd(priorYear) };
+      const basisEl = $<HTMLSelectElement>("report-basis");
+      const prevBasis = basisEl.value;
+      basisEl.value = "posted";
+      const currentPl = currentReport(currentRange);
+      const priorPl = currentReport(priorRange);
+      basisEl.value = prevBasis;
+      const opening = state.ledger.openingBalances;
+      const multiEntity = (state.ledger.entities?.entities.length ?? 0) >= 2;
+      const makeBs = (asAt: string) =>
+        computeBalanceSheet({
+          retainedEarningsAccount: multiEntity ? null : retainedEarningsAccount(),
+          retainedEarningsLabel: multiEntity ? undefined : retainedEarningsLabel(),
+          asAt,
+          ...(opening ? { openingBalances: opening } : {}),
+          journals: reportPostings(),
+          chart: state.chart,
+          shareholderCurrentAccounts: currentAccountsGathered(),
+          currentYearFrom: taxYearStart(taxYearOf(asAt)),
+          nameFor: bankName,
+          bankAccounts: banks().accounts,
+        });
+      const entity = reportingEntity();
+      const agedAr = agedFor("sales", currentRange.to);
+      const agedAp = agedFor("purchase", currentRange.to);
+      const gstRows = [...state.filed]
+        .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd))
+        .map((f) => ({
+          periodEnd: f.periodEnd,
+          status: f.status,
+          amount: (f.boxes.box15 ?? 0) as Cents,
+          filedAt: f.periodStart ?? undefined,
+        }));
+      const overrides = state.ledger.overrides ?? {};
+      const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
+      const transfers = state.ledger.transfers ?? {};
+      const unconfirmedCount = varianceInput().transactions.filter(
+        (t) => overrides[t.id]?.confirmed !== true && !settled.has(t.id) && !(t.id in transfers),
+      ).length;
+      const lockDates = state.ledger.lockDates;
+      const lockDate = lockDates?.year ?? lockDates?.gst;
+      openLenderPack({
+        entityName: entity?.name ?? "OsaBooks",
+        gstNumber: entity?.gstNumber,
+        nzbn: entity?.nzbn,
+        logo: entity?.logo,
+        currency: booksCurrency(),
+        preparedOn: localToday(),
+        currentYearLabel: `FY${year}`,
+        priorYearLabel: `FY${priorYear}`,
+        currentRange,
+        priorRange,
+        currentPl: currentPl?.report ?? null,
+        priorPl: priorPl?.report ?? null,
+        currentBs: makeBs(currentRange.to),
+        priorBs: makeBs(priorRange.to),
+        agedAr,
+        agedAp,
+        gstRows,
+        lockDate,
+        unconfirmedCount,
+        money: booksMoney,
+        noSalesTax: noSalesTax(),
+      });
+    });
+    controls.append(yearSelect, go);
+    about.append(controls);
+    row.append(spacer, name, about);
+    return row;
+  };
+
   const placed = new Set<string>();
   for (const group of groups) {
     const rows = group.reports.map(item);
@@ -5691,7 +5798,7 @@ function renderReportsHome(body: HTMLElement): void {
     }
     // The extract and the package go with the checks, whichever way that
     // group comes to be listed.
-    if (group.label === "Checks and history") rows.push(excelExtractItem(), packageItem());
+    if (group.label === "Checks and history") rows.push(lenderPackItem(), excelExtractItem(), packageItem());
     section(group.label, rows);
   }
   // Groups the report picker has no reports in, listed after the rest.

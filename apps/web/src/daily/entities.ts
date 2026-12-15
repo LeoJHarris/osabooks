@@ -719,10 +719,17 @@ export function renderEntities(): void {
     const name = document.createElement("span");
     const coverage = entityCoverage(model, state.chart);
     const count = coverage.byEntity.get(entity.id) ?? 0;
-    const banks = Object.entries(model.banks).filter(([, ids]) => ids.includes(entity.id)).length;
+    const allBankIds = [...banks().accounts];
+    const bankCount =
+      allBankIds.length > 0
+        ? allBankIds.filter((id) => {
+            const owners = model.banks[id];
+            return owners !== undefined && owners.length > 0 ? owners.includes(entity.id) : model.entities.length === 1;
+          }).length
+        : Object.entries(model.banks).filter(([, ids]) => ids.includes(entity.id)).length;
     name.textContent =
       `${entity.name} — ${count} account${count === 1 ? "" : "s"}, ` +
-      `${banks} bank account${banks === 1 ? "" : "s"}`;
+      `${bankCount} bank account${bankCount === 1 ? "" : "s"}`;
 
     if (unnamed) {
       const hint = document.createElement("span");

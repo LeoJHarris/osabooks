@@ -3121,7 +3121,7 @@ export function creditNoteSection(
   );
 
   const table = document.createElement("table");
-  table.className = "report-table owner-table match-table";
+  table.className = "report-table owner-table match-table credit-notes-table";
   const head = document.createElement("thead");
   head.innerHTML =
     "<tr><th>Credit note</th><th>Date</th><th>Contact</th><th>Amount</th>" +
@@ -3490,7 +3490,7 @@ function customerPrepaymentsSection(
   );
 
   const table = document.createElement("table");
-  table.className = "report-table owner-table match-table";
+  table.className = "report-table owner-table match-table credit-notes-table";
   const head = document.createElement("thead");
   head.innerHTML = "<tr><th>Received</th><th>Customer</th><th>Reference</th><th>Amount</th><th>Used on</th><th>Left</th><th></th></tr>";
   const tbody = document.createElement("tbody");

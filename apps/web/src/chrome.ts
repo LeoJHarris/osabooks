@@ -87,10 +87,10 @@ function wireMenuDrawer(): void {
   const sidebar = document.querySelector<HTMLElement>(".sidebar");
   if (!sidebar) return;
   if (smallScreen()) setMenuOpen(false);
-  // Going somewhere closes it; unfolding a group does not.
-  sidebar.querySelector(".sidebar-nav")?.addEventListener("click", (event) => {
+  // Going somewhere closes it; unfolding a group or opening + New does not.
+  sidebar.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
-    if (!menuIsOpen() || target.closest(".sidebar-heading, .menu-search input")) return;
+    if (!menuIsOpen() || target.closest(".sidebar-heading, .menu-search input, #quick-add-btn, #sidebar-toggle, #theme-toggle")) return;
     if (target.closest("button, a, [role=option]")) setMenuOpen(false);
   });
   // A tap beside it, or Escape, puts it away.
@@ -98,7 +98,8 @@ function wireMenuDrawer(): void {
     if (menuIsOpen() && !sidebar.contains(event.target as Node)) setMenuOpen(false);
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && menuIsOpen()) setMenuOpen(false);
+    const quickAdd = document.getElementById("quick-add-menu");
+    if (event.key === "Escape" && menuIsOpen() && (quickAdd === null || quickAdd.hidden)) setMenuOpen(false);
     // Search lives in the menu: on a phone, Ctrl+K opens it first.
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && smallScreen() && !menuIsOpen()) {
       setMenuOpen(true);

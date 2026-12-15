@@ -500,8 +500,11 @@ function todaySection(body: HTMLElement): void {
   }
 
   // Invoices and manual journals: no bank line behind them, so listed by
-  // their own date and narration.
+  // their own date and narration. Also include any postedToday entries (such as
+  // manual journals and audit reversals) that were not part of bank codings.
+  const shownRefs = new Set<string>([...claimed].map((j) => j.transactionId));
   for (const journal of work.journals.filter((j) => !claimed.has(j))) {
+    shownRefs.add(journal.transactionId);
     journal.lines.forEach((line, index) => {
       const tr = document.createElement("tr");
       tr.append(nameCell(index === 0 ? journal.date : ""));
@@ -513,7 +516,22 @@ function todaySection(body: HTMLElement): void {
       tbody.append(tr);
     });
   }
+  for (const entry of postedToday) {
+    if (entry.sourceRef !== undefined && shownRefs.has(entry.sourceRef)) continue;
+    entry.lines.forEach((line, index) => {
+      const tr = document.createElement("tr");
+      tr.append(nameCell(index === 0 ? entry.date : ""));
+      tr.append(nameCell(index === 0 ? entry.narration ?? (entry.reversesId ? "Reversal" : entry.sourceRef ?? "Journal") : ""));
+      tr.append(amountCell(""));
+      tr.append(nameCell(`${line.accountCode} ${line.accountName}`.trim()));
+      tr.append(amountCell(line.amount > 0 ? formatAmount(line.amount) : ""));
+      tr.append(amountCell(line.amount < 0 ? formatAmount(-line.amount) : ""));
+      tbody.append(tr);
+    });
+  }
 
-  table.append(head, tbody);
-  fold.append(table);
+  if (tbody.children.length > 0) {
+    table.append(head, tbody);
+    fold.append(table);
+  }
 }
