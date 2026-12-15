@@ -186,6 +186,7 @@
   flex-direction: column;
   background: var(--navy);
   color: var(--on-navy);
+  border-right: 1px solid var(--border);
   padding: 18px 12px 14px;
   position: sticky;
   top: 0;
@@ -201,9 +202,10 @@
 }
 
 .wordmark {
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   color: var(--on-navy);
 }
 /* The logo's own colours for the sidebar it sits on: the light-background
@@ -847,99 +849,96 @@
  * hue alone.
  */
 :root {
-  /* A deep bank navy rather than a bright one: this sits beside statements and
-     signed accounts, and wants to look like the bank rather than like software.
-     The page is a cool off-white so white cards lift off it. */
-  --bg: #e5edf1;
+  /* Warm Paper & Forest (editorial craft): warm alabaster paper, stone sidebar,
+     forest-pine primary accent and warm terracotta highlight. */
+  --bg: #faf8f4;
   --surface: #ffffff;
-  --surface-2: #f2f6f8;
-  --border: #cddbe3;
-  --text: #16232d;
-  --muted: #566b78;
-  --accent: #2e6a8e;
-  --accent-soft: #e5edf1;
+  --surface-2: #f4f0e8;
+  --border: #e4ddd0;
+  --text: #18181b;
+  --muted: #6b655d;
+  --accent: #14532d;
+  --accent-soft: #e6f2ea;
   --accent-text: #ffffff;
-  --navy: #96c2db;
-  --navy-2: #b4d4e6;
-  --on-navy: #12293a;
-  --on-navy-dim: #34536a;
+  --navy: #f2ede4;
+  --navy-2: #e6dfd2;
+  --on-navy: #18181b;
+  --on-navy-dim: #6b655d;
   /* Text on the sidebar where it is hovered or chosen. */
-  --on-navy-strong: #0b1d29;
-  --mark-ring: #0b3d69;
-  --mark-tick: #c25e1a;
-  --in: #0f6b52;
-  --out: #b3402c;
-  --review: #8a5a12;
-  --review-bg: #fdf4e3;
-  --duplicate-bg: #eceff4;
-  --danger: #b3402c;
-  --radius: 8px;
+  --on-navy-strong: #14532d;
+  --mark-ring: #14532d;
+  --mark-tick: #c2410c;
+  --in: #15803d;
+  --out: #b91c1c;
+  --review: #b45309;
+  --review-bg: #fef3c7;
+  --duplicate-bg: #f0ece3;
+  --danger: #b91c1c;
+  --radius: 10px;
+  --serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  /* Chart series: the validated categorical pair, not the in/out green and
-     red. Those two measure 5.8 apart under protanopia, which is fine on a
-     figure that also carries a minus sign and is not fine when the colour is
-     the only thing saying which bar is which. */
-  --chart-1: #2a78d6;
-  --chart-2: #eb6834;
-  --chart-3: #1f9e8a;
+  /* Chart series: validated categorical pair. */
+  --chart-1: #166534;
+  --chart-2: #c2410c;
+  --chart-3: #0f766e;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #10181e;
-    --surface: #18232b;
-    --surface-2: #1f2c35;
-    --border: #304350;
-    --text: #e5edf1;
-    --muted: #9db3c1;
-    --accent: #96c2db;
-    --accent-soft: #1e3240;
-    --accent-text: #0f1f29;
-    --navy: #1b2c37;
-    --navy-2: #273d4c;
-    --on-navy: #e5edf1;
-    --on-navy-dim: #96b3c4;
+    --bg: #151412;
+    --surface: #1e1c19;
+    --surface-2: #272420;
+    --border: #38332c;
+    --text: #f3efe7;
+    --muted: #aba396;
+    --accent: #4ade80;
+    --accent-soft: #1b2e22;
+    --accent-text: #0b1f12;
+    --navy: #1c1a17;
+    --navy-2: #282520;
+    --on-navy: #ebe6dc;
+    --on-navy-dim: #a39b8e;
     --on-navy-strong: #ffffff;
-    --mark-ring: #5aa9e6;
-    --mark-tick: #f08a3c;
-    --in: #4fbf9b;
-    --out: #f08a76;
-    --chart-1: #3987e5;
-    --chart-2: #d95926;
-    --chart-3: #2bb39c;
-    --review: #e0aa5a;
-    --review-bg: #2e2617;
-    --duplicate-bg: #1c2830;
-    --danger: #f08a76;
+    --mark-ring: #4ade80;
+    --mark-tick: #fb923c;
+    --in: #4ade80;
+    --out: #f87171;
+    --chart-1: #4ade80;
+    --chart-2: #fb923c;
+    --chart-3: #2dd4bf;
+    --review: #fbbf24;
+    --review-bg: #2e2414;
+    --duplicate-bg: #24211d;
+    --danger: #f87171;
   }
 }
 
 :root[data-theme="dark"] {
-    --bg: #10181e;
-    --surface: #18232b;
-    --surface-2: #1f2c35;
-    --border: #304350;
-    --text: #e5edf1;
-    --muted: #9db3c1;
-    --accent: #96c2db;
-    --accent-soft: #1e3240;
-    --accent-text: #0f1f29;
-    --navy: #1b2c37;
-    --navy-2: #273d4c;
-    --on-navy: #e5edf1;
-    --on-navy-dim: #96b3c4;
+    --bg: #151412;
+    --surface: #1e1c19;
+    --surface-2: #272420;
+    --border: #38332c;
+    --text: #f3efe7;
+    --muted: #aba396;
+    --accent: #4ade80;
+    --accent-soft: #1b2e22;
+    --accent-text: #0b1f12;
+    --navy: #1c1a17;
+    --navy-2: #282520;
+    --on-navy: #ebe6dc;
+    --on-navy-dim: #a39b8e;
     --on-navy-strong: #ffffff;
-    --mark-ring: #5aa9e6;
-    --mark-tick: #f08a3c;
-    --in: #4fbf9b;
-    --out: #f08a76;
-    --chart-1: #3987e5;
-    --chart-2: #d95926;
-    --chart-3: #2bb39c;
-    --review: #e0aa5a;
-    --review-bg: #2e2617;
-    --duplicate-bg: #1c2830;
-    --danger: #f08a76;
+    --mark-ring: #4ade80;
+    --mark-tick: #fb923c;
+    --in: #4ade80;
+    --out: #f87171;
+    --chart-1: #4ade80;
+    --chart-2: #fb923c;
+    --chart-3: #2dd4bf;
+    --review: #fbbf24;
+    --review-bg: #2e2414;
+    --duplicate-bg: #24211d;
+    --danger: #f87171;
 }
 
 *,
@@ -2146,6 +2145,16 @@ details.two-factor > summary { cursor: pointer; font-weight: 600; }
 }
 .credit-notes-table td:last-child {
   white-space: nowrap;
+}
+.page-head h2, .page-head h1 {
+  font-family: var(--serif);
+  letter-spacing: -0.015em;
+}
+:root:not([data-theme="dark"]) .sidebar-nav button.active {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.06);
 }
 /* Panels of a page (the Books page): each part on a faint background of its
    own, tinted from the theme so they hold in dark mode too, so where one part
