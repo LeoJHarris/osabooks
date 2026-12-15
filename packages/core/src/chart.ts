@@ -24,6 +24,7 @@ import type { GstSide, GstTreatment } from "./gst.js";
 export type AccountDetailType =
   | "accumulated_depreciation"
   | "depreciation_expense"
+  | "non_deductible_expense"
   | "loan_payable"
   | "loan_receivable"
   | "shareholder_current"
@@ -35,6 +36,7 @@ export type AccountDetailType =
 export const ACCOUNT_DETAIL_TYPES: readonly AccountDetailType[] = [
   "accumulated_depreciation",
   "depreciation_expense",
+  "non_deductible_expense",
   "loan_payable",
   "loan_receivable",
   "shareholder_current",
@@ -92,7 +94,10 @@ export function detailTypesForAccountType(
     ];
   }
   if (canon === "expense" || canon === "expenses" || canon === "overhead" || canon === "overheads" || canon === "depreciation") {
-    return [{ value: "depreciation_expense", label: "Depreciation" }];
+    return [
+      { value: "depreciation_expense", label: "Depreciation" },
+      { value: "non_deductible_expense", label: "Non-deductible" },
+    ];
   }
   return [];
 }
