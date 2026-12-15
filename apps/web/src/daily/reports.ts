@@ -3811,7 +3811,13 @@ function renderGstReturn(body: HTMLElement, year: number): void {
       controls.append(picker);
       body.append(controls);
     }
-    body.append(note(`${chosenEntity.name} is not GST registered, so it files no GST return. Choose a registered entity.`));
+    const anyRegistered = (state.ledger.entities?.entities ?? []).some((e) => e.gstRegistered !== false);
+    body.append(
+      note(
+        `${chosenEntity.name} is not GST registered, so it files no GST return.` +
+          (anyRegistered ? " Choose a registered entity." : ""),
+      ),
+    );
     return;
   }
   const returns = gstReturnsFor(year);
@@ -5434,11 +5440,18 @@ interface ReportEntry {
  */
 function renderReportsHome(body: HTMLElement): void {
   const select = $<HTMLSelectElement>("report-kind");
+  const allEntities = state.ledger.entities?.entities ?? [];
+  const noGstEntity = allEntities.length > 0 && allEntities.every((e) => e.gstRegistered === false);
+  const gstOption = select.querySelector<HTMLOptionElement>('option[value="gstreturn"]');
+  if (gstOption !== null) {
+    gstOption.hidden = noGstEntity;
+    gstOption.disabled = noGstEntity;
+  }
   const groups = [...select.querySelectorAll("optgroup")].map((group) => ({
     label: group.label,
     // A report belonging to a module that is off is not offered.
     reports: [...group.querySelectorAll("option")]
-      .filter((option) => option.dataset["module"] === undefined || anyModuleOn(option.dataset["module"]))
+      .filter((option) => !option.hidden && (option.dataset["module"] === undefined || anyModuleOn(option.dataset["module"])))
       .map(
       (option): ReportEntry => ({ value: option.value, name: option.textContent ?? option.value }),
     ),
@@ -5969,6 +5982,13 @@ export function renderReportsPage(): void {
   // The list of every report, before any one is chosen. The controls belong to
   // a report, so they wait for one.
   const kindSelect = $<HTMLSelectElement>("report-kind");
+  const bookEntities = state.ledger.entities?.entities ?? [];
+  const gstOptionTop = kindSelect.querySelector<HTMLOptionElement>('option[value="gstreturn"]');
+  if (gstOptionTop !== null) {
+    const noGst = bookEntities.length > 0 && bookEntities.every((e) => e.gstRegistered === false);
+    gstOptionTop.hidden = noGst;
+    gstOptionTop.disabled = noGst;
+  }
   const home = kindSelect.value === "home";
   $("report-download").hidden = !hasDownload(kindSelect.value);
   kindSelect.parentElement?.classList.toggle("reports-home", home);
@@ -7238,6 +7258,13 @@ export function analysisPrompt(kind: AnalysisKind, chosenYear?: number): string 
   const year = chosenYear ?? bookYears()[0];
   const today = localToday();
   const kindSelect = $<HTMLSelectElement>("report-kind");
+  const bookEntities = state.ledger.entities?.entities ?? [];
+  const gstOptionTop = kindSelect.querySelector<HTMLOptionElement>('option[value="gstreturn"]');
+  if (gstOptionTop !== null) {
+    const noGst = bookEntities.length > 0 && bookEntities.every((e) => e.gstRegistered === false);
+    gstOptionTop.hidden = noGst;
+    gstOptionTop.disabled = noGst;
+  }
   const basisSelect = $<HTMLSelectElement>("report-basis");
   const yearSelect = $<HTMLSelectElement>("report-year");
   const held = { kind: kindSelect.value, basis: basisSelect.value, year: yearSelect.value };

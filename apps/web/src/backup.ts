@@ -238,9 +238,11 @@ export async function restoreBackup(
   partChanged(...BACKUP_PARTS);
   // A backup is everything, so it replaces everything. An old ledger file holds
   // the ledger alone, so whatever it does not mention is kept rather than wiped.
-  state.ledger = (isBackup
+  const nextLedger = (isBackup
     ? { ...parsed.ledger, version: 1 }
     : { ...state.ledger, ...old, version: 1 }) as StoredLedger;
+  if (!isBackup && old.posted === undefined) delete nextLedger.posted;
+  state.ledger = nextLedger;
   state.chart = state.ledger.chart ?? [];
   // Books restored on the derived ledger move to the Immutable General Ledger
   // when they next open, once their own rules are loaded to check against.

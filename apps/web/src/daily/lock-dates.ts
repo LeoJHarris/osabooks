@@ -170,7 +170,15 @@ export async function upgradeRestoredBooks(): Promise<void> {
     asked = false;
   }
   // Books that can only be read cannot be saved upgraded.
-  if (!asked || booksReadOnly() || isPersistedGl(state.ledger)) return;
+  if (!asked || booksReadOnly()) return;
+  // An empty persisted GL left from brand-new books before the restore holds
+  // nothing of what was restored: drop it so the upgrade runs cleanly.
+  const held = state.ledger.posted;
+  if (held !== undefined && Object.keys(held.entries).length === 0) {
+    const { posted: _empty, ...rest } = state.ledger;
+    state.ledger = rest;
+  }
+  if (isPersistedGl(state.ledger)) return;
   const res = await upgradeToPostedLedger();
   if (!res.ok) {
     await tellOnPage(
