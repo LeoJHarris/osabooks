@@ -723,17 +723,30 @@ export function renderInvoiceEditor(): void {
   });
 
   const contact = text(draft.contact, asBill ? "Who sent the bill" : "Who it is to, or from");
+  contact.autocomplete = "off";
   field(asBill ? "Supplier" : "Contact", contact);
-  // The customers or vendors on record, offered as the name is typed.
-  const known = (state.ledger.contacts ?? []).filter(
-    (c) => c.active !== false && (c.kind === "both" || c.kind === (asBill ? "vendor" : "customer")),
-  );
-  if (known.length > 0) {
+  // Offer customers or vendors on record, plus names already used on past
+  // invoices/bills (deduplicated case-insensitively), with distinct datalist IDs
+  // per page so a hidden editor never shadows the active one.
+  const seenNames = new Map<string, string>();
+  for (const one of state.ledger.contacts ?? []) {
+    if (one.active === false) continue;
+    if (one.kind !== "both" && one.kind !== (asBill ? "vendor" : "customer")) continue;
+    const trimmed = one.name.trim();
+    if (trimmed !== "" && !seenNames.has(trimmed.toLowerCase())) seenNames.set(trimmed.toLowerCase(), trimmed);
+  }
+  for (const inv of state.ledger.invoices ?? []) {
+    if ((inv.kind === "purchase") !== asBill) continue;
+    const trimmed = documentContactName(state.ledger.contacts ?? [], inv).trim();
+    if (trimmed !== "" && !seenNames.has(trimmed.toLowerCase())) seenNames.set(trimmed.toLowerCase(), trimmed);
+  }
+  const contactNames = [...seenNames.values()].sort((a, b) => a.localeCompare(b));
+  if (contactNames.length > 0) {
     const list = document.createElement("datalist");
-    list.id = "invoice-contacts";
-    for (const one of known) {
+    list.id = asBill ? "bill-contacts" : "invoice-contacts";
+    for (const name of contactNames) {
       const option = document.createElement("option");
-      option.value = one.name;
+      option.value = name;
       list.append(option);
     }
     contact.setAttribute("list", list.id);
@@ -747,7 +760,7 @@ export function renderInvoiceEditor(): void {
   if (!asBill) field("Email", email, "Optional. Used to address the message when you email the invoice.");
   // A customer already written to keeps the address used last time. Only an
   // empty box is filled: one typed by hand is a decision.
-  contact.addEventListener("change", () => {
+  const fillFromContact = (): void => {
     // A vendor's usual account, on a first line that has none yet.
     if (asBill) {
       const usual = findContact(state.ledger.contacts ?? [], contact.value)?.defaultAccount;
@@ -761,6 +774,10 @@ export function renderInvoiceEditor(): void {
       findContact(state.ledger.contacts ?? [], contact.value)?.email ??
       null;
     if (remembered !== null) email.value = remembered;
+  };
+  contact.addEventListener("change", fillFromContact);
+  contact.addEventListener("input", () => {
+    if (seenNames.has(contact.value.trim().toLowerCase())) fillFromContact();
   });
 
   // Only the link is kept: the file stays in the owner's own Drive or Dropbox.
