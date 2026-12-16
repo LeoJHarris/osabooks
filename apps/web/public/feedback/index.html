@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Feedback &amp; Roadmap — OsaBooks</title>
+  <meta name="description" content="Suggest features, report bugs, vote on what comes next, and follow OsaBooks's public roadmap and changelog.">
+  <link rel="icon" href="../icon.svg">
+  <link rel="stylesheet" href="feedback.css">
+</head>
+<body>
+  <header class="fb-header">
+    <div class="fb-wrap fb-header-inner">
+      <div class="fb-brand-group">
+        <a class="fb-brand" href="../home/" aria-label="OsaBooks home">
+          <svg class="fb-logo-o" viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="12.5" fill="none" stroke="currentColor" stroke-width="4.2"/>
+            <path d="M10 16.5L14.5 21L22.5 11" fill="none" stroke="#c25e1a" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg><span>saBooks</span>
+        </a>
+        <span class="fb-divider" aria-hidden="true">/</span>
+        <span class="fb-section-name">Feedback &amp; Roadmap</span>
+      </div>
+      <div class="fb-header-actions">
+        <a class="fb-link" href="../">Open app</a>
+        <a class="fb-link" href="https://github.com/hidicker/osabooks/issues" target="_blank" rel="noopener">GitHub</a>
+        <span id="fb-user-pill" class="fb-user-pill" hidden></span>
+        <button id="fb-signin-btn" type="button" class="fb-btn">Sign in</button>
+        <button id="fb-signout-btn" type="button" class="fb-btn" hidden>Sign out</button>
+        <button id="fb-new-btn" type="button" class="fb-btn primary">+ New post</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="fb-wrap fb-main">
+    <section class="fb-hero">
+      <div>
+        <h1>Help shape OsaBooks</h1>
+        <p class="fb-subtitle">Browse what others have asked for, see what is planned or shipped, or sign in with your OsaBooks account to vote, comment, and report bugs. Approved items sync with GitHub Issues.</p>
+      </div>
+      <div class="fb-stats" id="fb-stats" aria-label="Board summary"></div>
+    </section>
+
+    <nav class="fb-tabs" role="tablist" aria-label="Feedback views">
+      <button type="button" class="fb-tab active" role="tab" aria-selected="true" data-tab="feedback">Feedback</button>
+      <button type="button" class="fb-tab" role="tab" aria-selected="false" data-tab="roadmap">Roadmap</button>
+      <button type="button" class="fb-tab" role="tab" aria-selected="false" data-tab="changelog">Changelog</button>
+      <button type="button" class="fb-tab" role="tab" aria-selected="false" data-tab="mine" id="fb-tab-mine" hidden>My posts</button>
+    </nav>
+
+    <section class="fb-controls" id="fb-controls">
+      <div class="fb-pills" role="group" aria-label="Filter by type">
+        <button type="button" class="fb-pill active" data-kind="">All</button>
+        <button type="button" class="fb-pill" data-kind="feature">Feature requests</button>
+        <button type="button" class="fb-pill" data-kind="bug">Bug reports</button>
+        <button type="button" class="fb-pill" data-kind="improvement">Improvements</button>
+      </div>
+      <div class="fb-search-sort">
+        <input id="fb-search" type="search" placeholder="Search requests &amp; bugs…" aria-label="Search feedback">
+        <select id="fb-sort" aria-label="Sort order">
+          <option value="votes">Most voted</option>
+          <option value="newest">Newest</option>
+        </select>
+      </div>
+    </section>
+
+    <div id="fb-banner" class="fb-banner" role="status" aria-live="polite" hidden></div>
+    <section id="fb-content" class="fb-content" aria-live="polite">
+      <p class="fb-empty">Loading feedback…</p>
+    </section>
+  </main>
+
+  <footer class="fb-footer">
+    <div class="fb-wrap fb-footer-inner">
+      <span>OsaBooks Feedback &amp; Roadmap &middot; Publicly readable; sign in with your OsaBooks account to post or vote.</span>
+      <span>
+        <a href="../home/">Home</a> &middot;
+        <a href="../">App</a> &middot;
+        <a href="https://github.com/hidicker/osabooks/issues" target="_blank" rel="noopener">GitHub Issues</a> &middot;
+        <a href="../privacy.html">Privacy</a>
+      </span>
+    </div>
+  </footer>
+
+  <!-- Modal container (populated safely via DOM APIs) -->
+  <div id="fb-modal-backdrop" class="fb-modal-backdrop" hidden>
+    <div id="fb-modal" class="fb-modal" role="dialog" aria-modal="true" aria-labelledby="fb-modal-title"></div>
+  </div>
+
+  <script type="module" src="feedback.js"></script>
+</body>
+</html>

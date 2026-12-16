@@ -1,0 +1,44 @@
+name: Sync GitHub Issues to Feedback Roadmap
+
+on:
+  issues:
+    types: [labeled, unlabeled, closed, reopened]
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Map issue state/labels and update OsaBooks Feedback Roadmap
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_STATE: ${{ github.event.issue.state }}
+          ISSUE_STATE_REASON: ${{ github.event.issue.state_reason }}
+          ISSUE_LABELS: ${{ toJson(github.event.issue.labels.*.name) }}
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "SUPABASE_SERVICE_ROLE_KEY secret not configured; skipping roadmap sync."
+            exit 0
+          fi
+          URL="${SUPABASE_URL:-https://ronancqtbbqmsiatxmfn.supabase.co}"
+          STATUS=$(node -e '
+            const state = process.env.ISSUE_STATE || "";
+            const reason = process.env.ISSUE_STATE_REASON || "";
+            const labels = new Set(JSON.parse(process.env.ISSUE_LABELS || "[]").map(s => String(s).trim().toLowerCase()));
+            let out = "under_review";
+            if (state === "closed") {
+              out = (reason === "not_planned" || labels.has("wontfix") || labels.has("declined") || labels.has("invalid")) ? "declined" : "shipped";
+            } else if (labels.has("in-progress") || labels.has("in progress")) {
+              out = "in_progress";
+            } else if (labels.has("planned") || labels.has("roadmap")) {
+              out = "planned";
+            }
+            process.stdout.write(out);
+          ')
+          echo "Syncing GitHub issue #${ISSUE_NUMBER} -> ${STATUS}"
+          curl -fsS -X POST "${URL}/rest/v1/rpc/feedback_github_sync_status" \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "{\"p_issue_number\": ${ISSUE_NUMBER}, \"p_status\": \"${STATUS}\"}"

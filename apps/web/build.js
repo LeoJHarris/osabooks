@@ -130,6 +130,17 @@ const portalOptions = {
   logLevel: "info",
 };
 
+const feedbackOptions = {
+  entryPoints: [join(root, "src/feedback/feedback.ts")],
+  bundle: true,
+  format: "esm",
+  target: ["es2022"],
+  outfile: join(outdir, "feedback", "feedback.js"),
+  sourcemap: serve,
+  minify: !serve,
+  logLevel: "info",
+};
+
 if (serve) {
   if (process.argv.includes("--rebuild-core")) {
     const repoRoot = join(root, "..", "..");
@@ -148,6 +159,7 @@ if (serve) {
   // an API in front of it and esbuild's server has no room for one.
   const ctx = await watch(options);
   void watch(portalOptions);
+  void watch(feedbackOptions);
 
   // Where the books live. A folder per ledger, so switching to the demo and
   // back is a different folder rather than a different browser.
@@ -206,7 +218,7 @@ ${message}
   if (process.argv.includes("--open")) openBrowser(url);
   void running;
 } else {
-  await Promise.all([build(options), build(portalOptions)]);
+  await Promise.all([build(options), build(portalOptions), build(feedbackOptions)]);
   // Which commit this build is, so a live site can be asked whether it is the
   // latest (tools/release-check.mjs). Nothing in it a visitor should not see:
   // the repository is public, and Pro's commit names nothing but itself.
