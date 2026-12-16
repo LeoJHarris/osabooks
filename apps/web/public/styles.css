@@ -5796,3 +5796,18 @@ summary:focus-visible,
     display: none !important;
   }
 }
+
+/* Filter / search bar directly above list tables (Invoices, Bills) so search
+   reads clearly as a list filter rather than part of the Create buttons. */
+.list-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 0.75rem 0 0.6rem;
+}
+.list-filter-bar input[type="search"] {
+  min-width: 240px;
+  max-width: 340px;
+  flex: 1 1 240px;
+}

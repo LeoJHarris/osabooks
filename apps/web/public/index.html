@@ -662,7 +662,6 @@
         <div class="page-head">
           <h2>Invoices</h2>
           <div class="page-actions">
-            <input id="invoice-search" type="search" placeholder="Search contact, number&hellip;" />
             <button id="invoice-new" type="button" class="primary" title="Alt+Shift+I from anywhere">New invoice</button>
             <button id="receipt-new" type="button" title="A sale paid for there and then: cash, EFTPOS or a card at the counter">New sales receipt</button>
             <button id="invoice-quick" type="button" title="A pile of paper invoices typed in a row each, Enter for the next">Quick entry</button>
@@ -677,6 +676,9 @@
         </p>
         <div id="invoice-editor"></div>
         <div id="recurring-body"></div>
+        <div class="list-filter-bar">
+          <input id="invoice-search" type="search" placeholder="Search contact, invoice number&hellip;" aria-label="Search invoices" />
+        </div>
         <div id="invoices-body"></div>
       </section>
 
@@ -684,18 +686,20 @@
         <div class="page-head">
           <h2>Bills</h2>
           <div class="page-actions">
-            <select id="bill-filter" aria-label="Show"></select>
-            <input id="bill-search" type="search" placeholder="Search supplier, number&hellip;" />
-            <button id="bill-bankfile" type="button" hidden>Bank file</button>
             <button id="bill-new" type="button" class="primary" title="Alt+Shift+B from anywhere">New bill</button>
             <button id="bill-quick" type="button" title="A pile of paper bills typed in a row each, Enter for the next">Quick entry</button>
             <button id="bill-scan" type="button" title="Scan a receipt photo or PDF into a draft bill or match it to a bank line">Scan receipt</button>
+            <button id="bill-bankfile" type="button" hidden>Bank file</button>
           </div>
         </div>
         <p class="page-hint">
           What is owed to suppliers. A bill is a draft until approved; approving it books the cost<span data-module="nz au kr" data-say-tax> and its GST</span> on the bill date. Match its payment on Reconcile.
         </p>
         <div id="bill-editor"></div>
+        <div class="list-filter-bar">
+          <select id="bill-filter" aria-label="Show"></select>
+          <input id="bill-search" type="search" placeholder="Search supplier, bill number&hellip;" aria-label="Search bills" />
+        </div>
         <div id="bills-body"></div>
       </section>
 
