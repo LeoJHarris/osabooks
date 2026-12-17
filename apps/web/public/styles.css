@@ -284,7 +284,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .sidebar-nav button.active {
+  :root[data-theme="system"] .sidebar-nav button.active {
     background: var(--accent-soft);
     color: var(--on-navy-strong);
     box-shadow: inset 3px 0 0 var(--accent);
@@ -682,9 +682,9 @@
   margin: 0 0 0.9rem; }
 .ai-notice .link-button { color: #7a5c00; font-weight: 600; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ai-notice { background: #3a3008; border-color: #7a6412;
+  :root[data-theme="system"] .ai-notice { background: #3a3008; border-color: #7a6412;
     border-left-color: #c9a227; color: #f0e2b6; }
-  :root:not([data-theme="light"]) .ai-notice .link-button { color: #ffd968; }
+  :root[data-theme="system"] .ai-notice .link-button { color: #ffd968; }
 }
 :root[data-theme="dark"] .ai-notice { background: #3a3008; border-color: #7a6412;
   border-left-color: #c9a227; color: #f0e2b6; }
@@ -884,7 +884,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root[data-theme="system"] {
     --bg: #151412;
     --surface: #1e1c19;
     --surface-2: #272420;
@@ -1141,12 +1141,12 @@ select option {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) a { color: var(--accent); }
+  :root[data-theme="system"] a { color: var(--accent); }
 }
 :root[data-theme="dark"] a { color: var(--accent); }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) select {
+  :root[data-theme="system"] select {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa0aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
 }
@@ -2664,7 +2664,7 @@ tr.job-open td { background: var(--accent-soft, #eef4fa); }
 .code-instead::before { content: "✓"; font-weight: 700; }
 .code-instead-ready { background: rgba(31,111,74,0.18); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .code-instead { background: rgba(80,200,140,0.14);
+  :root[data-theme="system"] .code-instead { background: rgba(80,200,140,0.14);
     border-color: rgba(80,200,140,0.5); color: #7fd7a8; }
 }
 :root[data-theme="dark"] .code-instead { background: rgba(80,200,140,0.14);
