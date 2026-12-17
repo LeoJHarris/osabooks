@@ -125,7 +125,7 @@ Deno.serve(async (req) => {
   }
 
   const created = (await ghRes.json()) as { number: number; html_url: string };
-  await adminClient
+  const { error: updErr } = await adminClient
     .from("feedback_posts")
     .update({
       github_issue_number: created.number,
@@ -133,6 +133,13 @@ Deno.serve(async (req) => {
       updated_at: new Date().toISOString(),
     })
     .eq("id", post.id);
+
+  if (updErr) {
+    return new Response(
+      JSON.stringify({ error: "Created GitHub issue but failed to save link", number: created.number, url: created.html_url }),
+      { status: 500, headers: { ...headers, "Content-Type": "application/json" } },
+    );
+  }
 
   return new Response(JSON.stringify({ number: created.number, url: created.html_url }), {
     status: 200,

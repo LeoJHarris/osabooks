@@ -873,8 +873,8 @@ wireCloudIdleTimeout((reason) => {
   employers = [];
   payload = null;
   selectedBookId = null;
-  setStatus(reason, true);
   renderAuth();
+  setStatus(reason, true);
 });
 
 sessionFromUrl();

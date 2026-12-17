@@ -6,7 +6,7 @@
  * has viewed it, include the link in emails, and revoke it anytime.
  */
 import type { Invoice, InvoiceBalance, InvoiceSupplier } from "@nzosa/core";
-import { formatAmount, isEstimate } from "@nzosa/core";
+import { formatAmount, isEstimate, localToday } from "@nzosa/core";
 import { rpc } from "../cloud.js";
 import { booksCountry, booksMoney, sayTax } from "../country.js";
 import { backendKind, openCloudBookId } from "../store.js";
@@ -87,9 +87,11 @@ export function ensureSharedInvoicesLoaded(onLoaded: () => void): void {
   loadingPromise = (async () => {
     try {
       const rows = await rpc<SharedInvoiceMeta[]>("list_shared_invoices", { p_book_id: bookId });
-      loadedBook = bookId;
-      metaByKey = new Map((rows ?? []).map((r) => [r.invoice_key, r]));
-      onLoaded();
+      if (rows !== null) {
+        loadedBook = bookId;
+        metaByKey = new Map(rows.map((r) => [r.invoice_key, r]));
+        onLoaded();
+      }
     } catch {
       // Migration may not be installed on self-hosted Supabase projects.
       loadedBook = bookId;
@@ -111,9 +113,9 @@ export function buildInvoiceSnapshot(
   const taxWord = sayTax("GST");
   const isQuote = isEstimate(invoice);
   const outstanding = balance ? balance.remaining : invoice.outstanding;
-  const paid = balance ? balance.assigned + balance.paidOutside : invoice.paid;
+  const paid = balance ? balance.assigned + balance.paidOutside + balance.credited : invoice.paid;
   const isPaid = !isQuote && outstanding <= 0 && invoice.total > 0;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const isOverdue = !isQuote && !isPaid && invoice.due !== null && invoice.due < today;
 
   const statusLabel = isQuote
@@ -354,7 +356,11 @@ export async function openOnlineInvoiceDialog(
     revokeBtn.addEventListener("click", async () => {
       revokeBtn.disabled = true;
       try {
-        await rpc("revoke_shared_invoice", { p_book_id: bookId, p_invoice_key: key });
+        const revoked = await rpc<boolean>("revoke_shared_invoice", { p_book_id: bookId, p_invoice_key: key });
+        if (revoked !== true) {
+          await tellOnPage("Could not revoke the online invoice link right now. Please try again.");
+          return;
+        }
         forgetToken(bookId, key);
         metaByKey.delete(key);
         dialog.close();

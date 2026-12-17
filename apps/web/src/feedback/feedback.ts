@@ -8,12 +8,14 @@
  */
 import {
   currentSession,
+  freshToken,
   rpc,
   sessionFromUrl,
   signIn,
   signInWithGoogle,
   signOut,
   signUp,
+  takeAuthError,
   wireCloudIdleTimeout,
 } from "../cloud.js";
 import { CLOUD, cloudConfigured } from "../cloud-config.js";
@@ -132,13 +134,13 @@ async function callPublicOrAuthedRpc<T>(name: string, args: Record<string, unkno
 }
 
 async function callAuthedRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  const session = currentSession();
-  if (session === null) throw new Error("Sign in first.");
+  const token = await freshToken();
+  if (token === null) throw new Error("Sign in first.");
   const response = await fetch(`${CLOUD.url}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: {
       apikey: CLOUD.publishableKey,
-      authorization: `Bearer ${session.accessToken}`,
+      authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
     body: JSON.stringify(args),
@@ -450,7 +452,16 @@ function openAuthModal(): void {
   googleBtn.type = "button";
   googleBtn.addEventListener("click", () => {
     googleBtn.disabled = true;
-    void signInWithGoogle();
+    errBox.hidden = true;
+    errBox.className = "fb-banner";
+    void signInWithGoogle().then(() => {
+      const problem = takeAuthError();
+      if (problem !== null) {
+        errBox.textContent = problem;
+        errBox.hidden = false;
+        googleBtn.disabled = false;
+      }
+    });
   });
   modal.append(googleBtn, el("div", "fb-auth-divider", "or with email"));
 
@@ -493,6 +504,7 @@ function openAuthModal(): void {
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    errBox.className = "fb-banner";
     errBox.hidden = true;
     submitBtn.disabled = true;
     try {
@@ -592,6 +604,7 @@ function openNewPostModal(presetKind?: FeedbackKind, presetContext?: string): vo
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    errBox.className = "fb-banner";
     errBox.hidden = true;
     submitBtn.disabled = true;
     try {
@@ -782,13 +795,13 @@ function buildAdminBar(post: FeedbackPost): HTMLElement {
     }
     ghBtn.disabled = true;
     try {
-      const session = currentSession();
-      if (session !== null) {
+      const token = await freshToken();
+      if (token !== null) {
         const res = await fetch(`${CLOUD.url}/functions/v1/feedback-github`, {
           method: "POST",
           headers: {
             apikey: CLOUD.publishableKey,
-            authorization: `Bearer ${session.accessToken}`,
+            authorization: `Bearer ${token}`,
             "content-type": "application/json",
           },
           body: JSON.stringify({ postId: post.id }),
@@ -798,6 +811,9 @@ function buildAdminBar(post: FeedbackPost): HTMLElement {
           showBanner("Created and linked GitHub Issue.", true);
           void openDetailModal(post.id);
           return;
+        }
+        if (res.status !== 503 && res.status !== 404) {
+          showBanner(`GitHub sync failed (${res.status}). Opening manual GitHub form instead.`);
         }
       }
       // Fallback: open pre-filled GitHub Issue creation form in a new tab

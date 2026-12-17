@@ -1310,6 +1310,7 @@ function renderPayRunCreator(container: HTMLElement): void {
   startInput.value = payRunDraft.periodStart;
   startInput.addEventListener("change", () => {
     payRunDraft.periodStart = startInput.value;
+    recalculateAndRenderRows();
   });
   startWrap.append(startInput);
 
@@ -1320,6 +1321,7 @@ function renderPayRunCreator(container: HTMLElement): void {
   endInput.value = payRunDraft.periodEnd;
   endInput.addEventListener("change", () => {
     payRunDraft.periodEnd = endInput.value;
+    recalculateAndRenderRows();
   });
   endWrap.append(endInput);
 
@@ -1330,6 +1332,7 @@ function renderPayRunCreator(container: HTMLElement): void {
   payDateInput.value = payRunDraft.payDate;
   payDateInput.addEventListener("change", () => {
     payRunDraft.payDate = payDateInput.value;
+    recalculateAndRenderRows();
   });
   payDateWrap.append(payDateInput);
 
@@ -1615,8 +1618,16 @@ function renderPayRunCreator(container: HTMLElement): void {
     if (cashedUp.length > 0) payroll.leave = [...(payroll.leave ?? []), ...cashedUp];
     paidOutOnLeaving.clear();
     creatingPayRun = false;
+    payRunDraft.periodStart = "";
+    payRunDraft.periodEnd = "";
+    payRunDraft.payDate = "";
     payRunDraft.inputs.clear();
-    await commitPayroll(payroll, `Pay run for ${payRun.payDate}`);
+    confirmBtn.disabled = true;
+    try {
+      await commitPayroll(payroll, `Pay run for ${payRun.payDate}`);
+    } finally {
+      confirmBtn.disabled = false;
+    }
   });
 
   const cancelBtn = document.createElement("button");
@@ -1624,6 +1635,9 @@ function renderPayRunCreator(container: HTMLElement): void {
   cancelBtn.textContent = "Cancel";
   cancelBtn.addEventListener("click", () => {
     creatingPayRun = false;
+    payRunDraft.periodStart = "";
+    payRunDraft.periodEnd = "";
+    payRunDraft.payDate = "";
     payRunDraft.inputs.clear();
     paidOutOnLeaving.clear();
     renderPayRunCreator(container);

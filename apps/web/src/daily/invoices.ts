@@ -2339,10 +2339,18 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
         : "Opens a new message in your own mail program and saves the invoice " +
           "file to attach to it. Nothing is sent from here.";
       mail.addEventListener("click", () => {
+        const docTitle = isEstimate(invoice)
+          ? quoteWord()
+          : isCreditNote(invoice)
+            ? "Credit note"
+            : (supplier.gstNumber ?? "").trim() !== ""
+              ? invoice.receipt === true ? "Tax invoice and receipt" : "Tax invoice"
+              : invoice.receipt === true ? "Receipt" : "Invoice";
         const html = invoiceDocument(invoice, supplier, {
           ...documentOptions(),
           ...salesTaxWords(invoice),
-          ...(isEstimate(invoice) ? { title: quoteWord(), dueLabel: "Valid until" } : {}),
+          title: docTitle,
+          ...(isEstimate(invoice) ? { dueLabel: "Valid until" } : {}),
         });
         const filename = `${invoice.number || "invoice"}.html`;
         // An invoice raised before addresses were kept borrows its
@@ -2354,10 +2362,12 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
         const standard = invoiceEmail(
           invoice.email === undefined && known !== null ? { ...invoice, email: known } : invoice,
           supplier,
-          { ...documentOptions(), ...(isEstimate(invoice) ? { title: quoteWord(), dueLabel: "Valid until" } : {}) },
+          { ...documentOptions(), title: docTitle, ...(isEstimate(invoice) ? { dueLabel: "Valid until" } : {}) },
         );
         const buildMessage = (): { to: string; subject: string; body: string } => {
           const own = state.ledger.emailWording?.invoice;
+          const bal = invoiceBalanceMap().get(documentKey(invoice));
+          const amountOwing = bal ? bal.remaining : (invoice.paid !== 0 ? invoice.outstanding : invoice.total);
           const base = own === undefined
             ? standard
             : {
@@ -2365,13 +2375,9 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
                 ...fillWording(own, {
                   customer: invoice.contact,
                   business: supplier.name,
-                  title: isEstimate(invoice)
-                    ? quoteWord()
-                    : (supplier.gstNumber ?? "").trim() !== ""
-                      ? invoice.receipt === true ? "Tax invoice and receipt" : "Tax invoice"
-                      : invoice.receipt === true ? "Receipt" : "Invoice",
+                  title: docTitle,
                   number: invoice.number,
-                  amount: booksMoney(invoice.paid !== 0 ? invoice.outstanding : invoice.total),
+                  amount: documentMoney(invoice, amountOwing),
                   due: invoice.due ?? "",
                   reference: invoice.reference,
                   payment: (supplier.payTo ?? "").trim(),
@@ -2457,7 +2463,13 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
     }
     td.append(mail);
 
-    if (supplier !== null && backendKind() === "cloud" && openCloudBookId() !== "" && !booksReadOnly()) {
+    if (
+      supplier !== null &&
+      backendKind() === "cloud" &&
+      openCloudBookId() !== "" &&
+      !booksReadOnly() &&
+      (isPosted(invoice) || isEstimate(invoice))
+    ) {
       const meta = sharedMetaFor(invoice);
       const online = document.createElement("button");
       online.type = "button";
@@ -2470,9 +2482,11 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
         const contactRecord = findContact(state.ledger.contacts ?? [], invoice.contact);
         const docTitle = isEstimate(invoice)
           ? quoteWord()
-          : (supplier.gstNumber ?? "").trim() !== ""
-            ? invoice.receipt === true ? "Tax invoice and receipt" : "Tax invoice"
-            : invoice.receipt === true ? "Receipt" : "Invoice";
+          : isCreditNote(invoice)
+            ? "Credit note"
+            : (supplier.gstNumber ?? "").trim() !== ""
+              ? invoice.receipt === true ? "Tax invoice and receipt" : "Tax invoice"
+              : invoice.receipt === true ? "Receipt" : "Invoice";
         void openOnlineInvoiceDialog(invoice, invoiceBalanceMap().get(documentKey(invoice)), supplier, {
           title: docTitle,
           dueLabel: isEstimate(invoice) ? "Valid until" : "Due date",

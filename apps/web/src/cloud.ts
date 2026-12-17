@@ -628,7 +628,7 @@ export function wireCloudIdleTimeout(onTimedOut: (reason: string) => void): void
  * that failed, and this app is not in the business of losing somebody's work
  * to a clock.
  */
-async function freshToken(): Promise<string | null> {
+export async function freshToken(): Promise<string | null> {
   const held = currentSession();
   if (held === null) return null;
   if (held.expiresAt - 60 > Math.floor(Date.now() / 1000)) return held.accessToken;

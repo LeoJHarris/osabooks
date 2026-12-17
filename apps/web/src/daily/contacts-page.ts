@@ -585,7 +585,8 @@ function form(existing: Contact | null): HTMLElement {
   noReminders.checked = existing?.noReminders === true;
   const noRemindersLabel = document.createElement("label");
   noRemindersLabel.append(noReminders, document.createTextNode(" No payment reminders"));
-  ticks.append(w9Label, tenLabel, exemptLabel, noRemindersLabel);
+  if (booksCountry().id === "us") ticks.append(w9Label, tenLabel, exemptLabel);
+  ticks.append(noRemindersLabel);
 
   const problem = document.createElement("p");
   problem.className = "cloud-said";
@@ -705,8 +706,7 @@ function form(existing: Contact | null): HTMLElement {
     ...(booksCountry().id === "nz" || booksCountry().id === "au"
       ? [field(booksCountry().id === "au" ? "BSB and account, to pay them (vendors)" : "Bank account, to pay them (vendors)", bank)]
       : []),
-    // The W-9 and the 1099-NEC are the United States' own.
-    ...(booksCountry().id === "us" ? [ticks] : []),
+    ticks,
     field("Notes", notes),
     problem,
   );
