@@ -1,4 +1,4 @@
--- Xero-style shareable online invoices (/invoice/#<token>).
+-- Shareable online invoices (/invoice/#<token>).
 --
 -- Security & privacy:
 -- - Only explicitly shared invoices are stored here as a frozen, structured JSON

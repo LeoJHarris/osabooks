@@ -1,7 +1,7 @@
 /**
  * Cloud-hosted Online Invoice link manager for the Invoices page.
  *
- * Lets owners/accountants/bookkeepers share a Xero-style public online link
+ * Lets owners/accountants/bookkeepers share a public online invoice link
  * (/invoice/#<token>) for any sales invoice or quote, see whether the customer
  * has viewed it, include the link in emails, and revoke it anytime.
  */

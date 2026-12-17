@@ -1,5 +1,5 @@
 /**
- * Customer-facing Xero-style Online Invoice viewer (/invoice/#<token>).
+ * Customer-facing Online Invoice viewer (/invoice/#<token>).
  *
  * Reads the 64-hex-character token from the URL fragment (never sent to web
  * servers or Referer headers), fetches the frozen invoice snapshot via the

@@ -2465,7 +2465,7 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
       online.title =
         meta && meta.view_count > 0
           ? `Viewed ${meta.view_count} time${meta.view_count === 1 ? "" : "s"} — click to copy, preview, or revoke the online invoice link`
-          : "Create a shareable online invoice link (similar to Xero) with Print/PDF and viewed tracking";
+          : "Create a shareable online invoice link with Print/PDF and viewed tracking";
       online.addEventListener("click", () => {
         const contactRecord = findContact(state.ledger.contacts ?? [], invoice.contact);
         const docTitle = isEstimate(invoice)
