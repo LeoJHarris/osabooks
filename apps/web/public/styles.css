@@ -5812,10 +5812,11 @@ summary:focus-visible,
   flex: 1 1 240px;
 }
 
-/* QA layout fixes: keep Ask AI drawer above demo banner, prevent demo picker
-   text overflow, and keep History table WHAT column from breaking mid-word. */
+/* QA layout fixes: keep Ask AI drawer above demo banner (z-index: 1000),
+   prevent demo picker text overflow, and keep History table WHAT column
+   from breaking mid-word (overrides #history-body .owner-table td.report-name). */
 .ask-ai-panel {
-  z-index: 60;
+  z-index: 1050;
 }
 .demo-banner select {
   max-width: 240px;
@@ -5823,8 +5824,9 @@ summary:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#history-body table td:nth-child(3),
-#history-body table th:nth-child(3) {
+#history-body .owner-table td.report-name:nth-child(3),
+#history-body .owner-table th:nth-child(3) {
   white-space: nowrap;
+  overflow-wrap: normal;
   word-break: normal;
 }
