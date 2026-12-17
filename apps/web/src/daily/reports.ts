@@ -647,8 +647,9 @@ function renderManualJournals(body: HTMLElement, year: number): void {
   add.textContent = "Write a journal";
   add.disabled = journalDraft !== null;
   add.addEventListener("click", () => {
+    const today = localToday();
     journalDraft = {
-      date: to,
+      date: to > today ? today : to,
       narration: "",
       lines: [blankJournalLine(), blankJournalLine()],
     };
@@ -1006,9 +1007,7 @@ function journalEditor(draft: JournalDraft): HTMLElement {
         return;
       }
     }
-    journalDraft = null;
     const told = journalSaved;
-    journalSaved = null;
     // Dated in another year than the one on screen, it left the list
     // without a word: said where it went, and offered.
     const shown = Number($<HTMLSelectElement>("report-year").value);
@@ -1017,6 +1016,9 @@ function journalEditor(draft: JournalDraft): HTMLElement {
       [...(state.ledger.manualJournals ?? []), journal],
       `Journal: ${journal.narration}`,
     ).then(async () => {
+      journalDraft = null;
+      journalSaved = null;
+      redraw("reports");
       told?.();
       if (!Number.isFinite(shown) || shown === itsYear) return;
       const select = $<HTMLSelectElement>("report-year");
@@ -1894,7 +1896,7 @@ function renderIr10(body: HTMLElement, year: number): void {
         "accounting depreciation. Losses brought forward and tax are on the IR4.",
     ),
   );
-  if (company) body.append(companyTaxSection(year, summary.boxes[29]?.amount ?? 0));
+  if (company) body.append(companyTaxSection(year, summary.boxes[29]?.amount ?? 0, journals));
 }
 
 /**
@@ -1921,7 +1923,7 @@ function heldReturn(form: "IR4" | "IR3", balanceDate: string, owner?: string) {
  * year's residual income tax are on last year's filed return, held once it
  * has been read in -- so this says what is missing where it has not.
  */
-function companyTaxSection(year: number, taxableProfit: Cents): HTMLElement {
+function companyTaxSection(year: number, taxableProfit: Cents, entityJournals?: readonly PostedJournal[]): HTMLElement {
   const wrap = document.createElement("div");
   const heading = document.createElement("h3");
   heading.textContent = "Company income tax";
@@ -1936,8 +1938,9 @@ function companyTaxSection(year: number, taxableProfit: Cents): HTMLElement {
   const rwtAccount = /resident withholding|withholding tax|\brwt\b/i;
   const from = taxYearStart(year);
   const to = taxYearEnd(year);
-  const rwtLines = positionJournals()
-    .journals.filter((j) => j.date >= from && j.date <= to)
+  const sourceJournals = entityJournals ?? positionJournals().journals;
+  const rwtLines = sourceJournals
+    .filter((j) => j.date >= from && j.date <= to)
     .flatMap((j) => j.lines)
     .filter((l) => rwtAccount.test(l.accountName) && !/non[- ]?resident/i.test(l.accountName));
   const rwtNames = [...new Set(rwtLines.map((l) => l.accountName))];
@@ -2237,8 +2240,6 @@ function balanceSheetCsv(year: number): { text: string; name: string } {
   const display = statementDisplay();
   const amount = csvAmount();
   const rows: string[][] = [[`${reportingEntity()?.name ?? "Balance sheet"} — Balance sheet ${shownAt === asAt ? "as at" : "to date,"} ${daySaid(shownAt)}`], []];
-  const earlierClosing = new Map<string, Cents>();
-  if (earlier !== null) for (const part of balanceSheetParts(earlier)) for (const line of part.lines) earlierClosing.set(sheetLabel(line), line.closing);
   rows.push(earlier === null || earlierAt === null ? ["Account", "Opening", "Movement", `As at ${shownAt}`] : ["Account", `As at ${shownAt}`, `As at ${earlierAt}`, "Change"]);
   const totals: Record<string, [Cents, Cents | undefined]> = {
     [sheet.nonCurrentAssets.title]: [sheet.totalAssets, earlier?.totalAssets],
@@ -2246,16 +2247,31 @@ function balanceSheetCsv(year: number): { text: string; name: string } {
   };
   for (const part of balanceSheetParts(sheet)) {
     rows.push([part.title]);
+    const earlierPart = earlier === null ? undefined : balanceSheetParts(earlier).find((p) => p.title === part.title);
+    const earlierByLabel = new Map<string, Cents>();
+    if (earlierPart !== undefined) {
+      for (const line of earlierPart.lines) earlierByLabel.set(sheetLabel(line), line.closing);
+    }
+    const seen = new Set<string>();
     for (const line of part.lines) {
-      const label = display.label(sheetLabel(line));
+      const key = sheetLabel(line);
+      seen.add(key);
+      const label = display.label(key);
       if (earlier === null) rows.push([label, amount(line.opening), amount(line.movement), amount(line.closing)]);
       else {
-        const then = earlierClosing.get(sheetLabel(line)) ?? 0;
+        const then = earlierByLabel.get(key) ?? 0;
         rows.push([label, amount(line.closing), amount(then), amount(line.closing - then)]);
       }
     }
+    if (earlier !== null && earlierPart !== undefined) {
+      for (const line of earlierPart.lines) {
+        const key = sheetLabel(line);
+        if (seen.has(key) || line.closing === 0) continue;
+        rows.push([display.label(key), amount(0), amount(line.closing), amount(-line.closing)]);
+      }
+    }
     if (part === sheet.equity) continue;
-    const before = earlier === null ? undefined : balanceSheetParts(earlier).find((p) => p.title === part.title)?.total;
+    const before = earlierPart?.total;
     rows.push(earlier === null ? [`Total ${part.title.toLowerCase()}`, "", "", amount(part.total)] : [`Total ${part.title.toLowerCase()}`, amount(part.total), amount(before ?? 0), amount(part.total - (before ?? 0))]);
     const grand = totals[part.title];
     if (grand !== undefined) {
@@ -3850,6 +3866,7 @@ function renderGstReturn(body: HTMLElement, year: number): void {
       : (computeOurReturns({ ...gstVarianceInput(), sharePercent: filer.percent }, whole.period.from, whole.period.to).find(
           (r) => r.period.to === whole.period.to,
         ) ?? whole);
+  const entityGst = entity?.gstNumber?.trim() || undefined;
   const filed =
     filer !== undefined
       ? filer.gstNumber === undefined
@@ -3857,7 +3874,9 @@ function renderGstReturn(body: HTMLElement, year: number): void {
         : state.filed.find((f) => f.periodEnd === result.period.to && sameRegistration(f.registration, filer.gstNumber))
       : filers.length > 0
         ? undefined
-        : state.filed.find((f) => f.periodEnd === result.period.to);
+        : entityGst !== undefined
+          ? state.filed.find((f) => f.periodEnd === result.period.to && (sameRegistration(f.registration, entityGst) || f.registration === undefined))
+          : state.filed.find((f) => f.periodEnd === result.period.to);
   const money = (cents: Cents): string =>
     booksMoney(cents);
 
@@ -4043,7 +4062,12 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   let excludedFromReturn = 0;
   if (!gstIncludeUnconfirmed) {
     const overrides = state.ledger.overrides ?? {};
-    const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
+    const settled = new Set(
+      Object.keys(state.ledger.invoiceMatches ?? {}).map((k) => {
+        const hash = k.indexOf("#");
+        return hash === -1 ? k : k.slice(0, hash);
+      }),
+    );
     const transfers = state.ledger.transfers ?? {};
     const excluded = varianceInput().transactions.filter(
       (t) =>
@@ -4154,10 +4178,12 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   }
   // A share is kept as filed under the owner's own registration, beside the
   // other owners' for the same period.
-  const asFiled = (status?: string): FiledReturn =>
-    filer?.gstNumber !== undefined
-      ? { ...filedReturnFromOurs(result, status), registration: filer.gstNumber }
+  const asFiled = (status?: string): FiledReturn => {
+    const reg = filer?.gstNumber ?? entityGst;
+    return reg !== undefined
+      ? { ...filedReturnFromOurs(result, status), registration: reg }
       : filedReturnFromOurs(result, status);
+  };
   if (filed === undefined && result.period.to < today) {
     const actions = document.createElement("div");
     actions.className = "page-actions";
@@ -5758,7 +5784,9 @@ function renderReportsHome(body: HTMLElement): void {
       const entity = reportingEntity();
       const agedAr = agedFor("sales", currentRange.to);
       const agedAp = agedFor("purchase", currentRange.to);
+      const entityGst = entity?.gstNumber?.trim() || undefined;
       const gstRows = [...state.filed]
+        .filter((f) => entityGst === undefined || f.registration === undefined || sameRegistration(f.registration, entityGst))
         .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd))
         .map((f) => ({
           periodEnd: f.periodEnd,
@@ -5766,7 +5794,12 @@ function renderReportsHome(body: HTMLElement): void {
           amount: (f.boxes.box15 ?? 0) as Cents,
         }));
       const overrides = state.ledger.overrides ?? {};
-      const settled = new Set(Object.keys(state.ledger.invoiceMatches ?? {}));
+      const settled = new Set(
+        Object.keys(state.ledger.invoiceMatches ?? {}).map((k) => {
+          const hash = k.indexOf("#");
+          return hash === -1 ? k : k.slice(0, hash);
+        }),
+      );
       const transfers = state.ledger.transfers ?? {};
       const unconfirmedCount = varianceInput().transactions.filter(
         (t) => overrides[t.id]?.confirmed !== true && !settled.has(t.id) && !(t.id in transfers),
@@ -7617,10 +7650,23 @@ export function downloadReport(): void {
     },
     gstreturn: () => {
       if (year === undefined) return;
-      const chosen = chosenGstReturn(year);
-      if (chosen === undefined) return;
+      const whole = chosenGstReturn(year);
+      if (whole === undefined) return;
+      const entity = reportingEntity();
+      const filers = entity === undefined ? [] : gstFilers(entity, whole.period.to);
+      const filer = filers.find((f) => f.owner === gstFilerChoice);
+      const chosen =
+        filer === undefined
+          ? whole
+          : (computeOurReturns({ ...gstVarianceInput(), sharePercent: filer.percent }, whole.period.from, whole.period.to).find(
+              (r) => r.period.to === whole.period.to,
+            ) ?? whole);
+      const title =
+        filer === undefined
+          ? `${entity?.name ?? "GST"} — GST return`
+          : `${entity?.name ?? "GST"} (${filer.owner} ${filer.percent}%) — GST return`;
       download(
-        formatGstReturn(chosen, `${reportingEntity()?.name ?? "GST"} — GST return`),
+        formatGstReturn(chosen, title),
         `gst-return-${chosen.period.to}.csv`,
         "text/csv",
       );
@@ -7703,15 +7749,15 @@ function accountantPackage(year: number): { name: string; data: Uint8Array }[] {
       listed.push("profit-and-loss.csv: the year's income and expenses");
     }
 
-    const opening = state.ledger.openingBalances;
-    const multiEntity = (state.ledger.entities?.entities.length ?? 0) >= 2;
-    // Set out as the balance sheet report is (whole book, so never fold all entities into one entity's 960).
+    const pkgPart = entityPart(reportPostings(), state.ledger.openingBalances);
+    const multiEntityAll = reportingEntity() === undefined && (state.ledger.entities?.entities.length ?? 0) >= 2;
+    // Set out as the balance sheet report is (when whole book across multiple entities, never fold all entities into one entity's 960).
     const sheet = computeBalanceSheet({
-      retainedEarningsAccount: multiEntity ? null : retainedEarningsAccount(),
-      retainedEarningsLabel: multiEntity ? undefined : retainedEarningsLabel(),
+      retainedEarningsAccount: multiEntityAll ? null : retainedEarningsAccount(),
+      retainedEarningsLabel: multiEntityAll ? undefined : retainedEarningsLabel(),
       asAt: to,
-      ...(opening ? { openingBalances: opening } : {}),
-      journals: reportPostings(),
+      ...(pkgPart.opening ? { openingBalances: pkgPart.opening } : {}),
+      journals: pkgPart.journals,
       chart: state.chart,
       shareholderCurrentAccounts: currentAccountsGathered(),
       currentYearFrom: taxYearStart(taxYearOf(to)),
@@ -7767,7 +7813,7 @@ function accountantPackage(year: number): { name: string; data: Uint8Array }[] {
       listed.push("bank-reconciliation.csv: each bank account against its statement");
     }
 
-    const assets = state.ledger.assets ?? [];
+    const assets = pkgPart.assets;
     if (assets.length > 0) {
       add("fixed-assets.csv", formatFixedAssets(assets));
       const schedule = depreciationSchedule(assets, { from, to }, depreciationRules());

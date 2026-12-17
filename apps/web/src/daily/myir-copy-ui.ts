@@ -42,18 +42,26 @@ export interface MyirCopyOptions {
   rows: readonly MyirCopyRow[];
 }
 
-function plainCopyValue(row: MyirCopyRow, wholeDollars: boolean): string {
+export function roundHalfAwayDollars(cents: number): number {
+  const rounded = Math.sign(cents) * Math.round(Math.abs(cents) / 100);
+  return rounded === 0 ? 0 : rounded;
+}
+
+export function plainCopyValue(row: MyirCopyRow, wholeDollars: boolean): string {
   if (row.text !== undefined) return row.text;
-  if (wholeDollars) return String(Math.round(row.amount / 100));
+  if (wholeDollars) return String(roundHalfAwayDollars(row.amount));
   return (row.amount / 100).toFixed(2);
 }
 
-function displayValue(row: MyirCopyRow, wholeDollars: boolean): string {
+export function displayValue(row: MyirCopyRow, wholeDollars: boolean): string {
   if (row.text !== undefined) return row.text;
+  if (wholeDollars) {
+    const dollars = roundHalfAwayDollars(row.amount);
+    const formatted = Math.abs(dollars).toLocaleString("en-NZ");
+    return dollars < 0 ? `-$${formatted}` : `$${formatted}`;
+  }
   const abs = Math.abs(row.amount) / 100;
-  const formatted = wholeDollars
-    ? Math.round(abs).toLocaleString("en-NZ")
-    : abs.toLocaleString("en-NZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatted = abs.toLocaleString("en-NZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return row.amount < 0 ? `-$${formatted}` : `$${formatted}`;
 }
 
@@ -88,8 +96,15 @@ function buildReadinessStrip(): HTMLElement {
     }),
   );
   const transfers = state.ledger.transfers ?? {};
+  const entityFilter = state.entityFilter;
+  const banksMap = state.ledger.entities?.banks ?? {};
+  const hasEntityBanks = entityFilter !== "" && Object.keys(banksMap).length > 0;
   let unconfirmed = 0;
   for (const tx of state.ledger.transactions) {
+    if (hasEntityBanks) {
+      const owners = banksMap[tx.account];
+      if (owners !== undefined && owners.length > 0 && !owners.includes(entityFilter)) continue;
+    }
     if (overrides[tx.id]?.confirmed !== true && !matched.has(tx.id) && !(tx.id in transfers)) {
       unconfirmed += 1;
     }

@@ -163,7 +163,7 @@ function ledgerBalance(kind: InvoiceKind, asAt: string): { codes: string[]; owed
   for (const code of codes) balance += openedBy?.accounts[code] ?? 0;
   for (const journal of postedJournals()) {
     if (journal.date > asAt) continue;
-    if (openedBy !== undefined && journal.date <= openedBy.asAt) continue;
+    if (openedBy !== undefined && journal.date < openedBy.asAt) continue;
     for (const line of journal.lines) {
       if (codes.includes(line.accountCode.trim())) balance += line.amount;
     }

@@ -397,8 +397,10 @@ export function openLenderPack(input: LenderPackInput): void {
   const html = buildLenderPackHtml(input);
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
-  const win = window.open(url, "_blank", "noopener");
-  if (win === null) {
+  const win = window.open(url, "_blank");
+  if (win !== null) {
+    win.opener = null;
+  } else {
     const a = document.createElement("a");
     a.href = url;
     a.download = `lender-pack-${input.currentYearLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.html`;

@@ -227,13 +227,17 @@ export function renderIr6Page(): void {
   const { income, expenses } = incomeAndExpenses({ journals, chart: state.chart, from, to: balanceDate, only });
 
   // What each beneficiary's account stood at in the books, at the start and end of the year.
+  const opening = state.ledger.openingBalances;
+  const openedBy = opening !== undefined && opening.asAt <= balanceDate ? opening : undefined;
   const accountBalances: Record<string, { opening: Cents; closing: Cents }> = {};
   for (const b of trust.beneficiaries) {
     const code = (b.accountCode ?? "").trim();
     if (code === "") continue;
-    let open = 0;
-    let close = 0;
+    const seed = openedBy?.accounts[code] ?? 0;
+    let open = openedBy !== undefined && openedBy.asAt <= from ? seed : 0;
+    let close = seed;
     for (const j of journals) {
+      if (openedBy !== undefined && j.date < openedBy.asAt) continue;
       for (const l of j.lines) {
         if (l.accountCode.trim() !== code) continue;
         if (j.date < from) open += l.amount;

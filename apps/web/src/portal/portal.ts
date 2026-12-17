@@ -260,7 +260,7 @@ function renderAuth(): void {
 }
 
 function renderPayslipsTab(container: HTMLElement, data: PortalPayload): void {
-  const runs = [...data.payRuns].sort((a, b) => (b.payDate > a.payDate ? 1 : -1));
+  const runs = [...data.payRuns].sort((a, b) => b.payDate.localeCompare(a.payDate));
   const latestRun = runs[0];
   const latestLine = latestRun?.lines.find((l) => l.employeeId === data.employeeId);
   const today = localToday();
@@ -587,7 +587,7 @@ function renderLeaveTab(container: HTMLElement, data: PortalPayload): void {
     table.className = "portal-table";
     table.innerHTML = `<thead><tr><th>Type</th><th>Dates</th><th class="num">Days</th><th>Note</th></tr></thead>`;
     const tbody = document.createElement("tbody");
-    for (const lv of [...data.leave].sort((a, b) => (b.from > a.from ? 1 : -1))) {
+    for (const lv of [...data.leave].sort((a, b) => b.from.localeCompare(a.from))) {
       const tr = document.createElement("tr");
       for (const [val, cls] of [
         [lv.kind, ""],

@@ -325,7 +325,7 @@ function outsideRow(bill: Invoice, payment: OutsidePayment, index: number, sever
   cell.textContent =
     `Paid ${payment.date} from ${payment.accountCode}, not through a bank line` +
     (payment.note ? `: ${payment.note}` : "");
-  tr.append(cell, amountCell(money(-Math.abs(payment.amount))), nameCell(""));
+  tr.append(cell, amountCell(documentMoney(bill, -Math.abs(payment.amount))), nameCell(""));
   const actions = document.createElement("td");
   actions.className = "report-amount";
   actions.append(button("remove", () => void removeOutside(bill, index)));
@@ -487,7 +487,7 @@ function payPanel(bill: Invoice, balance: InvoiceBalance): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "invoice-actions";
   const save = button("Record payment", async () => {
-    const cents = parseAmount(amount.value, booksCurrency()) ?? Number.NaN;
+    const cents = parseAmount(amount.value, bill.currency || booksCurrency()) ?? Number.NaN;
     if (!tick.checked) return await tellOnPage("Tick that no bank line shows this payment first.");
     if (from.value === "") return await tellOnPage("Choose the account it was paid from.");
     if (!Number.isFinite(cents) || cents <= 0) return await tellOnPage("Enter the amount paid.");
@@ -540,7 +540,7 @@ async function recordOutside(bill: Invoice, payment: OutsidePayment): Promise<vo
 async function removeOutside(bill: Invoice, index: number): Promise<void> {
   const payment = bill.paidOutside?.[index];
   if (payment === undefined) return;
-  if (!await askOnPage(`Remove the ${booksMoney(payment.amount)} payment of ${bill.number} on ${payment.date}?`)) return;
+  if (!await askOnPage(`Remove the ${documentMoney(bill, payment.amount)} payment of ${bill.number} on ${payment.date}?`)) return;
   const rest = (bill.paidOutside ?? []).filter((_, i) => i !== index);
   const { paidOutside: _was, ...without } = bill;
   await replaceBill(

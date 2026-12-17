@@ -346,49 +346,56 @@ function newPayRun(body: HTMLElement): void {
   }
   const said = document.createElement("p");
   said.className = "feed-said";
+  const saveRunBtn = button(
+    "Save pay run",
+    () => {
+      if (saveRunBtn.disabled) return;
+      const date = payDate.value as IsoDate;
+      if (date === "") {
+        said.textContent = "Give the payday.";
+        return;
+      }
+      if (from.value === "" || to.value === "" || from.value > to.value) {
+        said.textContent = "Give the pay period: the day it starts and the day it ends.";
+        return;
+      }
+      const runs = held().payRuns;
+      const lines = rows
+        .map((r) => {
+          const g = parseAmount(r.gross.value || "0", "AUD") ?? 0;
+          const given = r.isEdited() ? (parseAmount(r.payg.value, "AUD") ?? undefined) : undefined;
+          return auPayLine(r.e, g, date, earnedBeforePay(runs, r.e.id, date), given);
+        })
+        .filter((l) => l.gross > 0);
+      if (lines.length === 0) {
+        said.textContent = "Nobody has any pay in this run.";
+        return;
+      }
+      const run: AuPayRun = {
+        id: `run-${Date.now().toString(36)}`,
+        payDate: date,
+        periodStart: from.value as IsoDate,
+        periodEnd: to.value as IsoDate,
+        lines,
+      };
+      saveRunBtn.disabled = true;
+      void (async () => {
+        try {
+          await ensureAccounts();
+          const current = held();
+          await keep({ ...current, payRuns: [...current.payRuns, run].sort((a, b) => a.payDate.localeCompare(b.payDate)) }, `Pay run ${date}`);
+        } finally {
+          saveRunBtn.disabled = false;
+        }
+      })();
+    },
+    true,
+  );
   body.append(
     note(
       "PAYG withheld is worked out by the ATO's Schedule 1 formula for the pay's period and the employee's TFN declaration. Medicare levy variations and tax offsets claimed on a withholding declaration are not taken off: change the figure where they apply.",
     ),
-    button(
-      "Save pay run",
-      () => {
-        const date = payDate.value as IsoDate;
-        if (date === "") {
-          said.textContent = "Give the payday.";
-          return;
-        }
-        if (from.value === "" || to.value === "" || from.value > to.value) {
-          said.textContent = "Give the pay period: the day it starts and the day it ends.";
-          return;
-        }
-        const runs = held().payRuns;
-        const lines = rows
-          .map((r) => {
-            const g = parseAmount(r.gross.value || "0", "AUD") ?? 0;
-            const given = r.isEdited() ? (parseAmount(r.payg.value, "AUD") ?? undefined) : undefined;
-            return auPayLine(r.e, g, date, earnedBeforePay(runs, r.e.id, date), given);
-          })
-          .filter((l) => l.gross > 0);
-        if (lines.length === 0) {
-          said.textContent = "Nobody has any pay in this run.";
-          return;
-        }
-        const run: AuPayRun = {
-          id: `run-${Date.now().toString(36)}`,
-          payDate: date,
-          periodStart: from.value as IsoDate,
-          periodEnd: to.value as IsoDate,
-          lines,
-        };
-        void (async () => {
-          await ensureAccounts();
-          const current = held();
-          await keep({ ...current, payRuns: [...current.payRuns, run].sort((a, b) => a.payDate.localeCompare(b.payDate)) }, `Pay run ${date}`);
-        })();
-      },
-      true,
-    ),
+    saveRunBtn,
     said,
   );
 }

@@ -226,8 +226,26 @@ export function renderIr4Page(): void {
 
   const stored = inputsFor(entity, year);
   // The imputation account opens where last year's closed, unless it has been said.
-  const previous = state.ledger.ir4Returns?.[key(entity, year - 1)];
-  const carried = previous !== undefined ? ir4Worksheet({ income: [], expenses: [], inputs: ir4Inputs(previous) }).ica.closing : undefined;
+  // Walk forward from the earliest stored IR4 year for this entity so Year 3+ carries
+  // forward cleanly even when Year 2 left `icaOpening` unset.
+  const allReturns = state.ledger.ir4Returns ?? {};
+  const prefix = `${entity.id}:`;
+  const priorYears = Object.keys(allReturns)
+    .filter((k) => k.startsWith(prefix))
+    .map((k) => Number(k.slice(prefix.length)))
+    .filter((y) => Number.isInteger(y) && y < year)
+    .sort((a, b) => a - b);
+  let carried: Cents | undefined;
+  for (const py of priorYears) {
+    const prev = allReturns[key(entity, py)];
+    if (prev === undefined) continue;
+    const prevInputs = ir4Inputs(prev);
+    const effective =
+      prevInputs.icaOpening === undefined && carried !== undefined
+        ? { ...prevInputs, icaOpening: carried }
+        : prevInputs;
+    carried = ir4Worksheet({ income: [], expenses: [], inputs: effective }).ica.closing;
+  }
   const inputs: Ir4Inputs = stored.icaOpening === undefined && carried !== undefined ? { ...stored, icaOpening: carried } : stored;
 
   const owned = (accountKey: string): boolean => {

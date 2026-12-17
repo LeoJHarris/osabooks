@@ -373,100 +373,106 @@ export function openScanReceipt(): void {
   });
 
   saveBtn.addEventListener("click", () => {
+    if (saveBtn.disabled) return;
     void (async () => {
-      const supplier = supplierIn.value.trim();
-      const date = dateIn.value.trim();
-      const gross = parseAmount(totalIn.value.trim(), booksCurrency()) ?? 0;
-      const acctRaw = accountIn.value.trim();
-      const label = codes.includes(acctRaw) ? acctRaw : canonicalCodeFor(acctRaw, codes);
+      saveBtn.disabled = true;
+      try {
+        const supplier = supplierIn.value.trim();
+        const date = dateIn.value.trim();
+        const gross = parseAmount(totalIn.value.trim(), booksCurrency()) ?? 0;
+        const acctRaw = accountIn.value.trim();
+        const label = codes.includes(acctRaw) ? acctRaw : canonicalCodeFor(acctRaw, codes);
 
-      if (!supplier || !/^\d{4}-\d{2}-\d{2}$/.test(date) || gross <= 0 || label === null) {
-        await tellOnPage("Enter a supplier, date, amount above zero, and an account from your chart.");
-        return;
-      }
-
-      const ownerId =
-        keepers.length === 1
-          ? keepers[0]!.id
-          : keepers.length > 1
-            ? entitySel.value || undefined
-            : undefined;
-      if (keepers.length > 0) {
-        if (ownerId === undefined) {
-          await tellOnPage("Choose which entity this receipt belongs to.");
+        if (!supplier || !/^\d{4}-\d{2}-\d{2}$/.test(date) || gross <= 0 || label === null) {
+          await tellOnPage("Enter a supplier, date, amount above zero, and an account from your chart.");
           return;
         }
-        if (controlAccountFor(ownerId, "purchase") === undefined) {
-          await tellOnPage("That entity has no Accounts Payable account for bills yet. Add one on the Bills page first.");
-          return;
-        }
-      }
 
-      const existing = state.ledger.invoices ?? [];
-      const made = documentsFromRows(
-        [
-          {
-            date,
-            contact: supplier,
-            reference: "",
-            description: descIn.value.trim() || supplier,
-            accountCode: splitAccountLabel(label).code || label,
-            taxType: taxSel.value,
-            gross,
-            due: date,
-          },
-        ],
-        "purchase",
-        existing,
-        {
-          taxed: (t) => t === "15% GST on Expenses",
-          currency: booksCurrency(),
-          status: "Draft",
-          ...(ownerId !== undefined ? { entityId: ownerId } : {}),
-          ...(numberingFor("purchase") !== undefined ? { numbering: numberingFor("purchase")! } : {}),
-        },
-      );
-      const doc = made[0];
-      if (!doc) return;
-
-      const nextInvoices = [...existing, doc];
-      state.ledger = { ...state.ledger, invoices: nextInvoices };
-      state.persistent = await savePart(state.ledger, "invoices");
-      await record("invoiceBatch", `Scanned receipt draft bill ${doc.number} (${supplier})`, null, [doc]);
-
-      // Attach the receipt file automatically if valid
-      if (chosenFile && attachmentProblem({ name: chosenFile.name, size: chosenFile.size }) === null) {
-        try {
-          const id = newAttachmentId();
-          const sha256 = attachmentDigest(await chosenFile.arrayBuffer());
-          if (await putFile(id, chosenFile)) {
-            const attachment: Attachment = {
-              id,
-              name: chosenFile.name,
-              type: chosenFile.type || "application/octet-stream",
-              size: chosenFile.size,
-              added: new Date().toISOString(),
-              sha256,
-              owner: documentOwner("purchase", doc.number),
-            };
-            const prevAtt = state.ledger.attachments ?? [];
-            const nextAtt = [...prevAtt, attachment];
-            state.ledger = { ...state.ledger, attachments: nextAtt };
-            state.persistent = await save(state.ledger);
+        const ownerId =
+          keepers.length === 1
+            ? keepers[0]!.id
+            : keepers.length > 1
+              ? entitySel.value || undefined
+              : undefined;
+        if (keepers.length > 0) {
+          if (ownerId === undefined) {
+            await tellOnPage("Choose which entity this receipt belongs to.");
+            return;
           }
-        } catch (err) {
-          // A refused save (lock date, read-only) is said by the lock guard,
-          // which puts the books back; swallowing it here hid it (P6).
-          if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
-          console.error("attach scanned receipt:", err);
-          noteBriefly("The bill was saved, but the receipt could not be attached. Attach it from the bill.");
+          if (controlAccountFor(ownerId, "purchase") === undefined) {
+            await tellOnPage("That entity has no Accounts Payable account for bills yet. Add one on the Bills page first.");
+            return;
+          }
         }
-      }
 
-      finish();
-      redraw("bills");
-      noteBriefly(`Saved draft bill ${doc.number} — review and approve when ready.`);
-      editBill(doc.number);
+        const existing = state.ledger.invoices ?? [];
+        const made = documentsFromRows(
+          [
+            {
+              date,
+              contact: supplier,
+              reference: "",
+              description: descIn.value.trim() || supplier,
+              accountCode: splitAccountLabel(label).code || label,
+              taxType: taxSel.value,
+              gross,
+              due: date,
+            },
+          ],
+          "purchase",
+          existing,
+          {
+            taxed: (t) => t === "15% GST on Expenses",
+            currency: booksCurrency(),
+            status: "Draft",
+            ...(ownerId !== undefined ? { entityId: ownerId } : {}),
+            ...(numberingFor("purchase") !== undefined ? { numbering: numberingFor("purchase")! } : {}),
+          },
+        );
+        const doc = made[0];
+        if (!doc) return;
+
+        const nextInvoices = [...existing, doc];
+        state.ledger = { ...state.ledger, invoices: nextInvoices };
+        state.persistent = await savePart(state.ledger, "invoices");
+        await record("invoiceBatch", `Scanned receipt draft bill ${doc.number} (${supplier})`, null, [doc]);
+
+        // Attach the receipt file automatically if valid
+        if (chosenFile && attachmentProblem({ name: chosenFile.name, size: chosenFile.size }) === null) {
+          try {
+            const id = newAttachmentId();
+            const sha256 = attachmentDigest(await chosenFile.arrayBuffer());
+            if (await putFile(id, chosenFile)) {
+              const attachment: Attachment = {
+                id,
+                name: chosenFile.name,
+                type: chosenFile.type || "application/octet-stream",
+                size: chosenFile.size,
+                added: new Date().toISOString(),
+                sha256,
+                owner: documentOwner("purchase", doc.number),
+              };
+              const prevAtt = state.ledger.attachments ?? [];
+              const nextAtt = [...prevAtt, attachment];
+              state.ledger = { ...state.ledger, attachments: nextAtt };
+              state.persistent = await save(state.ledger);
+            }
+          } catch (err) {
+            // A refused save (lock date, read-only) is said by the lock guard,
+            // which puts the books back; swallowing it here hid it (P6).
+            if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
+            console.error("attach scanned receipt:", err);
+            noteBriefly("The bill was saved, but the receipt could not be attached. Attach it from the bill.");
+          }
+        }
+
+        finish();
+        redraw("bills");
+        noteBriefly(`Saved draft bill ${doc.number} — review and approve when ready.`);
+        editBill(doc.number);
+      } finally {
+        saveBtn.disabled = false;
+      }
     })();
   });
 

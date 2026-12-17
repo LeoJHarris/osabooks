@@ -15,6 +15,7 @@ import {
   gstWithin,
   parseAmount,
   localToday,
+  sameRegistration,
 } from "@nzosa/core";
 import type { FiledReturn, GstReturnResult, VarianceNote } from "@nzosa/core";
 import { loadFiledReturns } from "../migrate/file-intake.js";
@@ -412,7 +413,12 @@ function filedReturnTools(): HTMLElement {
     ours = [];
   }
   const ended = ours.filter((r) => r.period.to < today);
-  const held = new Set(state.filed.map((f) => f.periodEnd));
+  const activeGst = state.ledger.entities?.entities.find((e) => e.id === state.entityFilter)?.gstNumber?.trim() || undefined;
+  const held = new Set(
+    state.filed
+      .filter((f) => activeGst === undefined || f.registration === undefined || sameRegistration(f.registration, activeGst))
+      .map((f) => f.periodEnd),
+  );
   const unfiled = ended.filter((r) => !held.has(r.period.to)).slice(-12).reverse();
 
   const actions = document.createElement("div");
@@ -546,7 +552,9 @@ async function markFiled(result: GstReturnResult): Promise<void> {
   ) {
     return;
   }
-  await keepFiled(filedReturnFromOurs(result));
+  const activeGst = state.ledger.entities?.entities.find((e) => e.id === state.entityFilter)?.gstNumber?.trim() || undefined;
+  const recordReturn = activeGst !== undefined ? { ...filedReturnFromOurs(result), registration: activeGst } : filedReturnFromOurs(result);
+  await keepFiled(recordReturn);
 }
 
 /** The boxes as typed, and whatever is stopping them being saved. */
@@ -656,13 +664,15 @@ function filedEditor(draft: FiledDraft, periods: readonly GstReturnResult[]): HT
     const { boxes, problems } = boxesFromDraft(draft);
     if (problems.length > 0) return;
     const found = periods.find((r) => r.period.to === draft.periodEnd);
-    const one = filedReturnFromBoxes({
+    const activeGst = state.ledger.entities?.entities.find((e) => e.id === state.entityFilter)?.gstNumber?.trim() || undefined;
+    const base = filedReturnFromBoxes({
       periodStart: found?.period.from ?? null,
       periodEnd: draft.periodEnd,
       basis: draft.basis,
       status: "Filed",
       boxes,
     });
+    const one = activeGst !== undefined ? { ...base, registration: activeGst } : base;
     filedDraft = null;
     void keepFiled(one);
   });

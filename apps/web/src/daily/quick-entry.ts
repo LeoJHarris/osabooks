@@ -288,91 +288,97 @@ export function openQuickEntry(kind: InvoiceKind): void {
   });
 
   go.addEventListener("click", () => {
+    if (go.disabled) return;
     void (async () => {
-      for (const r of rows) r.tr.classList.remove("match-off");
-      const filled = rows.filter(
-        (r) => r.amount.value.trim() !== "" || r.contact.value.trim() !== "" || r.description.value.trim() !== "",
-      );
-      if (filled.length === 0) {
-        await tellOnPage(`Type at least one ${noun}.`);
-        return;
-      }
-      const problems: string[] = [];
-      const typed = filled.map((r, index) => {
-        const gross = parseAmount(r.amount.value.trim(), booksCurrency()) ?? 0;
-        const label = codes.includes(r.account.value.trim()) ? r.account.value.trim() : canonicalCodeFor(r.account.value.trim(), codes);
-        const said: string[] = [];
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date.value)) said.push("a date");
-        if (r.contact.value.trim() === "") said.push(bills ? "a supplier" : "a customer");
-        if (label === null) said.push("an account from the chart");
-        if (gross === 0) said.push("an amount");
-        // A negative row is a credit, which has a document of its own -- a
-        // credit note, applied to what it credits. Saved here it was a
-        // negative invoice coded to whatever was typed, a liability included.
-        if (gross < 0) said.push(`an amount above nothing (a credit is a credit note, on the ${bills ? "Bills" : "Invoices"} page)`);
-        if (said.length > 0) {
-          r.tr.classList.add("match-off");
-          problems.push(`Row ${index + 1} needs ${said.join(", ")}.`);
-        }
-        const days = termsDays(findContact(state.ledger.contacts ?? [], r.contact.value)?.terms);
-        return {
-          date: r.date.value,
-          contact: r.contact.value.trim(),
-          reference: r.reference.value.trim(),
-          description: r.description.value.trim(),
-          accountCode: label === null ? "" : splitAccountLabel(label).code || label,
-          taxType: r.tax.value,
-          gross,
-          due: days === null || r.date.value === "" ? null : addDays(r.date.value, days),
-        };
-      });
-      if (problems.length > 0) {
-        await tellOnPage(problems.join("\n"));
-        return;
-      }
-      // Years typed wrong, asked about together.
-      const now = localToday();
-      const slips = typed.map((t, i) => [i, dateLooksWrong(t.date, now)] as const).filter(([, s]) => s !== null);
-      if (slips.length > 0 && !(await askOnPage(`${slips.map(([i, s]) => `Row ${i + 1}: ${s}`).join("\n")}\n\nSave them with these dates?`))) return;
-      const owner = entityId();
-      if (bills && keepers.length > 0) {
-        if (owner === undefined) {
-          await tellOnPage("Choose whose bills these are.");
+      go.disabled = true;
+      try {
+        for (const r of rows) r.tr.classList.remove("match-off");
+        const filled = rows.filter(
+          (r) => r.amount.value.trim() !== "" || r.contact.value.trim() !== "" || r.description.value.trim() !== "",
+        );
+        if (filled.length === 0) {
+          await tellOnPage(`Type at least one ${noun}.`);
           return;
         }
-        if (controlAccountFor(owner, "purchase") === undefined) {
-          await tellOnPage("That entity has no Accounts Payable account for bills to sit in. Add one from the Bills page first.");
+        const problems: string[] = [];
+        const typed = filled.map((r, index) => {
+          const gross = parseAmount(r.amount.value.trim(), booksCurrency()) ?? 0;
+          const label = codes.includes(r.account.value.trim()) ? r.account.value.trim() : canonicalCodeFor(r.account.value.trim(), codes);
+          const said: string[] = [];
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date.value)) said.push("a date");
+          if (r.contact.value.trim() === "") said.push(bills ? "a supplier" : "a customer");
+          if (label === null) said.push("an account from the chart");
+          if (gross === 0) said.push("an amount");
+          // A negative row is a credit, which has a document of its own -- a
+          // credit note, applied to what it credits. Saved here it was a
+          // negative invoice coded to whatever was typed, a liability included.
+          if (gross < 0) said.push(`an amount above nothing (a credit is a credit note, on the ${bills ? "Bills" : "Invoices"} page)`);
+          if (said.length > 0) {
+            r.tr.classList.add("match-off");
+            problems.push(`Row ${index + 1} needs ${said.join(", ")}.`);
+          }
+          const days = termsDays(findContact(state.ledger.contacts ?? [], r.contact.value)?.terms);
+          return {
+            date: r.date.value,
+            contact: r.contact.value.trim(),
+            reference: r.reference.value.trim(),
+            description: r.description.value.trim(),
+            accountCode: label === null ? "" : splitAccountLabel(label).code || label,
+            taxType: r.tax.value,
+            gross,
+            due: days === null || r.date.value === "" ? null : addDays(r.date.value, days),
+          };
+        });
+        if (problems.length > 0) {
+          await tellOnPage(problems.join("\n"));
           return;
         }
+        // Years typed wrong, asked about together.
+        const now = localToday();
+        const slips = typed.map((t, i) => [i, dateLooksWrong(t.date, now)] as const).filter(([, s]) => s !== null);
+        if (slips.length > 0 && !(await askOnPage(`${slips.map(([i, s]) => `Row ${i + 1}: ${s}`).join("\n")}\n\nSave them with these dates?`))) return;
+        const owner = entityId();
+        if (bills && keepers.length > 0) {
+          if (owner === undefined) {
+            await tellOnPage("Choose whose bills these are.");
+            return;
+          }
+          if (controlAccountFor(owner, "purchase") === undefined) {
+            await tellOnPage("That entity has no Accounts Payable account for bills to sit in. Add one from the Bills page first.");
+            return;
+          }
+        }
+        const existing = state.ledger.invoices ?? [];
+        const made = documentsFromRows(typed, kind, existing, {
+          taxed: (taxType) => TAX_TYPES[kind].some((t) => t.value === taxType && t.taxed),
+          currency: booksCurrency(),
+          status: "Awaiting Payment",
+          ...(owner !== undefined ? { entityId: owner } : {}),
+          ...(numberingFor(kind) !== undefined ? { numbering: numberingFor(kind)! } : {}),
+        });
+        // A supplier's number already on file is most often the same bill twice.
+        if (bills) {
+          const warned = made.flatMap((bill) => billWarnings(bill, existing).map((w) => `${bill.contact} ${bill.reference}: ${w.message}`));
+          if (warned.length > 0 && !await askOnPage(`Before saving:\n\n${warned.map((w) => `- ${w}`).join("\n")}\n\nSave them as they are?`)) return;
+        }
+        const invoices = [...existing, ...made];
+        state.ledger = { ...state.ledger, invoices };
+        state.persistent = await savePart(state.ledger, "invoices");
+        const total = made.reduce((sum, d) => sum + d.total, 0);
+        const numbers = made.length === 1 ? made[0]!.number : `${made[0]!.number} to ${made.at(-1)!.number}`;
+        await record(
+          "invoiceBatch",
+          `${made.length} ${made.length === 1 ? noun : nouns} entered, ${numbers}, ${formatAmount(total)}`,
+          null,
+          made,
+        );
+        finish();
+        redraw("invoices");
+        redraw("bills");
+        noteBriefly(made.length === 1 ? `Saved ${noun} ${numbers}.` : `Saved ${made.length} ${nouns}, ${numbers}.`);
+      } finally {
+        go.disabled = false;
       }
-      const existing = state.ledger.invoices ?? [];
-      const made = documentsFromRows(typed, kind, existing, {
-        taxed: (taxType) => TAX_TYPES[kind].some((t) => t.value === taxType && t.taxed),
-        currency: booksCurrency(),
-        status: "Awaiting Payment",
-        ...(owner !== undefined ? { entityId: owner } : {}),
-        ...(numberingFor(kind) !== undefined ? { numbering: numberingFor(kind)! } : {}),
-      });
-      // A supplier's number already on file is most often the same bill twice.
-      if (bills) {
-        const warned = made.flatMap((bill) => billWarnings(bill, existing).map((w) => `${bill.contact} ${bill.reference}: ${w.message}`));
-        if (warned.length > 0 && !await askOnPage(`Before saving:\n\n${warned.map((w) => `- ${w}`).join("\n")}\n\nSave them as they are?`)) return;
-      }
-      const invoices = [...existing, ...made];
-      state.ledger = { ...state.ledger, invoices };
-      state.persistent = await savePart(state.ledger, "invoices");
-      const total = made.reduce((sum, d) => sum + d.total, 0);
-      const numbers = made.length === 1 ? made[0]!.number : `${made[0]!.number} to ${made.at(-1)!.number}`;
-      await record(
-        "invoiceBatch",
-        `${made.length} ${made.length === 1 ? noun : nouns} entered, ${numbers}, ${formatAmount(total)}`,
-        null,
-        made,
-      );
-      finish();
-      redraw("invoices");
-      redraw("bills");
-      noteBriefly(made.length === 1 ? `Saved ${noun} ${numbers}.` : `Saved ${made.length} ${nouns}, ${numbers}.`);
     })();
   });
 
