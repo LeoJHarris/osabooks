@@ -1,0 +1,268 @@
+:root {
+  --oi-bg: #f4f1ea;
+  --oi-surface: #ffffff;
+  --oi-border: #e2ddd3;
+  --oi-text: #1c1917;
+  --oi-muted: #57534e;
+  --oi-accent: #1b4332;
+  --oi-accent-text: #ffffff;
+  --oi-paid-bg: #dcfce7;
+  --oi-paid-fg: #166534;
+  --oi-due-bg: #fef3c7;
+  --oi-due-fg: #92400e;
+  --oi-overdue-bg: #fee2e2;
+  --oi-overdue-fg: #991b1b;
+  --oi-quote-bg: #dbeafe;
+  --oi-quote-fg: #1e40af;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--oi-bg);
+  color: var(--oi-text);
+  font: 14.5px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Sticky Xero-style top action bar */
+.oi-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--oi-surface);
+  border-bottom: 1px solid var(--oi-border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+.oi-bar-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.oi-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.oi-bar-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.oi-bar-meta strong { font-size: 16px; }
+.oi-bar-meta span { font-size: 12.5px; color: var(--oi-muted); }
+
+.oi-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  background: var(--oi-due-bg);
+  color: var(--oi-due-fg);
+}
+.oi-status.paid { background: var(--oi-paid-bg); color: var(--oi-paid-fg); }
+.oi-status.overdue { background: var(--oi-overdue-bg); color: var(--oi-overdue-fg); }
+.oi-status.quote { background: var(--oi-quote-bg); color: var(--oi-quote-fg); }
+
+.oi-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.oi-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--oi-border);
+  background: var(--oi-surface);
+  color: var(--oi-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 8px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.oi-btn:hover { background: #f8f6f2; }
+.oi-btn.primary {
+  background: var(--oi-accent);
+  border-color: var(--oi-accent);
+  color: var(--oi-accent-text);
+}
+.oi-btn.primary:hover { filter: brightness(1.08); }
+
+.oi-main {
+  flex: 1;
+  max-width: 860px;
+  width: 100%;
+  margin: 28px auto 40px;
+  padding: 0 20px;
+}
+
+.oi-state {
+  background: var(--oi-surface);
+  border: 1px solid var(--oi-border);
+  border-radius: 12px;
+  padding: 40px 24px;
+  text-align: center;
+  color: var(--oi-muted);
+}
+
+/* Crisp A4-style invoice sheet */
+.oi-sheet {
+  background: var(--oi-surface);
+  border: 1px solid var(--oi-border);
+  border-radius: 12px;
+  padding: 40px 44px;
+  box-shadow: 0 4px 24px rgba(28, 25, 23, 0.06);
+}
+@media (max-width: 640px) {
+  .oi-sheet { padding: 24px 20px; }
+}
+
+.oi-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 24px;
+  border-bottom: 2px solid var(--oi-accent);
+  margin-bottom: 24px;
+}
+
+.oi-brand { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+.oi-logo { max-height: 60px; max-width: 220px; object-fit: contain; object-position: left; margin-bottom: 4px; }
+.oi-supplier-name { font-size: 20px; font-weight: 700; margin: 0; }
+.oi-supplier-meta { font-size: 13px; color: var(--oi-muted); white-space: pre-line; }
+
+.oi-doc-head { text-align: right; }
+.oi-doc-title {
+  margin: 0 0 8px;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--oi-accent);
+  letter-spacing: -0.01em;
+}
+.oi-doc-meta {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 3px 16px;
+  font-size: 13.5px;
+  justify-content: end;
+}
+.oi-doc-meta dt { color: var(--oi-muted); text-align: right; }
+.oi-doc-meta dd { margin: 0; font-weight: 600; text-align: right; }
+
+.oi-bill-to {
+  margin-bottom: 24px;
+}
+.oi-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--oi-muted);
+  margin-bottom: 4px;
+}
+.oi-customer-name { font-size: 16px; font-weight: 600; }
+.oi-customer-meta { font-size: 13.5px; color: var(--oi-muted); white-space: pre-line; }
+
+.oi-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 24px;
+}
+.oi-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--oi-muted);
+  border-bottom: 1.5px solid var(--oi-border);
+  padding: 10px 8px;
+}
+.oi-table td {
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--oi-border);
+  vertical-align: top;
+}
+.oi-table th.num, .oi-table td.num { text-align: right; white-space: nowrap; }
+
+.oi-totals-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 28px;
+}
+.oi-totals {
+  width: 300px;
+  max-width: 100%;
+  border-collapse: collapse;
+}
+.oi-totals td {
+  padding: 6px 8px;
+  font-size: 14px;
+}
+.oi-totals td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.oi-totals tr.total td {
+  font-weight: 700;
+  font-size: 16px;
+  border-top: 1.5px solid var(--oi-text);
+  padding-top: 10px;
+}
+.oi-totals tr.due td {
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--oi-accent);
+  border-top: 1px solid var(--oi-border);
+  padding-top: 10px;
+}
+
+.oi-payment-box {
+  background: #faf8f4;
+  border: 1px solid var(--oi-border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  white-space: pre-line;
+  font-size: 13.5px;
+}
+
+.oi-message {
+  color: var(--oi-muted);
+  font-size: 13.5px;
+  white-space: pre-line;
+}
+
+.oi-footer {
+  text-align: center;
+  padding: 16px 20px 28px;
+  font-size: 12.5px;
+  color: var(--oi-muted);
+}
+.oi-footer a { color: var(--oi-muted); }
+
+@media print {
+  body { background: #ffffff; }
+  .oi-bar, .oi-footer { display: none !important; }
+  .oi-main { margin: 0; padding: 0; max-width: none; }
+  .oi-sheet { border: none; box-shadow: none; padding: 0; border-radius: 0; }
+}

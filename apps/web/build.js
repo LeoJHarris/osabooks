@@ -141,6 +141,17 @@ const feedbackOptions = {
   logLevel: "info",
 };
 
+const invoiceOptions = {
+  entryPoints: [join(root, "src/invoice/invoice.ts")],
+  bundle: true,
+  format: "esm",
+  target: ["es2022"],
+  outfile: join(outdir, "invoice", "invoice.js"),
+  sourcemap: serve,
+  minify: !serve,
+  logLevel: "info",
+};
+
 if (serve) {
   if (process.argv.includes("--rebuild-core")) {
     const repoRoot = join(root, "..", "..");
@@ -160,6 +171,7 @@ if (serve) {
   const ctx = await watch(options);
   void watch(portalOptions);
   void watch(feedbackOptions);
+  void watch(invoiceOptions);
 
   // Where the books live. A folder per ledger, so switching to the demo and
   // back is a different folder rather than a different browser.
@@ -218,7 +230,7 @@ ${message}
   if (process.argv.includes("--open")) openBrowser(url);
   void running;
 } else {
-  await Promise.all([build(options), build(portalOptions), build(feedbackOptions)]);
+  await Promise.all([build(options), build(portalOptions), build(feedbackOptions), build(invoiceOptions)]);
   // Which commit this build is, so a live site can be asked whether it is the
   // latest (tools/release-check.mjs). Nothing in it a visitor should not see:
   // the repository is public, and Pro's commit names nothing but itself.

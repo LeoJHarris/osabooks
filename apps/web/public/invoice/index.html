@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Online Invoice — OsaBooks</title>
+  <link rel="icon" href="../icon.svg">
+  <link rel="stylesheet" href="invoice.css">
+</head>
+<body>
+  <header class="oi-bar" id="oi-bar" hidden>
+    <div class="oi-bar-inner">
+      <div class="oi-bar-left">
+        <span id="oi-status" class="oi-status"></span>
+        <div class="oi-bar-meta">
+          <strong id="oi-bar-title"></strong>
+          <span id="oi-bar-due"></span>
+        </div>
+      </div>
+      <div class="oi-bar-actions">
+        <a id="oi-pay-btn" class="oi-btn primary" target="_blank" rel="noopener" hidden>Pay now</a>
+        <button id="oi-print-btn" type="button" class="oi-btn">Print / Save PDF</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="oi-main">
+    <div id="oi-state" class="oi-state">Loading invoice…</div>
+    <article id="oi-sheet" class="oi-sheet" hidden></article>
+  </main>
+
+  <footer class="oi-footer">
+    <span>Sent via <a href="https://osabooks.app/home/" target="_blank" rel="noopener">OsaBooks</a></span>
+  </footer>
+
+  <script type="module" src="invoice.js"></script>
+</body>
+</html>

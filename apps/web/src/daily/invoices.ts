@@ -6,6 +6,7 @@ import { attachmentsControl } from "./attachments-ui.js";
 import { openQuickEntry } from "./quick-entry.js";
 import { openWordingEditor } from "./contacts-page.js";
 import { cardPaymentSaid, checkCardPayments, checkCardPaymentsButton, closePayLink, payLinkFor, stripeConnected } from "./stripe-ui.js";
+import { ensureSharedInvoicesLoaded, openOnlineInvoiceDialog, sharedMetaFor, storedOnlineInvoiceUrl } from "./online-invoice-ui.js";
 import { COMMON_CURRENCIES } from "./currencies-page.js";
 import { giveDocument, heldJobs, jobChoices } from "./jobs-page.js";
 import type { InvoiceMessage } from "../store.js";
@@ -2357,7 +2358,7 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
         );
         const buildMessage = (): { to: string; subject: string; body: string } => {
           const own = state.ledger.emailWording?.invoice;
-          return own === undefined
+          const base = own === undefined
             ? standard
             : {
                 to: standard.to,
@@ -2377,6 +2378,11 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
                   message: invoice.message ?? "",
                 }),
               };
+          const onlineUrl = storedOnlineInvoiceUrl(invoice);
+          if (onlineUrl && !base.body.includes(onlineUrl)) {
+            return { ...base, body: `${base.body}\n\nView online invoice: ${onlineUrl}` };
+          }
+          return base;
         };
         const message = buildMessage();
 
@@ -2450,6 +2456,34 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
       });
     }
     td.append(mail);
+
+    if (supplier !== null && backendKind() === "cloud" && openCloudBookId() !== "" && !booksReadOnly()) {
+      const meta = sharedMetaFor(invoice);
+      const online = document.createElement("button");
+      online.type = "button";
+      online.textContent = meta && meta.view_count > 0 ? "online · viewed" : "online link";
+      online.title =
+        meta && meta.view_count > 0
+          ? `Viewed ${meta.view_count} time${meta.view_count === 1 ? "" : "s"} — click to copy, preview, or revoke the online invoice link`
+          : "Create a shareable online invoice link (similar to Xero) with Print/PDF and viewed tracking";
+      online.addEventListener("click", () => {
+        const contactRecord = findContact(state.ledger.contacts ?? [], invoice.contact);
+        const docTitle = isEstimate(invoice)
+          ? quoteWord()
+          : (supplier.gstNumber ?? "").trim() !== ""
+            ? invoice.receipt === true ? "Tax invoice and receipt" : "Tax invoice"
+            : invoice.receipt === true ? "Receipt" : "Invoice";
+        void openOnlineInvoiceDialog(invoice, invoiceBalanceMap().get(documentKey(invoice)), supplier, {
+          title: docTitle,
+          dueLabel: isEstimate(invoice) ? "Valid until" : "Due date",
+          payUrl: invoice.payLink?.paidAt === undefined ? invoice.payLink?.url : undefined,
+          customerEmail: invoice.email ?? contactRecord?.email,
+          customerAddress: contactRecord?.address,
+          onChanged: () => redraw("invoices"),
+        });
+      });
+      td.append(online);
+    }
   }
 
   // A link to pay it by card, through the business's own Stripe account.
@@ -2604,6 +2638,7 @@ export function renderInvoices(): void {
   // Counted by what is owed rather than by how a match was arrived at. How a
   // receipt was found is interesting once; what is still owed is the question
   // the page exists to answer.
+  ensureSharedInvoicesLoaded(() => redraw("invoices"));
   const owed = invoiceBalanceMap();
   const summaryBalances = [...owed.values()].filter((b) => isPosted(b.invoice) && shows(b.invoice));
   const count = (status: string) => summaryBalances.filter((b) => b.status === status).length;
