@@ -236,6 +236,8 @@ export async function restoreBackup(
   }
 
   partChanged(...BACKUP_PARTS);
+  const prevLedger = state.ledger;
+  const prevChart = state.chart;
   // A backup is everything, so it replaces everything. An old ledger file holds
   // the ledger alone, so whatever it does not mention is kept rather than wiped.
   const nextLedger = (isBackup
@@ -244,12 +246,18 @@ export async function restoreBackup(
   if (!isBackup && old.posted === undefined) delete nextLedger.posted;
   state.ledger = nextLedger;
   state.chart = state.ledger.chart ?? [];
-  // Books restored on the derived ledger move to the Immutable General Ledger
-  // when they next open, once their own rules are loaded to check against.
-  if (state.ledger.posted?.migratedAt === undefined) upgradeAfterRestore();
   // A restore replaces the books, locks and all: the comparison starts again.
   resetLockBaseline();
   const saved = await save(state.ledger);
+  if (!saved) {
+    state.ledger = prevLedger;
+    state.chart = prevChart;
+    resetLockBaseline();
+    return { ok: false, why: "Some of it could not be written. Nothing was cleared first." };
+  }
+  // Books restored on the derived ledger move to the Immutable General Ledger
+  // when they next open, once their own rules are loaded to check against.
+  if (state.ledger.posted?.migratedAt === undefined) upgradeAfterRestore();
   // A backup is everything: one with no rules puts back books with none,
   // rather than keeping the rules of the books it replaced. Kept, the last
   // books' accounts came back into the chart through their rules: 105 New
@@ -272,9 +280,7 @@ export async function restoreBackup(
   const history = isBackup ? (Array.isArray(parsed.events) ? parsed.events : []) : await loadEvents();
   await saveEvents(appendEvent(history, restored));
   rememberRestoredName(isBackup && typeof parsed.books === "string" ? parsed.books : "");
-  return saved
-    ? { ok: true }
-    : { ok: false, why: "Some of it could not be written. Nothing was cleared first." };
+  return { ok: true };
 }
 
 /**

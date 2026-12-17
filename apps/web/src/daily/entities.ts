@@ -1177,9 +1177,10 @@ export function renderEntities(): void {
     rename.addEventListener("click", async () => {
       const next = await askTextOnPage("Name for this entity", entity.name);
       if (next === null || next.trim() === "") return;
+      const live = state.ledger.entities ?? emptyEntityModel();
       void saveEntities({
-        ...model,
-        entities: model.entities.map((e) =>
+        ...live,
+        entities: live.entities.map((e) =>
           e.id === entity.id ? { ...e, name: next.trim() } : e,
         ),
       });
@@ -1196,17 +1197,19 @@ export function renderEntities(): void {
       // Assignments pointing at a deleted entity are removed rather than left
       // dangling: a mapping to something that no longer exists would drop out
       // of a per-entity total silently.
+      const live = state.ledger.entities ?? emptyEntityModel();
       const accounts: Record<string, string> = {};
-      for (const [code, id] of Object.entries(model.accounts)) {
+      for (const [code, id] of Object.entries(live.accounts)) {
         if (id !== entity.id) accounts[code] = id;
       }
       const banks: Record<string, string[]> = {};
-      for (const [account, ids] of Object.entries(model.banks)) {
+      for (const [account, ids] of Object.entries(live.banks)) {
         const kept = ids.filter((id) => id !== entity.id);
         if (kept.length > 0) banks[account] = kept;
       }
       void saveEntities({
-        entities: model.entities.filter((e) => e.id !== entity.id),
+        ...live,
+        entities: live.entities.filter((e) => e.id !== entity.id),
         accounts,
         banks,
       });
@@ -1820,6 +1823,7 @@ export function renderEntities(): void {
         cell.append(shown);
       }
 
+      tr.dataset["search"] = `${account.code} ${account.name} ${account.type} ${serves.join(" ")}`.toLowerCase();
       tr.append(cell);
       tr.append(removalCell(account, label));
       chartBody.append(tr);
@@ -2416,21 +2420,24 @@ function editCell(
 function removalCell(account: Account, label: string): HTMLTableCellElement {
   const cell = document.createElement("td");
   const coded = codedToEach().get(label) ?? 0;
+  const posted =
+    postedLineCounts().get(account.code.trim() !== "" ? `c:${account.code.trim()}` : `n:${account.name.trim()}`) ?? 0;
 
   const button = document.createElement("button");
   button.type = "button";
   button.className = "small remove";
   button.textContent = "Remove";
-  if (coded > 0) {
+  if (coded > 0 || posted > 0) {
     button.disabled = true;
     // Every posted line on it -- invoices, bills and journals as well as bank
     // lines -- and said as text: a title on a disabled button reaches no
     // keyboard or touch user.
-    const posted = postedLineCounts().get(account.code.trim() !== "" ? `c:${account.code.trim()}` : `n:${account.name.trim()}`) ?? 0;
     const reason =
-      posted > coded
-        ? `In use: ${coded} bank line${coded === 1 ? "" : "s"}, ${posted} posted line${posted === 1 ? "" : "s"} in all. Recode them to remove it.`
-        : `In use: ${coded} line${coded === 1 ? "" : "s"} coded to it. Recode them to remove it.`;
+      coded === 0
+        ? `In use: ${posted} posted line${posted === 1 ? "" : "s"} (journals, invoices or depreciation). Recode them to remove it.`
+        : posted > coded
+          ? `In use: ${coded} bank line${coded === 1 ? "" : "s"}, ${posted} posted line${posted === 1 ? "" : "s"} in all. Recode them to remove it.`
+          : `In use: ${coded} line${coded === 1 ? "" : "s"} coded to it. Recode them to remove it.`;
     button.title = reason;
     const why = document.createElement("span");
     why.className = "cell-said-elsewhere";
@@ -3087,13 +3094,21 @@ async function setAccountType(account: Account, label: string, type: string): Pr
     redraw("entities");
     return;
   }
+  const validDetails = new Set(detailTypesForAccountType(type).map((d) => d.value));
+  const cleanDetail = (acc: Account): Account => {
+    if (acc.detailType !== undefined && !validDetails.has(acc.detailType)) {
+      const { detailType: _dropped, ...rest } = acc;
+      return { ...rest, type };
+    }
+    return { ...acc, type };
+  };
   const chart = [...state.chart];
   const index = chart.findIndex((a) => a.code === account.code && a.name === account.name);
   if (index >= 0) {
     const existing = chart[index];
-    if (existing) chart[index] = { ...existing, type };
+    if (existing) chart[index] = cleanDetail(existing);
   } else {
-    chart.push({ ...account, type });
+    chart.push(cleanDetail(account));
   }
   const wasAccount = index >= 0 ? (state.chart[index] ?? null) : null;
   state.chart = chart;

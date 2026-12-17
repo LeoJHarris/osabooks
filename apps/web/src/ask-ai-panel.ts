@@ -361,12 +361,14 @@ async function askWithGeminiTools(question: string): Promise<{ text: string; too
     }
     geminiContents.push({ role: "user", parts: [{ text: question }] });
   }
+  const turnStart = geminiContents.length - 1;
 
   let finalText = "";
   for (let turn = 0; turn < MOST_TOOL_TURNS; turn += 1) {
     setStatusLine(turn === 0 ? "Thinking…" : "Analysing results…");
     const response = await aiConverse(geminiContents, ASK_AI_TOOLS);
     if (response.error !== undefined) {
+      geminiContents.length = turnStart;
       return { text: finalText, toolsUsed, error: response.error };
     }
     const parts = (response.parts ?? []) as AiPart[];
@@ -398,6 +400,7 @@ async function askWithGeminiTools(question: string): Promise<{ text: string; too
   }
 
   if (finalText.trim() === "") {
+    geminiContents.length = turnStart;
     return {
       text: "",
       toolsUsed,

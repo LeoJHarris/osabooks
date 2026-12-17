@@ -1103,6 +1103,8 @@ export function feedTieNow(): FeedTie | null | undefined {
       tieHeld = { for: books, tie };
       redraw("migration");
       redraw("setupBody");
+      redraw("actionsBadge");
+      if (state.page === "actions") redraw("actions");
     });
   }
   return undefined;
@@ -1338,8 +1340,10 @@ export function balanceMovementSection(
     if (before === undefined || after === undefined) continue;
 
     const moved = after - before;
+    const windowFrom = localToday(new Date(first.at));
+    const windowTo = localToday(new Date(last.at));
     const inWindow = state.ledger.transactions
-      .filter((t) => t.account === ours && t.date > first.at.slice(0, 10) && t.date <= last.at.slice(0, 10))
+      .filter((t) => t.account === ours && t.date > windowFrom && t.date <= windowTo)
       .reduce((sum, t) => sum + t.amount, 0);
     const difference = moved - inWindow;
     if (difference !== 0) anyOut = true;

@@ -607,7 +607,10 @@ export function wireCloudIdleTimeout(onTimedOut: (reason: string) => void): void
     if (reason === null) return;
 
     signingOut = true;
-    void signOut().finally(() => onTimedOut(reason));
+    void signOut().finally(() => {
+      signingOut = false;
+      onTimedOut(reason);
+    });
   };
 
   setInterval(check, 60_000);

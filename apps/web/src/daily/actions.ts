@@ -821,7 +821,7 @@ export function actionItems(): ActionItem[] {
     "Invoices overdue": "business",
     "Credit notes": "business",
     "Bills overdue": "business company",
-    "Compare with Xero": "xero",
+    "Compare with Xero": "xero sheet",
     "Lines in file, not in ledger": "xero sheet",
   };
   return items

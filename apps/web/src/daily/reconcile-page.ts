@@ -1014,7 +1014,15 @@ async function saveSplit(id: string, parts: SplitPart[] | null): Promise<void> {
   const was = splits[id] ?? null;
   if (parts === null) delete splits[id];
   else splits[id] = parts;
-  state.ledger = { ...state.ledger, splits };
+  const invoiceMatches = { ...(state.ledger.invoiceMatches ?? {}) };
+  const prefix = `${id}:`;
+  for (const key of Object.keys(invoiceMatches)) {
+    if (key.startsWith(prefix)) {
+      const idx = Number(key.slice(prefix.length));
+      if (parts === null || !Number.isInteger(idx) || idx >= parts.length) delete invoiceMatches[key];
+    }
+  }
+  state.ledger = { ...state.ledger, splits, invoiceMatches };
   const suggested = state.splitSuggested?.id === id ? state.splitSuggested : null;
   state.splitSuggested = null;
   state.persistent = await save(state.ledger);
@@ -2149,7 +2157,7 @@ function invoiceLineFor(
 
   match.addEventListener("click", () => {
     const number = numberOf(picker.value);
-    const all = number === "" ? [...gathered] : [...gathered, number];
+    const all = number === "" || gathered.includes(number) ? [...gathered] : [...gathered, number];
     if (all.length === 0) return;
     if (all.length === 1) {
       const only = all[0] as string;
@@ -2246,7 +2254,7 @@ function invoiceLineFor(
 
   // Match straight after the box: "and another invoice" appears once one is
   // picked, and placed before Match it moved Match from under the pointer.
-  wrap.append(label, picker.element, match, add, chips, tally);
+  wrap.append(label, picker.element, match, feeBox, add, chips, tally);
   redraw();
   return wrap;
 }

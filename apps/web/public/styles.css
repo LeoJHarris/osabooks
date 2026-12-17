@@ -5811,3 +5811,20 @@ summary:focus-visible,
   max-width: 340px;
   flex: 1 1 240px;
 }
+
+/* QA layout fixes: keep Ask AI drawer above demo banner, prevent demo picker
+   text overflow, and keep History table WHAT column from breaking mid-word. */
+.ask-ai-panel {
+  z-index: 60;
+}
+.demo-banner select {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#history-body table td:nth-child(3),
+#history-body table th:nth-child(3) {
+  white-space: nowrap;
+  word-break: normal;
+}

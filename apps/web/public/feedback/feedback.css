@@ -207,6 +207,7 @@ a:hover { text-decoration: underline; }
   border-bottom: 1px solid var(--fb-border);
   margin-bottom: 18px;
   overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .fb-tab {

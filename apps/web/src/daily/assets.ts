@@ -667,12 +667,17 @@ function assetEditor(draft: AssetDraft): HTMLElement {
   }
   wrap.append(fields);
 
-  save.addEventListener("click", () => {
+  save.addEventListener("click", async () => {
     const { asset, proceeds, problems } = assetFromDraft(draft);
     if (problems.length > 0) return;
     const replacing = draft.replacing;
-    assetDraft = null;
-    void saveAsset(asset, replacing, proceeds);
+    save.disabled = true;
+    try {
+      const saved = await saveAsset(asset, replacing, proceeds);
+      if (saved) assetDraft = null;
+    } finally {
+      save.disabled = false;
+    }
   });
   const cancel = document.createElement("button");
   cancel.type = "button";
@@ -688,7 +693,7 @@ function assetEditor(draft: AssetDraft): HTMLElement {
 
   function refresh(): void {
     const none = isNoDepreciation(draft.method);
-    rate.disabled = none;
+    rate.disabled = none || draft.disposing;
     if (none) rate.value = "";
     const { asset, proceeds, problems } = assetFromDraft(draft);
     status.textContent = problems.length === 0 ? `Ready to save.${assetNotes(asset, proceeds, draft.disposing)}` : `Still to do: ${problems.join("; ")}.`;
@@ -699,7 +704,7 @@ function assetEditor(draft: AssetDraft): HTMLElement {
   return wrap;
 }
 
-async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: Cents | null): Promise<void> {
+async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: Cents | null): Promise<boolean> {
   const before = state.ledger.assets ?? [];
   const assets =
     replacing === null ? [...before, asset] : before.map((a) => (a.number === replacing ? asset : a));
@@ -715,7 +720,7 @@ async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: 
   else if (proceeds !== null) assetProceeds[asset.number] = proceeds;
 
   const next = { ...state.ledger, assets, assetProceeds };
-  if (!(await pastYearsAgreed(next, "depreciation and any sale are worked out from the register for every year they reach"))) return;
+  if (!(await pastYearsAgreed(next, "depreciation and any sale are worked out from the register for every year they reach"))) return false;
   state.ledger = next;
   state.persistent = await savePart(state.ledger, "assets");
   const what =
@@ -744,7 +749,7 @@ async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: 
           : `${asset.number} is recorded as disposed of on ${asset.disposed}, and not posted yet: the sale posts when the books reach that date's financial year.`;
     if (waiting === null) {
       await tellOnPage(said);
-      return;
+      return true;
     }
     // As Xero posts the year's depreciation with the disposal: asked here, so
     // it is still the person's click that posts it (Principle P5).
@@ -753,9 +758,9 @@ async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: 
       "Post depreciation",
       "Later",
     );
-    if (!post) return;
+    if (!post) return true;
     const gaps = assetCostsNotPosted(today());
-    if (gaps.length > 0 && !(await askOnPage(costGapQuestion(gaps), "Post anyway", "Cancel"))) return;
+    if (gaps.length > 0 && !(await askOnPage(costGapQuestion(gaps), "Post anyway", "Cancel"))) return true;
     try {
       const res = await postDepreciationRun(depreciationAsAt(today()));
       redraw("assets");
@@ -767,6 +772,7 @@ async function saveAsset(asset: FixedAsset, replacing: string | null, proceeds: 
       await tellOnPage(`Depreciation not posted: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  return true;
 }
 
 /**

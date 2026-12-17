@@ -301,30 +301,30 @@ export async function handleFiles(files: File[]): Promise<void> {
   state.reports = [];
   render();
 
-  const account = $<HTMLInputElement>("account").value.trim();
-  // One currency is kept (NZD), so there is nothing to choose.
-  const currency = booksCurrency();
-  const dayFirst = $<HTMLInputElement>("day-first").checked;
-
-  const incoming: Transaction[] = [];
-  // QuickBooks' bank register, whose lines say the account each was put to.
   const coded: File[] = [];
-  // Lines from before the books start belong to the previous system's year:
-  // left out, and said, rather than added to a year these books do not keep.
-  const booksStart = booksStartForFeed();
+  try {
+    const account = $<HTMLInputElement>("account").value.trim();
+    // One currency is kept (NZD), so there is nothing to choose.
+    const currency = booksCurrency();
+    const dayFirst = $<HTMLInputElement>("day-first").checked;
 
-  for (const file of files) {
-    if (file.size > 50 * 1024 * 1024) {
-      await tellOnPage(`"${file.name}" is over 50 MB and was skipped. Bank exports are normally much smaller.`);
-      continue;
-    }
-    // Excel as well as CSV: Xero's bank account export comes out as either,
-    // and a bank's own spreadsheet is no different to read once it is text.
-    const text = await asCsvText(file.name, new Uint8Array(await file.arrayBuffer()));
-    if (isQuickBooksBankExport(text)) coded.push(file);
+    const incoming: Transaction[] = [];
+    // Lines from before the books start belong to the previous system's year:
+    // left out, and said, rather than added to a year these books do not keep.
+    const booksStart = booksStartForFeed();
 
-    try {
-      // A layout pointed out by hand before, for a file no importer knows.
+    for (const file of files) {
+      if (file.size > 50 * 1024 * 1024) {
+        await tellOnPage(`"${file.name}" is over 50 MB and was skipped. Bank exports are normally much smaller.`);
+        continue;
+      }
+
+      try {
+        // Excel as well as CSV: Xero's bank account export comes out as either,
+        // and a bank's own spreadsheet is no different to read once it is text.
+        const text = await asCsvText(file.name, new Uint8Array(await file.arrayBuffer()));
+        if (isQuickBooksBankExport(text)) coded.push(file);
+        // A layout pointed out by hand before, for a file no importer knows.
       const known = detect(text) === undefined && !isOfx(text) ? rememberedLayout(bankFileSignature(text)) : undefined;
       if (detect(text) === undefined && !isOfx(text) && known === undefined) {
         if (looksLikeBankFile(text)) {
@@ -433,8 +433,10 @@ export async function handleFiles(files: File[]): Promise<void> {
   // done on opening the ledger and after a chart import, so a person who
   // imported a statement and carried on saw no entity until they next reloaded.
   await ensureDefaultEntity();
-  state.busy = false;
-  render();
+  } finally {
+    state.busy = false;
+    render();
+  }
   // QuickBooks' coding of those lines, for the coding check to offer.
   if (coded.length > 0) {
     const { loadCheckFiles } = await import("../migrate/coding-reconciliation.js");
@@ -1937,6 +1939,7 @@ export function wireBankImport(): void {
   $<HTMLInputElement>("balances-input").addEventListener("change", (event) => {
     const file = (event.target as HTMLInputElement).files?.[0];
     if (file) void checkBankBalances(file);
+    (event.target as HTMLInputElement).value = "";
   });
 
   $("chart-pick").addEventListener("click", () => $<HTMLInputElement>("chart-input").click());
@@ -2121,6 +2124,8 @@ function justBeforeSection(mapping: Record<string, string>): HTMLElement {
     });
     const further = lookBackButton(start, mapping);
     wrap.append(look, said);
+    const brought = broughtInEarly(start);
+    if (brought.length > 0) wrap.append(broughtInSection(brought, start));
     return wrap;
   }
 
