@@ -462,8 +462,17 @@ export async function signInWithGoogle(): Promise<void> {
   // (`authorization_id`) above all, which left the request unanswered and the
   // app saying it could not finish connecting. Kept here, put back on return.
   const connecting = new URLSearchParams(location.search).get("authorization_id");
+  const returnPath = location.pathname !== "/" ? `${location.pathname}${location.search}` : "";
   try {
-    sessionStorage.setItem(GOOGLE_PENDING, JSON.stringify({ nonce, state, ...(connecting ? { connecting } : {}) }));
+    sessionStorage.setItem(
+      GOOGLE_PENDING,
+      JSON.stringify({
+        nonce,
+        state,
+        ...(connecting ? { connecting } : {}),
+        ...(returnPath ? { returnPath } : {}),
+      }),
+    );
   } catch {
     authError = "this browser would not keep the sign-in while it went to Google.";
     return;
@@ -482,7 +491,7 @@ export async function signInWithGoogle(): Promise<void> {
 
 /** Google's token, back in the address, for a session. */
 async function googleSession(idToken: string, state: string | null): Promise<boolean> {
-  let pending: { nonce?: string; state?: string; connecting?: string } = {};
+  let pending: { nonce?: string; state?: string; connecting?: string; returnPath?: string } = {};
   try {
     pending = JSON.parse(sessionStorage.getItem(GOOGLE_PENDING) ?? "{}") as typeof pending;
     sessionStorage.removeItem(GOOGLE_PENDING);
@@ -507,6 +516,14 @@ async function googleSession(idToken: string, state: string | null): Promise<boo
     return false;
   }
   remember(next);
+  if (
+    pending.returnPath !== undefined &&
+    pending.returnPath.startsWith("/") &&
+    !pending.returnPath.startsWith("//") &&
+    pending.returnPath !== location.pathname + location.search
+  ) {
+    location.replace(pending.returnPath);
+  }
   return true;
 }
 

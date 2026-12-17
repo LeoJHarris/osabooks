@@ -11,6 +11,7 @@ import {
   rpc,
   sessionFromUrl,
   signIn,
+  signInWithGoogle,
   signOut,
   signUp,
   wireCloudIdleTimeout,
@@ -444,6 +445,14 @@ function openAuthModal(): void {
   );
   intro.style.marginBottom = "14px";
   modal.append(intro);
+
+  const googleBtn = el("button", "fb-btn fb-google-btn", "Continue with Google");
+  googleBtn.type = "button";
+  googleBtn.addEventListener("click", () => {
+    googleBtn.disabled = true;
+    void signInWithGoogle();
+  });
+  modal.append(googleBtn, el("div", "fb-auth-divider", "or with email"));
 
   const errBox = el("div", "fb-banner");
   errBox.hidden = true;
