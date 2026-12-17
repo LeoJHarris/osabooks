@@ -69,7 +69,7 @@ begin
   if uid is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
-  if not public.has_role(p_book_id, array['owner', 'accountant', 'bookkeeper']) then
+  if not public.has_role(p_book_id, array['owner', 'accountant', 'bookkeeper']::public.book_role[]) then
     raise exception 'You do not have permission to share invoices from these books.' using errcode = '42501';
   end if;
   if octet_length(p_snapshot::text) > 131072 then
@@ -103,7 +103,7 @@ begin
   end if;
 
   raw_token := encode(gen_random_bytes(32), 'hex');
-  hashed := encode(digest(raw_token, 'sha256'), 'hex');
+  hashed := encode(digest(convert_to(raw_token, 'utf8'), 'sha256'), 'hex');
 
   insert into public.shared_invoices (
     book_id, invoice_key, token_hash, snapshot, pay_url, status_label, created_by
@@ -178,7 +178,7 @@ begin
   if auth.uid() is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
-  if not public.has_role(p_book_id, array['owner', 'accountant', 'bookkeeper']) then
+  if not public.has_role(p_book_id, array['owner', 'accountant', 'bookkeeper']::public.book_role[]) then
     raise exception 'You do not have permission to revoke invoice links.' using errcode = '42501';
   end if;
 
@@ -212,7 +212,7 @@ begin
   if cleaned !~ '^[0-9a-f]{64}$' then
     return null;
   end if;
-  hashed := encode(digest(cleaned, 'sha256'), 'hex');
+  hashed := encode(digest(convert_to(cleaned, 'utf8'), 'sha256'), 'hex');
 
   select id, snapshot, pay_url, status_label, updated_at, first_viewed_at, view_count
   into rec
