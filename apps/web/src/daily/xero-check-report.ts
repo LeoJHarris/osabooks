@@ -22,7 +22,7 @@ import {
  *
  * For somebody who has just moved their Xero books across, and for their
  * accountant. Every figure on it comes from what another page already works
- * out -- the coding reconciliation, the GST reconciliation, the IRD records,
+ * out -- the coding reconciliation, the GST reconciliation, the IRD reconciliation,
  * the AI accounts check -- so the summary and the page behind each part can
  * never disagree. The one thing worked out here is the account-by-account
  * comparison with Xero, from `xero-check.ts` in the core.
@@ -116,7 +116,7 @@ function loadedList(): HTMLElement {
     [state.reference.length > 0, "Account transactions (Xero's coding)", "Load it on Coding reconciliation", "check"],
     [(state.ledger.invoices ?? []).length > 0, "Invoices and bills", "Load them on Invoices", "invoices"],
     [state.ledger.transactions.length > 0, "Bank lines", "Bring them in on Bank import", "import"],
-    [(state.ledger.irdRecords ?? []).length > 0, "Inland Revenue (myIR) files", "Load them on IRD records", "ird"],
+    [(state.ledger.irdRecords ?? []).length > 0, "Inland Revenue (myIR) files", "Load them on IRD reconciliation", "ird"],
     [(state.ledger.xeroHistory ?? []).length > 0, "Xero's History and notes", "Load it on Initial set-up", "setup"],
   ];
   for (const [have, what, where, target] of items) {
@@ -369,7 +369,7 @@ function irdPart(): { tile: Tile; section: HTMLElement } {
           "and refunded, the income tax account) is the last word on what was filed, and checking the " +
           "books against it is the surest test there is.",
       ),
-      linkLine("Go to IRD records", () => showPage("ird")),
+      linkLine("Go to IRD reconciliation", () => showPage("ird")),
     );
     return { tile: { label: "Inland Revenue", value: "No myIR files", tone: "none", target: "xcheck-ird" }, section };
   }
@@ -420,7 +420,7 @@ function irdPart(): { tile: Tile; section: HTMLElement } {
     }
     section.append(ul);
   }
-  section.append(linkLine("Go to IRD records", () => showPage("ird")));
+  section.append(linkLine("Go to IRD reconciliation", () => showPage("ird")));
   return {
     tile: {
       label: "Inland Revenue",

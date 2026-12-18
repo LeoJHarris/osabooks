@@ -1460,8 +1460,9 @@ export function setupSteps(
     ...(nz
       ? [
     (() => {
-          // What myIR can give these books, each file loadable right here, and
-          // said plainly where one is missing altogether or for a year.
+          // What myIR can give these books, counted here; the files themselves
+          // are loaded and checked on IRD reconciliation, under Year end, so
+          // they are in one place and not two.
           const myir = allMyirCards(() => {
             redraw("setup");
             redraw("migration");
@@ -1474,15 +1475,9 @@ export function setupSteps(
               myir.missing === 0
                 ? "Everything myIR has that these books use is loaded, for every year they cover."
                 : `${myir.missing} of ${myir.cards.length} myIR files still to load, or missing a year. ` +
-                  "Each says where in myIR to get it, and can be loaded here.",
+                  "Each is loaded on IRD reconciliation, under Year end, which says where in myIR to get it.",
             unlocks: "Checks against what Inland Revenue holds, and fills in what the books cannot know",
-            ...(contentFor("From Inland Revenue (myIR)")
-              ? (() => {
-                  const box = document.createElement("div");
-                  box.append(...myir.cards);
-                  return { extra: box };
-                })()
-              : {}),
+            page: "ird",
           };
         })(),
         ]

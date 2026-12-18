@@ -2026,7 +2026,7 @@ main:has(#page-check:not([hidden])) { max-width: none; }
 .match-off { color: #b45309; font-weight: 600; }
 .match-ok { color: #1f6f4a; }
 
-/* IRD records: a flagged row stands out; one the books do not hold is quieter. */
+/* IRD reconciliation: a flagged row stands out; one the books do not hold is quieter. */
 .ird-record { margin-bottom: 1.5rem; }
 .ird-table tr.ird-differs td { background: rgba(180, 83, 9, 0.08); }
 .ird-table tr.ird-not-held td, .ird-table tr.ird-outside-books td { color: var(--muted, #6b7280); }
@@ -4684,7 +4684,7 @@ details.rental-year[open] > summary::before { content: "▾"; }
   display: none;
 }
 
-/* Who files the returns, on IRD records. */
+/* Who files the returns, on IRD reconciliation. */
 .filing-row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0.25rem 0 0.4rem; }
 .filing-row input { min-width: 16rem; }
 

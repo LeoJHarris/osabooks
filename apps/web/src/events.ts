@@ -937,7 +937,7 @@ export const KIND_LABELS: Record<EventKind, string> = {
   taxExtras: "Other income",
   ir3Details: "IR3 details",
   incomeReturns: "Filed income tax return",
-  irdRecords: "IRD records",
+  irdRecords: "IRD reconciliation",
   xeroBankNumbers: "Xero bank account numbers",
   aiAutoSuggest: "AI suggestions when the books open",
   nightly: "Ready every morning",

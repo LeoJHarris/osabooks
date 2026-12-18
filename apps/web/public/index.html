@@ -268,10 +268,6 @@
                 <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 3h12v14H4z"/><path d="M7 7h6M7 10h6M7 13h3"/></svg>
                 <span>Tax return (IR9)</span>
               </button>
-              <button type="button" data-page="ird" data-module="nz">
-                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M6 3h8l2 2v12H4V5z"/><path d="M7 9h6M7 12h6M7 15h3"/></svg>
-                <span>IRD records</span>
-              </button>
             </div>
           </div>
           <div class="sidebar-group" data-group="reporting">
@@ -338,6 +334,10 @@
               <button type="button" data-page="personalyear" data-module="personal">
                 <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="6" r="3"/><path d="M4 17a6 6 0 0 1 12 0"/><path d="M13 13l2 2 3-4"/></svg>
                 <span>Personal year end</span>
+              </button>
+              <button type="button" data-page="ird" data-module="nz">
+                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M6 3h8l2 2v12H4V5z"/><path d="M7 9h6M7 12h6M7 15h3"/></svg>
+                <span>IRD reconciliation</span>
               </button>
             </div>
           </div>
@@ -1321,7 +1321,7 @@
 
       <section id="page-ird" class="page" hidden>
         <div class="page-head">
-          <h2>IRD records</h2>
+          <h2>IRD reconciliation</h2>
           <div class="page-actions">
             <button id="ird-pick" type="button" class="primary">Load myIR downloads&hellip;</button>
             <input id="ird-input" type="file" accept=".xlsx,.csv" multiple hidden />

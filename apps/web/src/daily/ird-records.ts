@@ -34,7 +34,7 @@ import { taxYearEnd, taxYearEndSaid } from "../tax-year.js";
 import { booksMoney } from "../country.js";
 
 /**
- * IRD records: what Inland Revenue holds, beside what these books say.
+ * IRD reconciliation: what Inland Revenue holds, beside what these books say.
  *
  * Everybody with a myIR login can download their returns, their tax account
  * transactions and their employer summary. They are what was actually filed
@@ -348,13 +348,13 @@ export interface IrdRecordSummary {
   agrees: number;
   differs: number;
   notHeld: number;
-  /** The rows that differ, as the IRD records page shows them. */
+  /** The rows that differ, as the IRD reconciliation page shows them. */
   differences: IrdCheck[];
 }
 
 /**
  * Every Inland Revenue record kept, with its checks counted: the same checks
- * the IRD records page shows, so a summary and the page cannot disagree.
+ * the IRD reconciliation page shows, so a summary and the page cannot disagree.
  */
 export function irdSummary(): IrdRecordSummary[] {
   return (state.ledger.irdRecords ?? []).map((one) => {
