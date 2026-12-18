@@ -2,7 +2,8 @@ import { balancesOn, changesForYear, compareBalances, localToday, movementsBetwe
 import type { AccountComparison, AccountDifference, Cents, IsoDate } from "@nzosa/core";
 import { showPage } from "../app.js";
 import { bankAccountsByCode, bankLabel, ledgerAccountFor, postedJournals, recomputeVariance } from "../books.js";
-import { booksLocale, booksMoney } from "../country.js";
+import { booksCountry, booksLocale, booksMoney } from "../country.js";
+import { moduleOn } from "../modules.js";
 import { state } from "../state.js";
 import { taxYearEnd, taxYearEndSaid, taxYearStart } from "../tax-year.js";
 import { note } from "../ui.js";
@@ -63,18 +64,29 @@ export function renderXeroCheck(body: HTMLElement, year: number): void {
   const coding = codingPart();
   const ai = aiPart(year);
 
-  page.append(tiles([accounts.tile, gst.tile, coding.tile, ird.tile, ai.tile]));
+  // The GST part is New Zealand's return, and Inland Revenue's figures are
+  // New Zealand's: on books kept elsewhere both are left out, rather than
+  // showing another country's boxes and a link to a page these books hide.
+  const nz = booksCountry().id === "nz";
+  const nzGst = nz && moduleOn("gst");
+  page.append(tiles([accounts.tile, ...(nzGst ? [gst.tile] : []), coding.tile, ...(nz ? [ird.tile] : []), ai.tile]));
   page.append(
     group(
       "Your Xero books checked against OsaBooks",
-      "Xero's own figures, coding and GST returns, set beside what these books work out from the same bank lines.",
-      [accounts.section, gst.section, coding.section, changesPart(year)],
+      nzGst
+        ? "Xero's own figures, coding and GST returns, set beside what these books work out from the same bank lines."
+        : "Xero's own figures and coding, set beside what these books work out from the same bank lines.",
+      [accounts.section, ...(nzGst ? [gst.section] : []), coding.section, changesPart(year)],
     ),
-    group(
-      "Your books checked against Inland Revenue filings",
-      "What Inland Revenue holds for these books in myIR: the returns filed, and what was paid and refunded.",
-      [ird.section],
-    ),
+    ...(nz
+      ? [
+          group(
+            "Your books checked against Inland Revenue filings",
+            "What Inland Revenue holds for these books in myIR: the returns filed, and what was paid and refunded.",
+            [ird.section],
+          ),
+        ]
+      : []),
     ai.section,
   );
 

@@ -28,7 +28,7 @@ import {
 } from "@nzosa/core";
 import type { Cents, CashAccounts, Entity, PerformanceInputs, PreviousFigures, Tier4Line } from "@nzosa/core";
 import { taxYearEnd, taxYearEndSaid, taxYearOf, taxYearStart } from "../tax-year.js";
-import { linesFor } from "./grants-page.js";
+import { linesFor, unconfirmedFor } from "./grants-page.js";
 
 /**
  * The yearly Performance Report for a charity or society reporting on a cash
@@ -215,6 +215,14 @@ export function renderPerformancePage(): void {
   };
 
   const problems = reportProblems({ entity: { name: entity.name, legalForm: legalFormOf(entity) }, inputs, statement, previous });
+  // Unconfirmed lines are not posted, so the statement leaves them out.
+  const waiting = unconfirmedFor(entity, taxYearStart(year), taxYearEnd(year));
+  if (waiting > 0) {
+    problems.unshift(
+      `${waiting} bank line${waiting === 1 ? " is" : "s are"} in the year and not confirmed yet, so ` +
+        `${waiting === 1 ? "it is" : "they are"} not in this report. Confirm ${waiting === 1 ? "it" : "them"} on Reconcile.`,
+    );
+  }
   if (statement.dollars.paidTotal >= 140_000) {
     problems.unshift(
       "Operating payments reach $140,000, the limit for the Tier 4 standard. A larger organisation reports under Tier 3 or above: ask your accountant before using this report.",

@@ -18,6 +18,7 @@ import {
 } from "@nzosa/core";
 import type { Cents, Entity, Ir9Class, Ir9Inputs } from "@nzosa/core";
 import { taxYearEnd, taxYearEndSaid, taxYearStart } from "../tax-year.js";
+import { unconfirmedFor, unconfirmedWarning } from "./grants-page.js";
 import { booksCurrency, booksMoney } from "../country.js";
 
 /**
@@ -176,6 +177,8 @@ export function renderIr9Page(): void {
     only: (account) => owned(accountEntityKey(account)),
   });
   const sheet = ir9Worksheet({ income, expenses, inputs, year });
+  const waiting = unconfirmedWarning(unconfirmedFor(entity, taxYearStart(year), taxYearEnd(year)), "this return");
+  if (waiting !== null) body.append(waiting);
 
   // 1. Who files
   body.append(heading("1. Does it have to file?"));

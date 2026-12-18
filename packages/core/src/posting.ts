@@ -472,7 +472,9 @@ export function postTransaction(
         accountName: account?.name ?? "(uncoded)",
         amount: -net,
         taxType,
-        ...(tax !== 0 ? { taxBase: part.amount } : {}),
+        // A zero-rated supply posts no tax, but its gross is still Box 5 and
+        // Box 6: frozen like any other base, so no reader has to infer it (P8).
+        ...(tax !== 0 || taxType === "ZERORATED" ? { taxBase: part.amount } : {}),
         description: part.description ?? "",
       });
     }
@@ -633,9 +635,13 @@ export function taxSummary(
         }
         if (isTaxLine) summary.box8 += -line.amount;
       } else if (line.taxType === "ZERORATED") {
-        if (line.taxBase !== undefined) {
-          summary.box5 += line.taxBase;
-          summary.box6 += line.taxBase;
+        // Lines posted before the base was frozen on zero-rated supplies carry
+        // none; the line itself is the base, as the GST return reads it. A
+        // zero-rated purchase is on no box at all.
+        const gross = line.taxBase ?? -line.amount;
+        if (gross !== 0 && zeroRatedSide(gross, line.accountType) === "sales") {
+          summary.box5 += gross;
+          summary.box6 += gross;
         }
       } else if (line.taxType === "INPUT2") {
         if (line.taxBase !== undefined) {
@@ -653,6 +659,19 @@ export function taxSummary(
   }
 
   return summary;
+}
+
+/**
+ * Which side of the return a zero-rated line is on. A zero-rated sale
+ * (including a refund on one) is Box 5 and Box 6; a zero-rated purchase claims
+ * nothing. The frozen account type decides where there is one, so a negative
+ * refund to a customer stays a sale; otherwise the sign of the gross does.
+ */
+export function zeroRatedSide(gross: Cents, accountType?: string): "sales" | "purchases" {
+  const t = (accountType ?? "").trim();
+  if (/revenue|sales|income/i.test(t)) return "sales";
+  if (/expense|cost|overhead|direct/i.test(t)) return "purchases";
+  return gross >= 0 ? "sales" : "purchases";
 }
 
 /** Xero's tax rate wording, as one of our tags. */
@@ -711,7 +730,7 @@ export function postInvoice(invoice: Invoice, options: PostingOptions = {}): Pos
       accountName: account.name,
       amount: -sign * line.net,
       taxType,
-      ...(line.tax !== 0 ? { taxBase: sign * line.gross } : {}),
+      ...(line.tax !== 0 || taxType === "ZERORATED" ? { taxBase: sign * line.gross } : {}),
       description: line.description,
       ...(line.className !== undefined ? { className: line.className } : {}),
       ...(line.jobId !== undefined ? { jobId: line.jobId } : {}),

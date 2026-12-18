@@ -1,6 +1,6 @@
 import { isIncomeType } from "@nzosa/core";
-import { redraw } from "../app.js";
-import { record, saveManualJournals } from "../books.js";
+import { redraw, showPage } from "../app.js";
+import { accountDecided, record, saveManualJournals } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, askOnPage, download, nameCell, note } from "../ui.js";
@@ -191,6 +191,39 @@ export function linesFor(entity: Entity | undefined): Transaction[] {
     return list.length === 0 ? model.entities.length <= 1 : entity === undefined || list.includes(entity.id);
   };
   return state.ledger.transactions.filter((t) => serves(t.account));
+}
+
+/**
+ * Bank lines of this organisation's in a period that nobody has confirmed yet.
+ *
+ * Nothing unconfirmed is posted (P5), so a report read from the posted ledger
+ * leaves them out without a word: the sailing club's IR9 lost a taxable
+ * programme advert that way. Counted the way the personal year end counts
+ * them: no account decided by any route, and not a transfer.
+ */
+export function unconfirmedFor(entity: Entity | undefined, from: IsoDate, to: IsoDate): number {
+  const decided = accountDecided();
+  const transfers = state.ledger.transfers ?? {};
+  return linesFor(entity).filter(
+    (t) => t.date >= from && t.date <= to && !decided(t.id) && transfers[t.id] === undefined,
+  ).length;
+}
+
+/** The warning a page shows when lines in its year are unconfirmed, or null. */
+export function unconfirmedWarning(count: number, what: string): HTMLElement | null {
+  if (count === 0) return null;
+  const p = document.createElement("p");
+  p.className = "unresolved-note";
+  p.textContent =
+    `${count} bank line${count === 1 ? " is" : "s are"} in the year and not confirmed yet, ` +
+    `so ${count === 1 ? "it is" : "they are"} not in ${what}. Confirm ${count === 1 ? "it" : "them"} before filing.`;
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "link-button";
+  go.textContent = "Go to Reconcile";
+  go.addEventListener("click", () => showPage("reconcile"));
+  p.append(" ", go);
+  return p;
 }
 
 function lineRow(t: Transaction, linked: boolean, toggle: () => void): HTMLElement {

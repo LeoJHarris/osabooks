@@ -6,6 +6,7 @@ import { gstReturn } from "./gst.js";
 import type { Transaction } from "./types.js";
 import type { LockDates } from "./lock-dates.js";
 import type { ForeignDetail, JournalSource, PostedJournal, PostedLine, TaxBasis, TaxType } from "./posting.js";
+import { zeroRatedSide } from "./posting.js";
 
 /**
  * Append-only persisted General Ledger (`posted` part).
@@ -656,16 +657,7 @@ function frozenClassification(taxType: TaxType, gross: Cents, accountType?: stri
       // A zero-rated sale (including a credit/refund on one) is in Box 5 and Box 6;
       // a zero-rated purchase claims nothing. Prefer frozen accountType when present
       // so a negative zero-rated customer refund stays on the sales side.
-      const t = (accountType ?? "").trim();
-      const side =
-        /revenue|sales|income/i.test(t)
-          ? "sales"
-          : /expense|cost|overhead|direct/i.test(t)
-            ? "purchases"
-            : gross >= 0
-              ? "sales"
-              : "purchases";
-      return { side, treatment: "zero-rated" };
+      return { side: zeroRatedSide(gross, accountType), treatment: "zero-rated" };
     }
     case "GSTONIMPORTS":
     case "BADDEBT":

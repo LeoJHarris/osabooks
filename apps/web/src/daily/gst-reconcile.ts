@@ -1,5 +1,5 @@
-import { booksCurrency, booksMoney } from "../country.js";
-import { confirmedVarianceInput, gstBasis, recomputeVariance, record, recordFiledReturn, saveEntities, varianceStale } from "../books.js";
+import { booksCountry, booksCurrency, booksMoney } from "../country.js";
+import { confirmedVarianceInput, gstBasis, varianceInput, recomputeVariance, record, recordFiledReturn, saveEntities, varianceStale } from "../books.js";
 import { bookYearsEnded, gstContexts, myirCard } from "./myir-cards.js";
 import { gstAccountSection } from "./gst-account-panel.js";
 import { $, state } from "../state.js";
@@ -53,6 +53,25 @@ export function renderVariance(): void {
   const hint = $("variance-hint");
   body.innerHTML = "";
 
+  // This page is New Zealand's GST return (Boxes 5 to 15, myIR's files, Inland
+  // Revenue's due dates). Its menu item is hidden elsewhere, but a link could
+  // still bring Australian or American books here, where every label, date and
+  // instruction would be another country's.
+  const country = booksCountry();
+  if (country.id !== "nz") {
+    hint.hidden = true;
+    body.append(
+      note(
+        `GST reconciliation is for New Zealand GST returns, and these books are kept in ${country.name}. ` +
+          (country.id === "au"
+            ? "The BAS, with its labels and due dates, is under Tax: Business activity statement (BAS)."
+            : "Nothing here applies to them."),
+      ),
+    );
+    return;
+  }
+  hint.hidden = false;
+
   // An entity not registered for GST files no return.
   const chosen = state.ledger.entities?.entities.find((e) => e.id === state.entityFilter);
   if (chosen?.gstRegistered === false) {
@@ -82,8 +101,16 @@ export function renderVariance(): void {
 
   // Co-owners each registered for their share: said once on the entity, so
   // each owner's returns and account are asked for, and added together.
+  // Not a company, trust or society: it is registered in its own name, and its
+  // shareholders, trustees or members do not each file for a share.
   for (const entity of (state.ledger.entities?.entities ?? []).filter(
-    (e) => e.gstRegistered === true && (e.owners ?? []).length > 1,
+    (e) =>
+      e.gstRegistered === true &&
+      (e.owners ?? []).length > 1 &&
+      e.structure !== "company" &&
+      e.structure !== "trust" &&
+      e.kind !== "trust" &&
+      e.kind !== "nonprofit",
   )) {
     const label = document.createElement("label");
     const tick = document.createElement("input");
@@ -469,10 +496,15 @@ function filedReturnTools(): HTMLElement {
       "<thead><tr><th>Period</th><th>Due</th><th>Box 5 sales</th><th>Box 11 purchases</th>" +
       "<th>Box 15</th><th></th></tr></thead>";
     const tbody = document.createElement("tbody");
+    const base = varianceInput();
     for (const result of unfiled) {
       const tr = document.createElement("tr");
+      // Said on the row, not only when "mark as filed" is clicked: a period
+      // with sales still to confirm looks finished otherwise.
+      const { unconfirmedCount: waiting } = confirmedVarianceInput({ base, from: result.period.from, to: result.period.to });
       for (const text of [
-        `${result.period.from} to ${result.period.to}`,
+        `${result.period.from} to ${result.period.to}` +
+          (waiting > 0 ? ` (${waiting} line${waiting === 1 ? "" : "s"} not confirmed, so not in these figures)` : ""),
         // The due date falling on a weekend moves the payment, not the return:
         // said as one due date and when the payment can be made.
         result.period.payBy !== undefined && result.period.payBy !== result.period.due
