@@ -1,5 +1,5 @@
 import type { Cents, Entity, Ir3Return, OwnerRentalSchedule, TaxExtra } from "@nzosa/core";
-import { emptyEntityModel, returnFingerprint } from "@nzosa/core";
+import { emptyEntityModel, provisionalDueDates, returnFingerprint } from "@nzosa/core";
 import { ledgerName } from "../store.js";
 import { state } from "../state.js";
 import { booksLocale, reportMoney } from "../country.js";
@@ -161,7 +161,10 @@ export function ir3PackHtml(
   s.push("</tbody></table>");
 
   if (result.nextYearProvisional !== null) {
-    const [a = 0, b = 0, c = 0] = result.instalments;
+    const dates = provisionalDueDates(year + 1, result.instalments.length === 2 ? 2 : 3);
+    const ordinal = ["1st", "2nd", "3rd"];
+    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const dateSaid = (d: string): string => `${Number(d.slice(8, 10))} ${months[Number(d.slice(5, 7)) - 1] ?? ""} ${d.slice(0, 4)}`;
     s.push(`<h3>${year + 1} Provisional tax</h3>`);
     s.push(
       `<p>${year + 1} provisional tax of $${money(result.nextYearProvisional)} will be payable. ` +
@@ -170,11 +173,7 @@ export function ir3PackHtml(
     s.push(
       table(
         ["Payment schedule (standard dates)", "Amount"],
-        [
-          [`1st instalment, 28 August ${year}`, a],
-          [`2nd instalment, 15 January ${year + 1}`, b],
-          [`3rd instalment, 7 May ${year + 1}`, c],
-        ],
+        result.instalments.map((amount, i): [string, Cents] => [`${ordinal[i] ?? ""} instalment, ${dateSaid(dates[i] ?? "")}`, amount]),
         ["Total", result.nextYearProvisional],
       ),
     );

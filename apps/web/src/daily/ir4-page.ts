@@ -1,6 +1,6 @@
 import { unconfirmedFor, unconfirmedWarning } from "./grants-page.js";
 import { redraw, showPage } from "../app.js";
-import { bookYears, depreciationWaiting, depreciationWaitingSaid, postedJournals, record, yearEndWaiting } from "../books.js";
+import { bookYears, depreciationWaiting, depreciationWaitingSaid, postedJournals, provisionalInstalmentCount, provisionalInstalmentsSaid, record, yearEndWaiting } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, download, nameCell, note } from "../ui.js";
@@ -263,7 +263,7 @@ export function renderIr4Page(): void {
     return owned(accountEntityKey(account));
   };
   const { income, expenses } = incomeAndExpenses({ journals: postedJournals(), chart: state.chart, from: taxYearStart(year), to: taxYearEnd(year), only });
-  const sheet = ir4Worksheet({ income, expenses, inputs });
+  const sheet = ir4Worksheet({ income, expenses, inputs, provisionalInstalments: provisionalInstalmentCount(entity) });
 
   // 1. Who files
   body.append(heading("Does it have to file?"));
@@ -474,10 +474,9 @@ export function renderIr4Page(): void {
   if (sheet.box.residentialCarried > 0) body.append(note(`Residential deductions of $${money(sheet.box.residentialCarried)} could not be used and are carried forward (box 19I).`));
   const p = sheet.provisionalNext;
   if (p.basis !== "not due") {
-    const [a = 0, b = 0, c = 0] = p.instalments;
     body.append(
       note(
-        `Provisional tax for next year, on the standard option (${p.basis}): $${money(p.amount)}, in instalments of $${money(a)}, $${money(b)} and $${money(c)}. ` +
+        `Provisional tax for next year, on the standard option (${p.basis}): $${money(p.amount)}, ${provisionalInstalmentsSaid(p.instalments, year + 1, (c) => `$${money(c)}`)}. ` +
           "The estimation and ratio options are on the form's worksheet.",
       ),
     );

@@ -49,6 +49,8 @@ export function companyIncomeTax(options: {
   taxCredits?: Cents;
   /** Last year's residual income tax, from its filed return. */
   lastYearResidualIncomeTax?: Cents;
+  /** Two for a six-monthly GST filer, who pays provisional tax with its GST returns. */
+  provisionalInstalments?: 2 | 3;
 }): CompanyTax {
   const notes: string[] = [];
   const brought = Math.max(0, options.lossBroughtForward ?? 0);
@@ -97,8 +99,8 @@ export function companyIncomeTax(options: {
     provisionalThisYear:
       options.lastYearResidualIncomeTax === undefined
         ? null
-        : provisionalStandardOption({ lastYear: options.lastYearResidualIncomeTax }),
-    provisionalNextYear: provisionalStandardOption({ lastYear: residualIncomeTax }),
+        : provisionalStandardOption({ lastYear: options.lastYearResidualIncomeTax, instalmentCount: options.provisionalInstalments ?? 3 }),
+    provisionalNextYear: provisionalStandardOption({ lastYear: residualIncomeTax, instalmentCount: options.provisionalInstalments ?? 3 }),
     notes,
   };
 }

@@ -1,4 +1,5 @@
 import type { Cents } from "./money.js";
+import type { IsoDate } from "./dates.js";
 import type { Entity } from "./entities.js";
 import { ownersOver } from "./entities.js";
 import type { ProfitAndLoss, TaxExtra } from "./reports.js";
@@ -418,11 +419,48 @@ export interface Ir3Box {
 
 export interface ProvisionalStandard {
   /** What the figure is worked out from, said plainly because the two differ. */
-  basis: "105% of last year" | "110% of the year before" | "not due";
+  basis: "105% of last year" | "110% of the year before" | "both years" | "not due";
   amount: Cents;
-  /** Three equal instalments, the last carrying the odd dollars. */
+  /**
+   * Each instalment, in whole dollars: three, or two for a six-monthly GST
+   * filer. Each is what is due by its date less what earlier ones asked for,
+   * so they add up to the year's amount.
+   */
   instalments: Cents[];
   why: string;
+}
+
+/**
+ * Provisional tax instalments on the standard option, as section RC 10 works
+ * them: by each date, the year's amount times the share of instalments due so
+ * far, in whole dollars, less what the earlier instalments asked for.
+ *
+ * $10,001 in three is 3,333, 3,334 and 3,334 -- not two thirds rounded down
+ * and the odd dollars left to the last, which put up to a dollar on the wrong
+ * instalment.
+ */
+export function provisionalInstalments(amount: Cents, count: number): Cents[] {
+  const dollars = Math.max(0, Math.floor(amount / 100));
+  const out: Cents[] = [];
+  let before = 0;
+  for (let i = 1; i <= count; i += 1) {
+    const upTo = Math.floor((dollars * i) / count);
+    out.push(((upTo - before) * 100) as Cents);
+    before = upTo;
+  }
+  return out;
+}
+
+/**
+ * The dates provisional tax instalments fall due for a 31 March balance date,
+ * the year named by the 31 March it ends on: 28 August, 15 January and 7 May;
+ * a six-monthly GST filer pays two, with its returns, on 28 October and 7 May.
+ * A date on a weekend or public holiday can be met on the next working day.
+ */
+export function provisionalDueDates(year: number, count: 2 | 3 = 3): IsoDate[] {
+  return count === 2
+    ? [`${year - 1}-10-28`, `${year}-05-07`]
+    : [`${year - 1}-08-28`, `${year}-01-15`, `${year}-05-07`];
 }
 
 /**
@@ -436,6 +474,11 @@ export interface ProvisionalStandard {
  * before instead. It used to apply that to anybody whose return was not in,
  * which asked somebody filing their own return for the wrong amount.
  *
+ * Once that return is filed partway through the year, the instalments still
+ * to come are 105% of it less what the earlier ones asked for at 110% of the
+ * year before (IR289's table). They used to be worked as if the whole year
+ * had been at 105%.
+ *
  * Whole dollars, as Inland Revenue states them, and only once residual income
  * tax passes $5,000 -- below that, provisional tax is not due at all.
  */
@@ -448,15 +491,65 @@ export function provisionalStandardOption(options: {
   lastYearFiled?: boolean;
   /** A tax agent's extension of time for last year's return. */
   extensionOfTime?: boolean;
+  /**
+   * Under an extension of time, the first instalment whose date last year's
+   * return was filed by (1 to the number of instalments), or "after" for one
+   * filed after the last. Absent, it is taken as filed before the first.
+   */
+  lastYearFiledBy?: number | "after";
+  /** Two for a six-monthly GST filer, who pays with its GST returns; otherwise three. */
+  instalmentCount?: 2 | 3;
 }): ProvisionalStandard {
   const filed = options.lastYearFiled !== false;
+  const count = options.instalmentCount ?? 3;
   const wholeDollars = (cents: number): Cents => Math.floor(cents / 100) * 100;
-  const split = (amount: Cents): Cents[] => {
-    const third = Math.floor(amount / 300) * 100;
-    return [third, third, amount - 2 * third];
-  };
+  const split = (amount: Cents): Cents[] => provisionalInstalments(amount, count);
 
   const underExtension = !filed && options.extensionOfTime === true;
+  const filedBy =
+    options.extensionOfTime === true && filed && options.lastYearFiledBy !== undefined
+      ? options.lastYearFiledBy === "after"
+        ? count
+        : Math.min(Math.max(1, Math.floor(options.lastYearFiledBy)), count)
+      : 1;
+
+  // Filed partway through the year under an extension: the instalments before
+  // it are on the year before, the rest on last year.
+  if (filedBy > 1 && options.lastYear !== null && options.lastYear > 500_000) {
+    const latest = wholeDollars(options.lastYear * 1.05) / 100;
+    const before = options.yearBefore !== undefined && options.yearBefore > 500_000
+      ? wholeDollars(options.yearBefore * 1.1) / 100
+      : null;
+    const out: Cents[] = [];
+    let asked = 0;
+    for (let i = 1; i <= count; i += 1) {
+      let upTo: number;
+      if (i < filedBy) {
+        // The year before at $5,000 or less: nothing is due on it.
+        upTo = before === null ? 0 : Math.floor((before * i) / count);
+      } else if (i === count) {
+        upTo = latest;
+      } else if (before === null) {
+        // What is left is split evenly over the instalments still due.
+        upTo = Math.floor((latest * (i - filedBy + 1)) / (count - filedBy + 1));
+      } else {
+        upTo = Math.floor((latest * i) / count);
+      }
+      const due = Math.max(0, upTo - asked);
+      out.push((due * 100) as Cents);
+      asked += due;
+    }
+    const amount = out.reduce((sum, c) => sum + c, 0) as Cents;
+    return {
+      basis: "both years",
+      amount,
+      instalments: out,
+      why:
+        "Last year's return was filed under a tax agent's extension of time after the first instalment, so " +
+        "the instalments before it are on 110% of the year before and the rest bring the year to 105% of last year.",
+    };
+  }
+
   if (!underExtension && options.lastYear !== null && options.lastYear > 500_000) {
     const amount = wholeDollars(options.lastYear * 1.05);
     return {
@@ -502,6 +595,8 @@ export interface Ir3ReturnOptions {
   residentialBroughtForward?: Cents;
   /** Provisional tax paid for the year, from the owner's Inland Revenue account. */
   provisionalTaxPaid?: Cents;
+  /** Two for a six-monthly GST filer, who pays provisional tax with its GST returns. */
+  provisionalInstalments?: 2 | 3;
   /**
    * Whether the owner can have the independent earner tax credit.
    *
@@ -648,7 +743,7 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
       ? null
       : residualIncomeTax - options.provisionalTaxPaid;
 
-  const standard = provisionalStandardOption({ lastYear: residualIncomeTax });
+  const standard = provisionalStandardOption({ lastYear: residualIncomeTax, instalmentCount: options.provisionalInstalments ?? 3 });
   const nextYearProvisional = standard.basis === "not due" ? null : standard.amount;
   const instalments = standard.instalments;
   if (nextYearProvisional !== null) {

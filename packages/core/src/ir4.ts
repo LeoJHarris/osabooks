@@ -232,6 +232,8 @@ export function ir4Worksheet(options: {
   income: readonly AccountAmount[];
   expenses: readonly AccountAmount[];
   inputs: Ir4Inputs;
+  /** Two for a six-monthly GST filer, who pays provisional tax with its GST returns. */
+  provisionalInstalments?: 2 | 3;
 }): Ir4Worksheet {
   const { inputs } = options;
   const n = (v: Cents | undefined): Cents => (v ?? 0) as Cents;
@@ -346,6 +348,7 @@ export function ir4Worksheet(options: {
 
   const provisionalNext = provisionalStandardOption({
     lastYear: residual > 0 ? (residual as Cents) : (0 as Cents),
+    instalmentCount: options.provisionalInstalments ?? 3,
   });
 
   // The imputation credit account: credit positive.

@@ -61,6 +61,8 @@ import {
   gstEntityCount,
   filedReturnsOf,
   returnsOfEntity,
+  provisionalInstalmentCount,
+  provisionalInstalmentsSaid,
 } from "../books.js";
 import { renderBetweenReport } from "./between-report.js";
 import { accountingLines, currencyWarnings } from "../fx-books.js";
@@ -1961,6 +1963,7 @@ function companyTaxSection(year: number, taxableProfit: Cents, entityJournals?: 
     ...(lastIr4 !== undefined ? { lossBroughtForward: lastIr4.lossCarriedForward } : {}),
     ...(lastIr4?.lowestEconomicInterest !== undefined ? { lowestEconomicInterest: lastIr4.lowestEconomicInterest } : {}),
     ...(lastIr4 !== undefined ? { lastYearResidualIncomeTax: lastIr4.residualIncomeTax } : {}),
+    provisionalInstalments: provisionalInstalmentCount(),
   });
   if (lastIr4 === undefined) {
     wrap.append(
@@ -1992,18 +1995,14 @@ function companyTaxSection(year: number, taxableProfit: Cents, entityJournals?: 
   table.append(tbody);
   wrap.append(table);
 
-  const saidProvisional = (when: string, p: NonNullable<typeof result.provisionalThisYear>): string => {
+  const saidProvisional = (when: string, p: NonNullable<typeof result.provisionalThisYear>, forYear: number): string => {
     if (p.basis === "not due") return `${when}: ${p.why}`;
-    const [a = 0, b = 0, c = 0] = p.instalments;
-    return (
-      `${when}: ${centsSaid(p.amount)} (${p.basis}), in instalments of ${centsSaid(a)}, ` +
-      `${centsSaid(b)} and ${centsSaid(c)}.`
-    );
+    return `${when}: ${centsSaid(p.amount)} (${p.basis}), ${provisionalInstalmentsSaid(p.instalments, forYear, centsSaid)}.`;
   };
   if (result.provisionalThisYear !== null) {
-    wrap.append(note(saidProvisional(`Provisional tax for ${year}, from last year's return`, result.provisionalThisYear)));
+    wrap.append(note(saidProvisional(`Provisional tax for ${year}, from last year's return`, result.provisionalThisYear, year)));
   }
-  wrap.append(note(saidProvisional(`Provisional tax for ${year + 1}`, result.provisionalNextYear)));
+  wrap.append(note(saidProvisional(`Provisional tax for ${year + 1}`, result.provisionalNextYear, year + 1)));
   if (rwtNames.length > 0) {
     wrap.append(note(`Tax credits are the year's movement on ${rwtNames.join(", ")}.`));
   }
@@ -4865,6 +4864,7 @@ export function ir3For(owner: string, year: number): ReturnType<typeof ir3Return
     extras: state.ledger.taxExtras ?? [],
     rentals: shares,
     ...(provisionalTaxPaid !== undefined ? { provisionalTaxPaid } : {}),
+    provisionalInstalments: provisionalInstalmentCount(),
     ...(details?.ietcEligible !== undefined ? { ietcEligible: details.ietcEligible } : {}),
     ...(details?.ietcMonthsOut !== undefined ? { ietcMonthsOut: details.ietcMonthsOut } : {}),
     ...(broughtForward !== undefined && broughtForward > 0
@@ -4954,14 +4954,13 @@ function renderIr3(body: HTMLElement, owner: string, year: number): void {
   // last year's filed return gives where it is held.
   const lastIr3 = heldReturn("IR3", taxYearEnd(year - 1), owner);
   if (lastIr3 !== undefined) {
-    const due = provisionalStandardOption({ lastYear: lastIr3.residualIncomeTax });
-    const [a = 0, b = 0, c = 0] = due.instalments;
+    const due = provisionalStandardOption({ lastYear: lastIr3.residualIncomeTax, instalmentCount: provisionalInstalmentCount() });
     body.append(
       note(
         due.basis === "not due"
           ? `${year} provisional tax, from last year's return: ${due.why}`
           : `${year} provisional tax, from last year's return: ${centsSaid(due.amount)} (${due.basis}), ` +
-              `in instalments of ${centsSaid(a)}, ${centsSaid(b)} and ${centsSaid(c)}.`,
+              `${provisionalInstalmentsSaid(due.instalments, year, centsSaid)}.`,
       ),
     );
     const fenced = lastIr3.form === "IR3"
@@ -4972,12 +4971,11 @@ function renderIr3(body: HTMLElement, owner: string, year: number): void {
     }
   }
   if (result.nextYearProvisional !== null) {
-    const [first = 0, second = 0, third = 0] = result.instalments;
     body.append(
       note(
         `${year + 1} provisional tax of ${centsSaid(result.nextYearProvisional)} on the standard ` +
-          `option (this year's residual income tax plus 5%), in instalments of ` +
-          `${centsSaid(first)}, ${centsSaid(second)} and ${centsSaid(third)}.`,
+          `option (this year's residual income tax plus 5%): ` +
+          `${provisionalInstalmentsSaid(result.instalments, year + 1, centsSaid)}.`,
       ),
     );
   }
