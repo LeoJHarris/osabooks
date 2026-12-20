@@ -9,7 +9,7 @@
 import { booksCheck, localToday, type BooksCheckResult } from "@nzosa/core";
 import { showPage } from "../app.js";
 import { postedJournals } from "../books.js";
-import { booksCountry, booksMoney } from "../country.js";
+import { booksCountry, booksMoney, sayTax } from "../country.js";
 import { state } from "../state.js";
 import { showOneLine } from "./reconcile-page.js";
 import { subTypesToConfirm } from "./subtype-review.js";
@@ -136,7 +136,7 @@ export function booksCheckSection(): HTMLElement | null {
     const detail = document.createElement("div");
     detail.className = "field-hint";
     detail.style.margin = "0.15rem 0 0.35rem";
-    detail.textContent = finding.detail;
+    detail.textContent = sayTax(finding.detail);
     li.append(title, detail);
 
     if (finding.kind === "gst-threshold" && finding.entityId !== undefined) {

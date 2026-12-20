@@ -105,3 +105,20 @@ test("a draft asset stays at cost until it is registered", () => {
   assert.equal(row.depreciation, 0);
   assert.equal(row.closing, 300000);
 });
+
+// F47: US real property, straight line over a fixed life with the mid-month convention.
+test("a residential rental building is depreciated over 27.5 years, mid-month", async () => {
+  const { depreciationSchedule, fixedLifeYears } = await import("../dist/index.js");
+  assert.equal(fixedLifeYears("MACRS 27.5 Mid-Month"), 27.5);
+  assert.equal(fixedLifeYears("MACRS 39 Mid-Month"), 39);
+  assert.equal(fixedLifeYears("Straight Line"), undefined);
+  const duplex = { number: "FA-1", name: "Duplex", type: "Buildings", status: "Registered", purchased: "2026-03-10", depreciationFrom: "2026-03-10", cost: 27500000, rate: 0, method: "MACRS 27.5 Mid-Month", averaging: "Full Month", disposed: null };
+  const year = (y, asset = duplex) => depreciationSchedule([asset], { from: `${y}-01-01`, to: `${y}-12-31` }).rows[0];
+  assert.equal(year(2026).depreciation, 791667, "March placed in service: 9.5 months");
+  assert.equal(year(2027).depreciation, 1000000, "a full year: cost / 27.5");
+  assert.equal(year(2027).opening, 26708333, "opening is last year's close");
+  const sold = { ...duplex, disposed: "2028-06-20", status: "Disposed" };
+  assert.equal(year(2028, sold).depreciation, 458333, "sold in June: 5.5 months");
+  const shop = { ...duplex, method: "MACRS 39 Mid-Month", purchased: "2026-01-05", depreciationFrom: "2026-01-05", cost: 3900000 };
+  assert.equal(year(2027, shop).depreciation, 100000);
+});

@@ -135,15 +135,32 @@ export function isWorkingDay(date: IsoDate): boolean {
 }
 
 /**
- * When a pay run's employment information is due with Inland Revenue: within
- * two working days of payday for a large employer (PAYE and ESCT of $500,000
- * or more a year), ten for a small one, counting from the day after payday.
+ * A working day as the Tax Administration Act 1994 (s 3) counts them: a
+ * weekday that is not a national public holiday and not in the summer break
+ * from 25 December to 15 January. Inland Revenue counts filing deadlines,
+ * such as payday filing, in these days.
  */
-export function paydayFilingDue(payDate: IsoDate, size: "small" | "large" = "small"): IsoDate {
+export function isTaxWorkingDay(date: IsoDate): boolean {
+  const md = date.slice(5);
+  if (md >= "12-25" || md <= "01-15") return false;
+  return isWorkingDay(date);
+}
+
+/** How an employer files employment information: uploaded in myIR (or by software), or on paper. */
+export type PaydayFilingMethod = "electronic" | "paper";
+
+/**
+ * When a pay run's employment information is due with Inland Revenue: two
+ * working days after payday when filed electronically (a myIR upload, as this
+ * app makes), ten when filed on paper, which only an employer with less than
+ * $50,000 of PAYE and ESCT a year may do. Working days are the Tax
+ * Administration Act's, so 25 December to 15 January does not count.
+ */
+export function paydayFilingDue(payDate: IsoDate, how: PaydayFilingMethod = "electronic"): IsoDate {
   let day = payDate;
-  for (let left = size === "large" ? 2 : 10; left > 0; ) {
+  for (let left = how === "paper" ? 10 : 2; left > 0; ) {
     day = addDays(day, 1);
-    if (isWorkingDay(day)) left -= 1;
+    if (isTaxWorkingDay(day)) left -= 1;
   }
   return day;
 }

@@ -1,5 +1,5 @@
 import { redraw, showPage } from "../app.js";
-import { assetCostsNotPosted, bankLabel, confirmedDerivedJournalsNow, depreciationAsAt, depreciationWaiting, depreciationWaitingSaid, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, reconcileRows, record, settledAlready, yearEndWaiting } from "../books.js";
+import { assetCostsNotPosted, bankLabel, confirmedDerivedJournalsNow, depreciationAsAt, depreciationWaiting, depreciationWaitingSaid, fxRevaluationWaiting, postedJournals, postDepreciationRun, type PostingRunResult, postFxRevaluationRun, postYearEndAdjustmentsRun, isPostedBankLine, record, yearEndWaiting } from "../books.js";
 import { isPersistedGl, migrateBookToPosted } from "../posted-gl.js";
 import { taxYearEnd, taxYearOf } from "../tax-year.js";
 import { rpc } from "../cloud.js";
@@ -8,7 +8,7 @@ import { backendKind, booksReadOnly, openCloudBookId, save } from "../store.js";
 import { addTransactions } from "./bank-import.js";
 import { askOnPage, nameCell, note, tellOnPage } from "../ui.js";
 import { booksLocale, booksMoney, moneyPlaces, noSalesTax, sayTax } from "../country.js";
-import { firstOpenDay, formatJournalNumber, furthestLocks, localToday, spreadsheetCell } from "@nzosa/core";
+import { emptyEntityModel, firstOpenDay, formatJournalNumber, furthestLocks, heldByLock, localToday, spreadsheetCell } from "@nzosa/core";
 import { costGapQuestion } from "./assets.js";
 import type { IsoDate, LockDates, LockedChange, PostedJournal, Transaction } from "@nzosa/core";
 
@@ -92,9 +92,23 @@ function serverWatch(): HTMLElement {
   return box;
 }
 
-/** Lines dated up to `day` still waiting to be confirmed on Reconcile. */
-function unconfirmedThrough(day: string): number {
-  return reconcileRows().all.filter((one) => one.transaction.date <= day && !settledAlready(one)).length;
+/**
+ * Lines dated up to `day` that are not in the ledger yet: still waiting to be
+ * confirmed on Reconcile.
+ *
+ * Every bank account's, whatever Reconcile is narrowed to: counted through the
+ * Reconcile page's own list, a GST lock was saved over lines in the accounts
+ * not chosen there, and they were then stuck (F25). For the GST lock, only
+ * lines a return could hold: an entity not registered for GST files none.
+ */
+function unconfirmedThrough(day: string, lock: "gst" | "year" = "year"): number {
+  const model = state.ledger.entities ?? emptyEntityModel();
+  return state.ledger.transactions.filter(
+    (t) =>
+      t.date <= day &&
+      !isPostedBankLine(t.id) &&
+      (lock === "year" || heldByLock({ gst: day as IsoDate }, model, { date: t.date, account: t.account })),
+  ).length;
 }
 
 /**
@@ -106,7 +120,7 @@ export async function offerGstLock(periodEnd: string): Promise<void> {
   const locks = state.ledger.lockDates ?? {};
   if (locks.gst !== undefined && locks.gst >= periodEnd) return;
   if (!(await mayMoveLocks())) return;
-  const open = unconfirmedThrough(periodEnd);
+  const open = unconfirmedThrough(periodEnd, "gst");
   if (open > 0) {
     await tellOnPage(
       `Recorded here as filed. To lock GST up to ${periodEnd} as well, confirm the ${open} line${open === 1 ? "" : "s"} ` +
@@ -248,9 +262,9 @@ export function renderLockDates(): void {
     return input;
   };
   const gst = field(
-    "GST locked up to",
+    sayTax("GST locked up to"),
     locks.gst,
-    lastFiled === undefined ? "" : `Last GST return marked as filed: period to ${lastFiled}.`,
+    lastFiled === undefined ? "" : sayTax(`Last GST return marked as filed: period to ${lastFiled}.`),
   );
   // No sales tax, no returns to lock.
   if (noSalesTax()) gst.closest("label")!.hidden = true;
@@ -274,12 +288,12 @@ export function renderLockDates(): void {
       ...(year.value !== "" ? { year: year.value as IsoDate } : {}),
     };
     // Moving a lock later takes in more of the books: they have to be finished.
-    for (const [was, now] of [
-      [locks.gst, next.gst],
-      [locks.year, next.year],
+    for (const [which, was, now] of [
+      ["gst", locks.gst, next.gst],
+      ["year", locks.year, next.year],
     ] as const) {
       if (now === undefined || (was !== undefined && now <= was)) continue;
-      const open = unconfirmedThrough(now);
+      const open = unconfirmedThrough(now, which);
       if (open > 0) {
         // Nothing was saved, so the boxes go back to the saved dates: left
         // showing the refused ones, the page looked locked.
@@ -293,7 +307,9 @@ export function renderLockDates(): void {
         show.className = "link-button";
         show.textContent = "Show the lines to confirm";
         show.addEventListener("click", () => {
+          // Every account, so the lines counted are the lines shown.
           state.reconcileFilter = "todo";
+          state.reconcileAccounts = [];
           showPage("reconcile");
         });
         said.append(show);

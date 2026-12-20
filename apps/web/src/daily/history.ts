@@ -1,5 +1,5 @@
 import { redraw } from "../app.js";
-import { persistRules, reclassify, record } from "../books.js";
+import { persistRules, recomputeVariance, reclassify, record } from "../books.js";
 import { KIND_LABELS, MAX_EVENTS, canReverse, isCreditNoteLinks, isGlUpgrade, movableBooks, reverse, reverseRule } from "../events.js";
 import type { DepositHeld, LedgerEvent } from "../events.js";
 import type { RuleFileShape } from "../rules-ui.js";
@@ -7,8 +7,9 @@ import { $, state } from "../state.js";
 import { save } from "../store.js";
 import { askOnPage, note, tellOnPage, download } from "../ui.js";
 import { currentSession } from "../cloud.js";
+import { postingAuthor } from "../posted-gl.js";
 import type { Account, Attachment, Invoice, RuleSet } from "@nzosa/core";
-import { depositUses, isPosted, spreadsheetCell } from "@nzosa/core";
+import { depositUses, isPosted, PostedLedgerError, spreadsheetCell } from "@nzosa/core";
 import { voidDocument } from "./invoices.js";
 import { deleteFile } from "../files.js";
 import { accountInUse, renameAccountBack } from "./entities.js";
@@ -40,7 +41,7 @@ export async function undo(event: LedgerEvent): Promise<void> {
   // Undoing a document or a journal posts to the ledger (or reverses what was
   // posted), so it is asked once; the smaller undos happen at once as before.
   if (
-    (event.kind === "manualJournal" || (event.kind === "invoice" && !isCreditNoteLinks(event)) || event.kind === "openingBalance" || event.kind === "disposal") &&
+    (event.kind === "manualJournal" || (event.kind === "invoice" && !isCreditNoteLinks(event)) || event.kind === "openingBalance" || event.kind === "disposal" || event.kind === "postingRun") &&
     !(await askOnPage(`Undo this change?
 
 ${event.summary}
@@ -177,9 +178,18 @@ The ${event.kind === "codingBatch" || event.kind === "transferBatch" ? "lines go
     state.rules = reverseRule(file, event) as RuleSet;
     await persistRules();
   } else {
-    state.ledger = reverse(state.ledger, event);
+    try {
+      state.ledger = reverse(state.ledger, event, postingAuthor());
+    } catch (error) {
+      // A posting run's entries in a locked period: refused, nothing changed.
+      if (!(error instanceof PostedLedgerError)) throw error;
+      await tellOnPage(`Not undone: ${error.message}`);
+      return;
+    }
     state.chart = state.ledger.chart ?? [];
+    state.filed = state.ledger.filedReturns ?? [];
     state.persistent = await save(state.ledger);
+    if (event.kind === "filedReturn") recomputeVariance();
   }
 
   await markUndone(event);

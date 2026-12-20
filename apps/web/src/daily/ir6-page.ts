@@ -1,8 +1,9 @@
+import { unconfirmedFor, unconfirmedWarning } from "./grants-page.js";
 import { redraw } from "../app.js";
 import { banksOfEntity, bookYears, postedJournals, record, saveManualJournals } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
-import { amountCell, download, nameCell, note } from "../ui.js";
+import { amountCell, download, nameCell, nameTableInputs, note } from "../ui.js";
 import { openMyirCopyView, type MyirCopyRow } from "./myir-copy-ui.js";
 import {
   BALANCE_PLACES,
@@ -116,6 +117,7 @@ function heading(text: string): HTMLElement {
 function wrapTable(table: HTMLElement): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "table-scroll";
+  nameTableInputs(table);
   wrap.append(table);
   return wrap;
 }
@@ -191,6 +193,10 @@ export function renderIr6Page(): void {
   });
   pick.append(when);
   body.append(pick);
+  // Said as IR9 says it (F44): a profit without them, or with only their
+  // suggestions, disagrees with the balance sheet without a word.
+  const waiting = unconfirmedWarning(unconfirmedFor(entity, taxYearStart(year), taxYearEnd(year)), "this IR6");
+  if (waiting !== null) body.append(waiting);
 
   // What is stored now: a field changed without a redraw must not undo another.
   const patch = (change: (draft: TrustInputs) => void, what: string): void => {

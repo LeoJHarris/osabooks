@@ -1,7 +1,8 @@
+import { offerGstLock } from "../daily/lock-dates.js";
 import { looksLikeBankFile } from "../daily/bank-columns.js";
 import { chosenStartDate } from "./onboarding-state.js";
 import { forgetExports } from "./xero-export-store.js";
-import { documentKey, filedKey, isCreditNote, sameRegistration, storedFor, xeroNumberOf } from "@nzosa/core";
+import { documentKey, filedKey, isCreditNote, sameFiler, storedFor, xeroNumberOf } from "@nzosa/core";
 import { redraw, showPage } from "../app.js";
 import { asCsvText, booksStartKnown, invoiceBalanceMap, invoicesInPlay, recomputeVariance, saveManualJournals, record, syncExpenseClaims } from "../books.js";
 import { checkBankBalances, handleFiles } from "../daily/bank-import.js";
@@ -75,8 +76,8 @@ export async function loadFiledReturns(files: File[]): Promise<void> {
   const { returns, problems } = await readFiledReturns(files);
   // Re-importing a period replaces it rather than adding a second copy.
   // Keyed by period and registration: co-owners file a return each.
-  // The same registration however it was written (sameRegistration).
-  const kept = state.filed.filter((f) => !returns.some((r) => r.periodEnd === f.periodEnd && sameRegistration(f.registration, r.registration)));
+  // The same filer however it was written: registration, else entity (sameFiler).
+  const kept = state.filed.filter((f) => !returns.some((r) => r.periodEnd === f.periodEnd && sameFiler(f, r)));
   const byPeriod = new Map(kept.map((one) => [filedKey(one), one]));
   for (const one of returns) byPeriod.set(filedKey(one), one);
   state.filed = [...byPeriod.values()].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
@@ -88,6 +89,10 @@ export async function loadFiledReturns(files: File[]): Promise<void> {
   state.persistent = await save(state.ledger);
   recomputeVariance();
   redraw("variance");
+  // Returns now known to be filed: offered the GST lock to the latest, as
+  // marking one as filed does (F32). Asked, not done.
+  const latest = returns.map((r) => r.periodEnd).sort().pop();
+  if (state.persistent && latest !== undefined) await offerGstLock(latest);
 }
 
 /**

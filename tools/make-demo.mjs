@@ -271,7 +271,10 @@ for (const [name, text] of Object.entries(files)) {
   if (result.transactions.length === 0) {
     throw new Error(`${name} imported nothing -- check the format`);
   }
-  imported.push(...result.transactions);
+  // The card's own name, as the bank feed would show it, rather than its number.
+  imported.push(...result.transactions.map((t) =>
+    name === "bank-card.csv" ? { ...t, extras: { ...t.extras, accountLabel: "BNZ Visa Business Card" } } : t,
+  ));
 }
 
 console.log(`bank lines:      ${imported.length}`);

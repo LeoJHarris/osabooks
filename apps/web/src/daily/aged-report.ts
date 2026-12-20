@@ -58,8 +58,8 @@ function belongsTo(invoice: Invoice, entityId: string): boolean {
 }
 
 /** The aged report on a day, for the entity chosen. */
-export function agedFor(kind: InvoiceKind, asAt: string): AgedReport {
-  return build(kind, asAt);
+export function agedFor(kind: InvoiceKind, asAt: string, options: { postedPaymentsOnly?: boolean } = {}): AgedReport {
+  return build(kind, asAt, options.postedPaymentsOnly === true);
 }
 
 /** What was owing on a day, in all: the aged report's total. */
@@ -110,9 +110,9 @@ function inBooksCurrency(invoices: Invoice[], payments: DatedPayment[]): { invoi
   };
 }
 
-function build(kind: InvoiceKind, asAt: string): AgedReport {
+function build(kind: InvoiceKind, asAt: string, postedPaymentsOnly = false): AgedReport {
   const chosen = state.entityFilter;
-  const held = inBooksCurrency(invoicesInPlay(), datedInvoicePayments());
+  const held = inBooksCurrency(invoicesInPlay(), datedInvoicePayments({ postedOnly: postedPaymentsOnly }));
   // Grouped under each contact's name as it is now: a renamed contact's
   // documents, linked to it by id, stay on one row.
   const contacts = state.ledger.contacts ?? [];

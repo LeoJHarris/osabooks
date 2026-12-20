@@ -29,10 +29,27 @@ function treatmentOf(account, entity) {
 
 /** [code, name, type, tax code, description, entity name, GST treatment], entity by entity. */
 export const chartRows = ENTITIES.flatMap((entity) =>
-  standardAccounts(entity.kind, { suffix: entity.suffix, gstRegistered: entity.gstRegistered }).map((a) => [
+  withPlant(entity, standardAccounts(entity.kind, { suffix: entity.suffix, gstRegistered: entity.gstRegistered })).map((a) => [
     a.code, a.name, a.type, a.taxCode, a.description ?? "", entity.name, treatmentOf(a, entity),
   ]),
 );
+
+/**
+ * The roastery's plant: the standard business chart has office, computer and
+ * vehicle accounts but none for a roaster, and a roaster is not office
+ * equipment. Added after the computer equipment pair, where Xero puts 730.
+ */
+function withPlant(entity, accounts) {
+  if (entity.suffix !== "KC") return accounts;
+  const at = accounts.findIndex((a) => a.code === "721KC");
+  if (at < 0) throw new Error("no 721KC to put the plant accounts after");
+  return [
+    ...accounts.slice(0, at + 1),
+    { code: "730KC", name: "Plant and Equipment", type: "Fixed Asset", taxCode: "15% GST on Expenses", description: "Machinery the business owns and uses to make what it sells" },
+    { code: "731KC", name: "Less Accumulated Depreciation on Plant and Equipment", type: "Fixed Asset", taxCode: "No GST", description: "The total amount of plant cost that has been consumed by the business (based on the useful life)" },
+    ...accounts.slice(at + 1),
+  ];
+}
 
 /**
  * Each account the demo's decisions are written against, by its plain demo

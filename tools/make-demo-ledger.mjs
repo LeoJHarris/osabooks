@@ -16,7 +16,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseChartOfAccounts } from "../packages/core/dist/chart.js";
+import { parseChartOfAccounts, suggestDetailType } from "../packages/core/dist/chart.js";
 import { parseFixedAssets } from "../packages/core/dist/assets.js";
 import { parseXeroInvoices } from "../packages/core/dist/invoices.js";
 import { chartRows, coding } from "./demo-accounts.mjs";
@@ -53,24 +53,30 @@ const ENTITY_META = {
 
 const q = (v) => `"${String(v).replaceAll('"', '""')}"`;
 const chartCsv = [
-  "*Code,*Name,*Type,*Tax Code,Description,Dashboard,Expense Claims,Enable Payments,Entity,GST Treatment,Entity Owners,Entity Kind",
+  "*Code,*Name,*Type,*Tax Code,Description,Dashboard,Expense Claims,Enable Payments,Entity,GST Treatment,Entity Owners,Entity Kind,Detail Type",
   ...chartRows.map(([code, name, type, tax, desc, entity, treatment]) =>
     [code, name, type, tax, desc, "", "", "", entity, treatment,
      ENTITY_META[entity]?.owners ?? "",
      ENTITY_META[entity]?.kind ?? "business",
+     // Each account's sub-type, so the demo does not open on a Books check
+     // asking a visitor to confirm 26 of them.
+     suggestDetailType({ code, name, type }),
     ].map(q).join(","),
   ),
 ].join("\n") + "\n";
 writeFileSync(join(out, "chart-of-accounts.csv"), chartCsv);
 
 // ---------------------------------------------------------------------------
-// Fixed assets, so the depreciation schedule has something to say.
+// Fixed assets, so the depreciation schedule has something to say. The rates
+// are Inland Revenue's (IR265): a roaster 13% DV (food processing), a van
+// 20% DV (light vans are not motor cars, so not 30%), computers 40% SL. The
+// roaster and the sealer are plant, held in 730KC, not office equipment.
 // ---------------------------------------------------------------------------
 const assetsCsv = [
   "*AssetName,*AssetNumber,AssetStatus,PurchaseDate,PurchasePrice,AssetType,Description,TrackingCategory1,TrackingOption1,TrackingCategory2,TrackingOption2,SerialNumber,WarrantyExpiry,Book_DepreciationStartDate,Book_CostLimit,Book_ResidualValue,Book_DepreciationMethod,Book_AveragingMethod,Book_Rate,Book_EffectiveLife,Book_OpeningBookAccumulatedDepreciation,Book_BookValue,AccumulatedDepreciation,InvestmentBoost,DepreciationToDate,DisposalDate",
-  '"Probat 12kg shop roaster","FA-0001","Registered","12/04/2024","18500.00","Office Equipment","The main roaster","","","","","","","12/04/2024","","","Straight Line","Full Month","13","","0","0","2405.00","","",""',
-  '"Delivery van, 2019 Hiace","FA-0002","Registered","03/08/2024","24000.00","Motor Vehicle","","","","","","","","03/08/2024","","","Straight Line","Full Month","20","","0","0","3200.00","","",""',
-  '"Packaging sealer","FA-0003","Registered","19/09/2025","3200.00","Office Equipment","","","","","","","","19/09/2025","","","Straight Line","Full Month","20","","0","0","0","","",""',
+  '"Probat 12kg shop roaster","FA-0001","Registered","12/04/2024","18500.00","Plant and Equipment","The main roaster","","","","","","","12/04/2024","","","Diminishing Value","Full Month","13","","0","0","2405.00","","",""',
+  '"Delivery van, 2019 Hiace","FA-0002","Registered","03/08/2024","24000.00","Motor Vehicle","","","","","","","","03/08/2024","","","Diminishing Value","Full Month","20","","0","0","3200.00","","",""',
+  '"Packaging sealer","FA-0003","Registered","19/09/2025","3200.00","Plant and Equipment","","","","","","","","19/09/2025","","","Straight Line","Full Month","20","","0","0","0","","",""',
   '"Laptop","FA-0004","Registered","05/02/2026","2400.00","Computer Equipment","Office laptop","","","","","","","05/02/2026","","","Straight Line","Full Month","40","","0","0","0","","",""',
 ].join("\n") + "\n";
 writeFileSync(join(out, "assets.csv"), assetsCsv);
@@ -265,8 +271,8 @@ const openingBalances = {
   source: "Last year's financial statements",
   accounts: {
     [TRADING]: cents(18000),
-    "710KC": cents(18500),
-    "711KC": -cents(2405),
+    "730KC": cents(18500),
+    "731KC": -cents(2405),
     "740KC": cents(24000),
     // INV-1001, raised in March and paid in April.
     "610KC": cents(1265),
@@ -370,7 +376,7 @@ const ir3Details = [
 const exampleAiSuggestions = [
   {
     id: one((t) => t.date === "2025-04-17" && t.otherParty === "Espresso Supply NZ", "grinder").id,
-    code: "710KC",
+    code: "730KC",
     confidence: 0.74,
     because: "A coffee grinder at $2,500 before GST is equipment the roastery will use for years: an asset, not a cost.",
     caution: "Over $1,000, so it is depreciated rather than written off. Add it to the fixed asset register.",
@@ -401,7 +407,7 @@ const manualJournals = [
     "narration": "Packaging sealer (FA-0003) paid for by the director personally, added to the director's loan",
     "lines": [
       {
-        "code": "Office Equipment - 710KC",
+        "code": "Plant and Equipment - 730KC",
         "amount": 368000,
         "description": "Packaging sealer",
         "gst": "INPUT2"
@@ -435,6 +441,7 @@ const manualJournals = [
 
 const ledger = {
   version: 1,
+  settings: { invoiceDueDays: 30 },
   legitimateDuplicates: [],
   transactions,
   overrides,

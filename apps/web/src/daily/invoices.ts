@@ -28,8 +28,7 @@ import {
   proposalState,
   reclassify,
   stockAccounts,
-  stockTracked,
-} from "../books.js";
+  stockTracked, stockShortRefusal, inChosenEntity, chosenEntityName } from "../books.js";
 import { combobox } from "../combobox.js";
 import { renderRecurring } from "./recurring.js";
 import type { Combobox } from "../combobox.js";
@@ -426,13 +425,26 @@ function receiptAccounts(): { value: string; label: string }[] {
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** A Cash on hand account, added to the chart for takings to sit in. */
-async function addCashOnHand(): Promise<string> {
-  const taken = new Set(state.chart.map((a) => a.code.trim()));
+/**
+ * A Cash on hand account, added to the chart for takings to sit in: the
+ * sale's entity's, with its code ending (090KC), so its lines are posted
+ * with that entity frozen on them (P9). Made with a plain code and no owner,
+ * its line was posted with no entity at all (F33).
+ */
+async function addCashOnHand(entityId: string | undefined): Promise<string> {
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const owner =
+    model.entities.find((e) => e.id === entityId) ?? (model.entities.length === 1 ? model.entities[0] : undefined);
+  if (owner === undefined && model.entities.length > 1) {
+    await tellOnPage("Choose whose sale this is at the top of the page first, so the cash account is that entity's.");
+    return "";
+  }
+  const ending = owner?.codeSuffix ?? "";
+  const taken = new Set(state.chart.map((a) => a.code.trim().toUpperCase()));
   let code = "";
   for (let n = 90; n < 100 && code === ""; n += 1) {
-    const candidate = String(n).padStart(3, "0");
-    if (!taken.has(candidate)) code = candidate;
+    const candidate = `${String(n).padStart(3, "0")}${ending}`;
+    if (!taken.has(candidate.toUpperCase())) code = candidate;
   }
   const account: Account = {
     code,
@@ -444,8 +456,14 @@ async function addCashOnHand(): Promise<string> {
   };
   const chart = [...state.chart, account];
   state.chart = chart;
-  state.ledger = { ...state.ledger, chart };
-  state.persistent = await savePart(state.ledger, "chart");
+  if (owner !== undefined && model.entities.length > 0) {
+    const entities = { ...model, accounts: { ...model.accounts, [accountEntityKey(account)]: owner.id } };
+    state.ledger = { ...state.ledger, chart, entities };
+    state.persistent = await savePart(state.ledger, "chart", "entities");
+  } else {
+    state.ledger = { ...state.ledger, chart };
+    state.persistent = await savePart(state.ledger, "chart");
+  }
   await record("chart", `${code} Cash on hand added, for sales receipts`, null, account, `${code}|Cash on hand`);
   return code === "" ? account.name : `${account.name} - ${code}`;
 }
@@ -972,7 +990,7 @@ export function renderInvoiceEditor(): void {
     }
     into.addEventListener("change", () => {
       if (into.value !== "new") return;
-      void addCashOnHand().then((made) => fillInto(made));
+      void addCashOnHand(draft.entityId ?? (state.entityFilter !== "" ? state.entityFilter : undefined)).then((made) => fillInto(made));
     });
     field(
       "Paid into",
@@ -1273,7 +1291,9 @@ export function renderInvoiceEditor(): void {
         }
       }
       if (warnings.length > 0) {
-        stockWarn.textContent = `Low stock warning: ${warnings.join("; ")}.`;
+        stockWarn.textContent =
+          `Not enough on hand: ${warnings.join("; ")}. A draft can be saved; approving it is refused ` +
+          "until the stock is in (a bill, or opening stock on Products and services).";
         stockWarn.hidden = false;
       } else {
         stockWarn.hidden = true;
@@ -1927,6 +1947,17 @@ async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promi
     await tellOnPage(`Give the ${noun} a number.`);
     return;
   }
+  // Who it is for, and something on it: asked of a quote as of an invoice. A
+  // quote with neither was saved from an untouched form (F36).
+  const what = isEstimate(built) ? quoteWord().toLowerCase() : noun;
+  if (built.kind === "sales" && built.contact.trim() === "") {
+    await tellOnPage(`Who is the ${what} for? Choose or type the customer.`);
+    return;
+  }
+  if (!built.lines.some((l) => l.gross !== 0 || l.description.trim() !== "")) {
+    await tellOnPage(`The ${what} has nothing on it. Add a line.`);
+    return;
+  }
   const unreadable = unreadableAmounts();
   if (unreadable.length > 0) {
     await tellOnPage(`"${unreadable[0]}" is not an amount. Correct it, and save the ${noun} again.`);
@@ -1995,6 +2026,13 @@ async function saveInvoice(built: Invoice, existing: Invoice | undefined): Promi
   const at = existing ? invoices.indexOf(existing) : -1;
   if (at >= 0) invoices[at] = built;
   else invoices.push(built);
+  // Selling stock not on hand is refused, as Xero does (F35): for a sale, an
+  // edit that moves one earlier, or a bill changed so less comes in.
+  const short = stockShortRefusal(invoices);
+  if (short !== null) {
+    await tellOnPage(short);
+    return;
+  }
 
   // Held only once validation passes, so a refused save's redraw keeps the form
   // without leaking cancelled drafts into the next new document.
@@ -2104,13 +2142,19 @@ export async function voidDocument(doc: Invoice, options: { ask: boolean; why?: 
     );
     return false;
   }
+  const after: Invoice = { ...doc, status: "Voided" };
+  const before = state.ledger.invoices ?? [];
+  // A bill voided takes its stock back out: refused if what it brought in is sold.
+  const short = stockShortRefusal(before.map((i) => (documentKey(i) === documentKey(doc) ? after : i)));
+  if (short !== null) {
+    await tellOnPage(short);
+    return false;
+  }
   if (options.ask && !(await askOnPage(`Void ${doc.number}? It comes out of the books and stays listed, marked Voided. The change log can undo it.`))) {
     return false;
   }
   await closePayLink(doc);
-  const after: Invoice = { ...doc, status: "Voided" };
   if (after.payLink !== undefined && after.payLink.paidAt === undefined) delete after.payLink;
-  const before = state.ledger.invoices ?? [];
   state.ledger = { ...state.ledger, invoices: before.map((i) => (documentKey(i) === documentKey(doc) ? after : i)) };
   state.persistent = await savePart(state.ledger, "invoices");
   await record(
@@ -2130,6 +2174,11 @@ export async function voidDocument(doc: Invoice, options: { ask: boolean; why?: 
 async function deleteInvoice(invoice: Invoice): Promise<void> {
   // By key: deleting a bill took the sale of the same number with it.
   const invoices = (state.ledger.invoices ?? []).filter((i) => documentKey(i) !== documentKey(invoice));
+  const short = stockShortRefusal(invoices);
+  if (short !== null) {
+    await tellOnPage(short);
+    return;
+  }
   state.ledger = { ...state.ledger, invoices };
   state.persistent = await savePart(state.ledger, "invoices");
   await record(
@@ -2315,6 +2364,11 @@ function editInvoiceCell(invoice: Invoice): HTMLTableCellElement {
           const number = suggestInvoiceNumber("sales");
           const made: Invoice = { ...invoice, number, status: "Awaiting Payment", outstanding: invoice.total - invoice.paid };
           const all = (state.ledger.invoices ?? []).map((i) => (i === invoice ? made : i));
+          const short = stockShortRefusal(all);
+          if (short !== null) {
+            await tellOnPage(short);
+            return;
+          }
           state.ledger = { ...state.ledger, invoices: all };
           state.persistent = await savePart(state.ledger, "invoices");
           await record("invoice", `${invoice.number} made invoice ${number} — ${invoice.contact}`, invoice, made, number);
@@ -2565,12 +2619,7 @@ export function renderInvoices(): void {
   // And with an entity chosen at the top, that entity's only, as Bills and the
   // aged reports have it: by the invoice's own entity, or its lines' accounts.
   const model = state.ledger.entities ?? emptyEntityModel();
-  const inEntity = (invoice: Invoice): boolean =>
-    state.entityFilter === "" ||
-    (invoice.entityId !== undefined
-      ? invoice.entityId === state.entityFilter
-      : invoice.lines.some((l) => model.accounts[l.accountCode.trim()] === state.entityFilter));
-  const shows = (invoice: Invoice): boolean => (!billsAvailable() || invoice.kind === "sales") && inEntity(invoice);
+  const shows = (invoice: Invoice): boolean => (!billsAvailable() || invoice.kind === "sales") && inChosenEntity(invoice);
   // Invoices that belong to no entity at all are seen only under All entities: said, not hidden.
   if (state.entityFilter !== "") {
     // Of those in play: one settled before the books start is not shown under
@@ -2604,6 +2653,21 @@ export function renderInvoices(): void {
           `the opening aged list does not have ${settledBefore === 1 ? "it" : "them"} as still owing.`,
       ),
     );
+  }
+  // With an entity chosen, said as that entity's, and how many the others hold.
+  const otherEntities =
+    state.entityFilter === ""
+      ? 0
+      : invoicesInPlay().filter((i) => (!billsAvailable() || i.kind === "sales") && !inChosenEntity(i)).length;
+  if (invoices.length === 0 && otherEntities > 0) {
+    body.append(
+      note(
+        `No invoices for ${chosenEntityName() || "the entity chosen"}. Choose All entities at the top to see ` +
+          `the other ${otherEntities}.`,
+      ),
+    );
+    customerPrepaymentsSection(body, new Map());
+    return;
   }
   if (invoices.length === 0) {
     body.append(
@@ -3402,7 +3466,7 @@ export async function keepAsCustomerCredit(t: Transaction, contact: string, sett
     code = free;
   }
   const overrides = state.ledger.overrides ?? {};
-  const label = canonicalCodeFor(code, knownCodes(state.rules, overrides)) ?? code;
+  const label = canonicalCodeFor(code, knownCodes(state.rules, overrides)) ?? accountLabelOf(code);
   const id = splitPartId(t.id, index);
   const nextParts: SplitPart[] = parts.map((p, i) =>
     i === index
@@ -3468,6 +3532,11 @@ function depositFitsInvoice(p: CustomerPrepayment, invoice: Invoice): boolean {
   if (mine === undefined) return true;
   const theirs = documentEntityOf(invoice);
   return theirs === undefined || theirs === mine;
+}
+
+/** Whether an invoice is to the customer who paid the deposit. */
+function depositIsTheirs(p: CustomerPrepayment, invoice: Invoice): boolean {
+  return whoKey(invoice) === contactKey(p.contact);
 }
 
 /** Money received that is free to record as a deposit: in, unsettled, not yet coded by a person. */
@@ -3542,7 +3611,13 @@ function customerPrepaymentsSection(
 
   if (list.length === 0) {
     if (!addingPrepayment) {
-      section.append(note("No customer deposits recorded. Use + Record Deposit on the bank line a deposit arrived on, then use it on the invoice when you raise one."));
+      section.append(
+        note(
+          all.length > 0
+            ? `No customer deposits for ${chosenEntityName() || "the entity chosen"}. Choose All entities at the top to see the other ${all.length}.`
+            : "No customer deposits recorded. Use + Record Deposit on the bank line a deposit arrived on, then use it on the invoice when you raise one.",
+        ),
+      );
     }
     body.append(section);
     return;
@@ -3608,14 +3683,22 @@ function customerPrepaymentsSection(
     } else if (rem > 0 && openSales.some((b) => depositFitsInvoice(p, b.invoice))) {
       const sel = document.createElement("select");
       const fits = openSales.filter((b) => depositFitsInvoice(p, b.invoice));
-      const sameCustomer = fits.filter(
-        (b) => whoKey(b.invoice) === contactKey(p.contact),
-      );
-      for (const b of sameCustomer.length > 0 ? sameCustomer : fits) {
+      // The customer's own invoices first; another's are offered apart, and
+      // asked about, since using it there leaves both accounts wrong (F22).
+      const sameCustomer = fits.filter((b) => depositIsTheirs(p, b.invoice));
+      const others = fits.filter((b) => !depositIsTheirs(p, b.invoice));
+      const option = (b: (typeof fits)[number]): HTMLOptionElement => {
         const opt = document.createElement("option");
         opt.value = documentKey(b.invoice);
         opt.textContent = `${b.invoice.number} — ${b.invoice.contact} (${booksMoney(b.remaining)} owing)`;
-        sel.append(opt);
+        return opt;
+      };
+      sel.append(...sameCustomer.map(option));
+      if (others.length > 0) {
+        const group = document.createElement("optgroup");
+        group.label = `Not ${p.contact}'s`;
+        group.append(...others.map(option));
+        sel.append(group);
       }
       const applyBtn = document.createElement("button");
       applyBtn.type = "button";
@@ -3798,7 +3881,7 @@ function depositForm(list: readonly CustomerPrepayment[]): HTMLElement {
     const before = overrides[t.id] ?? null;
     const coded = {
       ...(before ?? {}),
-      code: canonicalCodeFor(code, knownCodes(state.rules, overrides)) ?? code,
+      code: canonicalCodeFor(code, knownCodes(state.rules, overrides)) ?? accountLabelOf(code),
       contact: who,
       treatment: (taxable ? "standard" : "out-of-scope") as GstTreatment,
       side: (taxable ? "sales" : "none") as GstSide,
@@ -3850,6 +3933,18 @@ async function useDeposit(
   if (target === undefined || before === undefined || p.liabilityAccount === undefined) return;
   if (!depositFitsInvoice(p, before)) {
     await tellOnPage(`${before.number} is another entity's invoice. A deposit pays only invoices of the entity whose bank it arrived in.`);
+    return;
+  }
+  if (
+    !depositIsTheirs(p, before) &&
+    !(await askOnPage(
+      `This deposit came from ${p.contact}, and ${before.number} is ${before.contact}'s. Used on it, ${before.contact}'s ` +
+        `invoice shows paid by money ${before.contact} never sent, and ${p.contact}'s deposit is that much less. ` +
+        "Use it there only if they asked for that.",
+      `Use it on ${before.contact}'s invoice`,
+      "Go back",
+    ))
+  ) {
     return;
   }
   let payment: OutsidePayment;

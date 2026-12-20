@@ -1283,6 +1283,11 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
             });
             return;
           }
+          if (result.locked) {
+            // As the hosted books answer 42501: refused, nothing written.
+            send(response, 423, { error: result.locked, current: result.current });
+            return;
+          }
           // Somebody else moved it. Hand back what is actually there rather
           // than an error the page can only guess at.
           send(response, 409, { error: "version conflict", current: result.conflict });

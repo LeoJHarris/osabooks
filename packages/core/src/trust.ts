@@ -924,7 +924,14 @@ export function trustStatements(options: {
 
   return {
     profit: profit as Cents,
-    taxAdjustments: (options.sheet.box.totalIncome - profit) as Cents,
+    // What takes the accounting profit to taxable income: 19B less the
+    // trustee's expenses (21) and losses claimed (22B), less the profit.
+    // 19B alone left box 21 out, so every trust with trustee expenses
+    // overstated its adjustments by them (F43).
+    taxAdjustments: (options.sheet.box.totalIncome -
+      options.sheet.box.expenses -
+      options.sheet.box.lossClaimed -
+      profit) as Cents,
     assets: {
       associated: a.associated as Cents,
       land: a.land as Cents,

@@ -24,7 +24,7 @@ import type {
 import { currentSession } from "./cloud.js";
 import { canonicalSourceRef, upgradeSourceRefs } from "./source-refs.js";
 import { state } from "./state.js";
-import { partChanged } from "./store.js";
+import { backendKind, partChanged } from "./store.js";
 import type { StoredLedger } from "./store.js";
 
 /**
@@ -38,6 +38,18 @@ import type { StoredLedger } from "./store.js";
  * - No-op on legacy unmigrated books (`posted.migratedAt === undefined`) so
  *   existing books remain unaffected until migrated with 0-cent parity.
  */
+
+/**
+ * Who a posting is recorded as by (P12): the name given in these books, else
+ * the signed-in account, else where it was posted. Folder books with no name
+ * set posted with no one at all (F4); "this computer" is at least true, and
+ * says a name was never given.
+ */
+export function postingAuthor(): string {
+  const named = state.who.trim() || currentSession()?.email?.trim() || "";
+  if (named !== "") return named;
+  return backendKind() === "folder" ? "OsaBooks on this computer (no name set)" : "this browser (no name set)";
+}
 
 export function isPersistedGl(ledger: StoredLedger): boolean {
   return ledger.posted?.migratedAt !== undefined;
@@ -109,7 +121,7 @@ export function syncSourceToPosted(
   const combined = [...journals, ...companions];
   const accountMeta = buildAccountMeta(ledger);
   const postedAt = new Date().toISOString();
-  const postedBy = state.who.trim() || currentSession()?.email?.trim() || "";
+  const postedBy = postingAuthor();
   // What is posted for this record now: under its name, any older name, and
   // the money between entities that went with each.
   const refs = [sourceRef, ...(options.legacyRefs ?? [])];
@@ -154,7 +166,7 @@ export function syncSourceToPosted(
     if (activeIds.length === 0) return { ledger, created: [], reversals: [] };
     const rev = reverseEntries(posted, activeIds, {
       postedAt,
-      ...(postedBy !== "" ? { postedBy } : {}),
+      postedBy,
       reason: options.reason ?? `Removed ${sourceRef}`,
       ...(ledger.lockDates !== undefined ? { locks: ledger.lockDates } : {}),
       ...(options.watermarks !== undefined ? { watermarks: options.watermarks } : {}),
@@ -176,7 +188,7 @@ export function syncSourceToPosted(
     const newGroup = keptGroup ?? (change.post.length > 1 ? groupId : undefined);
     const res = reverseAndRepost(posted, change.reverse.map((e) => e.id), post, {
       postedAt,
-      ...(postedBy !== "" ? { postedBy } : {}),
+      postedBy,
       reason: options.reason ?? `Updated ${sourceRef}`,
       expandGroup: false,
       ...(ledger.lockDates !== undefined ? { locks: ledger.lockDates } : {}),
@@ -189,7 +201,7 @@ export function syncSourceToPosted(
   } else {
     const res = commitEntries(posted, drafts, {
       postedAt,
-      ...(postedBy !== "" ? { postedBy } : {}),
+      postedBy,
       ...(groupId !== undefined ? { groupId } : {}),
       ...(ledger.lockDates !== undefined ? { locks: ledger.lockDates } : {}),
       ...(options.watermarks !== undefined ? { watermarks: options.watermarks } : {}),

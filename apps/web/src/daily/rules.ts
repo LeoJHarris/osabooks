@@ -6,7 +6,7 @@ import type { RuleDraft } from "../rules-editor.js";
 import { describeRules, mergeRules } from "../rules-ui.js";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
-import { saveRulesArchive } from "../store.js";
+import { saveRulesArchive, backendKind } from "../store.js";
 import { askOnPage, download, note } from "../ui.js";
 import { combobox } from "../combobox.js";
 import { knownCodes } from "../reconcile.js";
@@ -38,6 +38,24 @@ function deadRules(rules: readonly CategoryRule[]): Set<number> {
   }
   deadCache = { rules, transactions, dead };
   return dead;
+}
+
+/**
+ * What a rule looks for, in words: its keyword, and each narrower condition.
+ * A rule from Xero that matches only on the other party's bank account has no
+ * keyword, and the list showed it blank, as if it matched everything (F11).
+ */
+function matchSaid(rule: CategoryRule): string {
+  const where = rule.where ?? {};
+  const said = [
+    rule.keyword ?? "",
+    where.otherParty ? `payee has "${where.otherParty}"` : "",
+    where.particulars ? `particulars has "${where.particulars}"` : "",
+    where.code ? `bank code has "${where.code}"` : "",
+    where.reference ? `reference has "${where.reference}"` : "",
+    where.otherPartyAccount ? `paid to/from ${where.otherPartyAccount}` : "",
+  ].filter((part) => part.trim() !== "");
+  return said.join(" + ");
 }
 
 /**
@@ -199,7 +217,7 @@ export function renderRules(): void {
     .map((rule, index) => ({ rule, index }))
     .filter(({ rule }) =>
       matches(
-        `${rule.keyword ?? ""} ${rule.code} ${rule.account ?? ""} ${rule.contact ?? ""} ${rule.note ?? ""} ${rule.description ?? ""}`,
+        `${matchSaid(rule)} ${rule.code} ${rule.account ?? ""} ${rule.contact ?? ""} ${rule.note ?? ""} ${rule.description ?? ""}`,
       ),
     )
     .sort((a, b) => (b.rule.priority ?? 0) - (a.rule.priority ?? 0) || a.index - b.index);
@@ -216,7 +234,10 @@ export function renderRules(): void {
     (dead.size > 0
       ? `${dead.size} match no line in these books — marked below. `
       : "") +
-    "Changes are kept in this browser as you make them.";
+    // Folder and online books keep the rules with the books (F24).
+    (backendKind() === "folder" || backendKind() === "cloud"
+      ? "Changes are kept with these books as you make them."
+      : "Changes are kept in this browser as you make them.");
 
   const addButton = document.createElement("button");
   addButton.type = "button";
@@ -262,7 +283,7 @@ export function renderRules(): void {
     const tr = document.createElement("tr");
     const cells = [
       String(rule.priority ?? 0),
-      rule.keyword ?? "",
+      matchSaid(rule),
       rule.account ?? "",
       rule.code,
       rule.contact ?? "",
@@ -446,12 +467,31 @@ function ruleEditor(draft: RuleDraft, saveLabel: string): HTMLElement {
   save.className = "primary";
   save.textContent = saveLabel;
   save.addEventListener("click", () => {
-    const found = validateDraft(draft);
-    if (found.length > 0) {
-      problems.textContent = found.map((p) => p.message).join(" ");
-      return;
-    }
-    commitRule(draft);
+    void (async () => {
+      const found = validateDraft(draft);
+      if (found.length > 0) {
+        problems.textContent = found.map((p) => p.message).join(" ");
+        return;
+      }
+      // A rule looking for exactly what another does: only one of them ever
+      // codes a line, so the other is dead weight nobody sees (F23).
+      const twin = sameMatchAs(draft);
+      if (twin !== null) {
+        const { rule, index } = twin;
+        const edit = await askOnPage(
+          `Rule ${index + 1} already looks for ${matchSaid(rule) || "every line"} and codes it to ${rule.code}, ` +
+            `at priority ${rule.priority ?? 0}. Two rules for the same lines leave one that never codes anything.`,
+          "Edit that rule instead",
+          "Save this one as well",
+        );
+        if (edit) {
+          state.ruleDraft = toDraft(rule, index);
+          redraw("rules");
+          return;
+        }
+      }
+      commitRule(draft);
+    })();
   });
 
   const cancel = document.createElement("button");
@@ -469,6 +509,18 @@ function ruleEditor(draft: RuleDraft, saveLabel: string): HTMLElement {
   refresh();
   wrap.append(impact, problems, buttons);
   return wrap;
+}
+
+/** Another rule that looks for the same lines as this draft, if there is one. */
+function sameMatchAs(draft: RuleDraft): { rule: CategoryRule; index: number } | null {
+  const file = state.rules as RuleFileShape | undefined;
+  const mine = fromDraft(draft);
+  const key = (r: CategoryRule): string =>
+    JSON.stringify([matchSaid(r).toLowerCase(), r.account ?? "", r.sign ?? "", r.minAmount ?? null, r.maxAmount ?? null]);
+  const wanted = key(mine);
+  const rules = file?.rules ?? [];
+  const index = rules.findIndex((r, i) => i !== draft.index && key(r) === wanted);
+  return index < 0 ? null : { rule: rules[index]!, index };
 }
 
 /** Put an edited or new rule back into the set, in memory only. */

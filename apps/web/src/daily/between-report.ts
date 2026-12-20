@@ -97,7 +97,10 @@ export function renderBetweenReport(body: HTMLElement, year: number): void {
     );
   }
 
-  // Each account's movement in the year and its balance at the end.
+  // Each account's movement in the year, and to the year end, from these
+  // journals only: what went through another entity's account. A current
+  // account holds more than that, so its column was read as its balance and
+  // said a shareholder owed the company what the company owed them (F45).
   const moved = new Map<string, number>();
   const closing = new Map<string, number>();
   for (const journal of journals) {
@@ -111,7 +114,9 @@ export function renderBetweenReport(body: HTMLElement, year: number): void {
   const table = document.createElement("table");
   table.className = "report-table";
   const head = document.createElement("thead");
-  head.innerHTML = `<tr><th>Entity and account</th><th>This year</th><th>At ${taxYearEndSaid(year)}</th></tr>`;
+  head.innerHTML =
+    "<tr><th>Entity and account</th><th>Through other entities' accounts, this year</th>" +
+    `<th>Through other entities' accounts, to ${taxYearEndSaid(year)}</th></tr>`;
   const tbody = document.createElement("tbody");
   // Credits shown as positive: money put in, owed to somebody.
   for (const entity of model.entities) {
@@ -139,8 +144,9 @@ export function renderBetweenReport(body: HTMLElement, year: number): void {
   body.append(wrap);
   body.append(
     note(
-      "Positive is money put in, or owed to somebody; in brackets, money taken out, or owed by them. A current " +
-        "account is a loan between a company and its owner.",
+      "Only what went through another entity's bank account. Positive is money put in, or owed to somebody; in " +
+        "brackets, money taken out, or owed by them. A current account is a loan between a company and its owner; " +
+        "its balance, with everything else in it, is under Still to be paid above and on the balance sheet.",
     ),
   );
 

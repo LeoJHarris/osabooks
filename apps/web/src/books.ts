@@ -1,6 +1,7 @@
 import { isCostOfSalesType, canonicalType, invoiceTaxShares, isProfitAndLossType, matchPayoutTransfers } from "@nzosa/core";
+import { newStockShortfalls, stockShortfalls } from "@nzosa/core";
 import { redraw, showPage } from "./app.js";
-import { filedByPeriod, filedKey, sameRegistration,
+import { filedByPeriod, filedKey, filedReturnIsFor, reportsNetOfGst, sameFiler, type ReturnsOf,
   betweenEntityJournals,
   lineOwners,
   isSeparatePerson,
@@ -45,7 +46,7 @@ import { activeEntries, documentRevaluationJournals, entriesForSource, isForeign
 import type { PostedWatermarks } from "@nzosa/core";
 import type { DocumentPayment } from "@nzosa/core";
 import type { StoredLedger } from "./store.js";
-import { LockedChange, resetLockBaseline } from "./lock.js";
+import { LockedChange, MissingRateChange, resetLockBaseline } from "./lock.js";
 import { canonicalSourceRef, isPersistedGl, syncSourceToPosted } from "./posted-gl.js";
 import { applyModules } from "./modules.js";
 import { chosenStartDate } from "./migrate/onboarding-state.js";
@@ -1138,6 +1139,7 @@ function varianceKey(): unknown[] {
     led.splits,
     led.transfers,
     led.entities,
+    led.posted,
     led.invoiceMatches,
     led.varianceNotes,
     led.journals,
@@ -1160,7 +1162,10 @@ export function recomputeVariance(): void {
     state.varianceRows = [];
     return;
   }
-  state.varianceRows = buildRows(filedByPeriod(state.filed), varianceInput());
+  // Confirmed lines only, as the GST return, the GST account and the returns
+  // listed to mark as filed are worked (P8): a filed return is set against what
+  // these books would have filed, so a line still unconfirmed is no difference.
+  state.varianceRows = buildRows(filedByPeriod(state.filed), confirmedVarianceInput().input);
 }
 
 /**
@@ -1488,6 +1493,27 @@ function settlementOf(transactionId: string): Settlement | undefined {
   };
 }
 
+/** How many entities in these books file GST returns of their own. */
+export function gstEntityCount(): number {
+  // Counted generously: one too many only keeps an older, unattributed
+  // record from being shown as an entity's; one too few would show it as two.
+  return (state.ledger.entities?.entities ?? []).filter((e) => reportsNetOfGst(e)).length;
+}
+
+/**
+ * The filed returns that are `who`'s: an entity's (its id and GST number),
+ * or every one when `who` is empty, as the books as a whole.
+ */
+export function filedReturnsOf(who: ReturnsOf): FiledReturn[] {
+  const n = gstEntityCount();
+  return state.filed.filter((f) => filedReturnIsFor(f, who, n));
+}
+
+/** An entity as the one whose returns are wanted. */
+export function returnsOfEntity(entity: { id: string; gstNumber?: string | undefined } | undefined): ReturnsOf {
+  return entity === undefined ? {} : { entityId: entity.id, gstNumber: entity.gstNumber?.trim() || undefined };
+}
+
 /**
  * Keep a filed return with the books, replacing any held for the same period.
  *
@@ -1495,17 +1521,33 @@ function settlementOf(transactionId: string): Settlement | undefined {
  * return marked as filed from either is kept the same way and compared the same
  * way afterwards.
  */
-export async function recordFiledReturn(one: FiledReturn): Promise<void> {
+export async function recordFiledReturn(one: FiledReturn, replaces?: FiledReturn): Promise<void> {
   // The same registration however it was written: a co-owner's return marked
   // as filed under their GST number replaces the one myIR's file named by its
-  // account, and leaves the other owner's alone.
-  const kept = state.filed.filter((f) => !(f.periodEnd === one.periodEnd && sameRegistration(f.registration, one.registration)));
+  // account, and leaves the other owner's alone. `replaces` is a record this
+  // one is instead of, under another key (an older one now said to be an
+  // entity's).
+  const before = state.filed;
+  const was =
+    replaces ?? before.find((f) => f.periodEnd === one.periodEnd && sameFiler(f, one)) ?? null;
+  const kept = before.filter((f) => f !== replaces && !(f.periodEnd === one.periodEnd && sameFiler(f, one)));
   const byPeriod = new Map(kept.map((f) => [filedKey(f), f]));
   byPeriod.set(filedKey(one), one);
   state.filed = [...byPeriod.values()].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
   state.ledger = { ...state.ledger, filedReturns: state.filed };
   state.persistent = await save(state.ledger);
   recomputeVariance();
+  // On History, with Undo, only once it is kept: a save refused records nothing.
+  if (state.persistent) {
+    const who = one.registration ?? (one.entityId !== undefined ? state.ledger.entities?.entities.find((e) => e.id === one.entityId)?.name : undefined);
+    await record(
+      "filedReturn",
+      `GST return to ${one.periodEnd}${who !== undefined && who !== "" ? ` (${who})` : ""} marked as filed`,
+      was,
+      one,
+      filedKey(one),
+    );
+  }
 }
 
 /**
@@ -1676,10 +1718,13 @@ function claimCarriesGst(): CarriesGst {
  * Bank lines and split parts, from the same assignments the balances use.
  * Payments outside the bank are on the documents themselves.
  */
-export function datedInvoicePayments(): DatedPayment[] {
+export function datedInvoicePayments(options: { postedOnly?: boolean } = {}): DatedPayment[] {
   const byId = new Map(state.ledger.transactions.map((t) => [t.id, t]));
   const out: DatedPayment[] = [];
   for (const [id, document] of invoiceAssignments()) {
+    // Posted only: a receipt matched by a suggestion nobody has confirmed has
+    // no journal, so in the ledger the document is still owing.
+    if (options.postedOnly === true && !isPostedBankLine(bankLineOf(id))) continue;
     const colon = id.lastIndexOf(":");
     const direct = byId.get(id);
     if (direct !== undefined) {
@@ -2939,13 +2984,38 @@ export function openingStockAccount(): { code: string; name: string } | undefine
   return found === undefined ? undefined : { code: found.code.trim(), name: found.name };
 }
 
+/**
+ * Whether a document is the chosen entity's, with one chosen at the top: by
+ * its own entity, or its lines' accounts. Every list of invoices narrows by
+ * this, so a page and its pickers agree (F34).
+ */
+export function inChosenEntity(invoice: Invoice): boolean {
+  if (state.entityFilter === "") return true;
+  const model = state.ledger.entities ?? emptyEntityModel();
+  return invoice.entityId !== undefined
+    ? invoice.entityId === state.entityFilter
+    : invoice.lines.some((l) => model.accounts[l.accountCode.trim()] === state.entityFilter);
+}
+
+/** The chosen entity's name, or "" with none chosen. */
+export function chosenEntityName(): string {
+  if (state.entityFilter === "") return "";
+  return (state.ledger.entities?.entities ?? []).find((e) => e.id === state.entityFilter)?.name ?? "";
+}
+
 /** Each stocked product's invoices and bills, as the stock tracking reads them. */
 export function stockTracked(
   adjustments: readonly StockAdjustment[] = state.ledger.stockAdjustments ?? [],
+  /** The invoices and bills to read, where not the books' own: a change being weighed. */
+  invoices?: readonly Invoice[],
 ): ReturnType<typeof trackStock> | null {
   const items = state.ledger.items ?? [];
   if (!items.some((i) => isTrackedItem(i))) return null;
-  const documents = invoicesInPlay()
+  const inPlay =
+    invoices === undefined
+      ? invoicesInPlay()
+      : documentsInPlay([...invoices], booksStartKnown() as IsoDate | undefined, state.ledger.openingDocuments ?? []);
+  const documents = inPlay
     .filter(isPosted)
     .map((i) => ({
       number: i.number,
@@ -2960,6 +3030,30 @@ export function stockTracked(
       })),
     }));
   return trackStock(items, documents, state.ledger.stockCounts ?? [], adjustments);
+}
+
+/**
+ * Why saving these invoices and bills in place of the books' own is refused,
+ * or null: when it would take a tracked product below nothing on hand, as
+ * Xero refuses, on any day from then on. Selling it before it is bought,
+ * deleting the bill that brought it in, or moving a sale earlier all count.
+ * A product already short is held to no worse.
+ */
+export function stockShortRefusal(next: readonly Invoice[]): string | null {
+  const before = stockTracked();
+  if (before === null) return null;
+  const after = stockTracked(undefined, next);
+  if (after === null) return null;
+  const items = state.ledger.items ?? [];
+  const made = newStockShortfalls(stockShortfalls(items, before.history), stockShortfalls(items, after.history));
+  if (made.length === 0) return null;
+  const said = made
+    .map((s) => `${s.name}: ${Math.round(s.onHand * 100) / 100} on hand on ${s.date}`)
+    .join("; ");
+  return (
+    `Not saved: this would leave less than nothing on hand (${said}). ` +
+    "Enter the bill that brings the stock in first, or record opening stock on Products and services."
+  );
 }
 
 /**
@@ -3802,21 +3896,35 @@ async function postRunOnce(journals: readonly PostedJournal[], reason: string, w
   let current = start;
   let posted = 0;
   let locked = 0;
+  const entryIds: string[] = [];
   for (const [ref, group] of byRef) {
     if (entriesForSource(current.posted!, ref).length > 0) continue;
     try {
       const res = syncSourceToPosted(current, ref, group, { companions: betweenJournalsFor, reason });
       current = res.ledger;
+      entryIds.push(...res.created.map((e) => e.id));
       if (res.created.length > 0) posted += group.length;
     } catch (error) {
       if (!(error instanceof PostedLedgerError)) throw error;
       locked += group.length;
     }
   }
+  const wasWatermarks = start.posted.watermarks;
   current = { ...current, posted: { ...current.posted!, watermarks } };
   partChanged("posted");
   state.ledger = current;
   state.persistent = await savePart(state.ledger, "posted");
+  // In History, to be seen and undone as one (F26). Undo reverses what it
+  // posted and puts the watermarks back.
+  if (entryIds.length > 0 && state.persistent) {
+    await record(
+      "postingRun",
+      `${reason}: ${posted} journal${posted === 1 ? "" : "s"} posted`,
+      wasWatermarks === undefined ? {} : { watermarks: wasWatermarks },
+      { entryIds },
+      reason,
+    );
+  }
   return { posted, locked };
 }
 
@@ -4367,7 +4475,7 @@ export function syncBankAndDocumentChangesToPosted(ledger: StoredLedger): Stored
         assertFxRatesPresent(foreignCurrencies, booksCurrency(), fxRates());
       } catch (fxErr) {
         state.ledger = prev;
-        throw new LockedChange((fxErr as Error).message);
+        throw new MissingRateChange((fxErr as Error).message);
       }
     }
 

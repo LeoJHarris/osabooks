@@ -47,12 +47,24 @@ function settingsKey(year: number): string {
   return [year, state.entityFilter, basis, gst, unadjusted].join("|");
 }
 
+/** "FY2026 so far" while the year runs; "FY2026" once it has ended. */
+function yearSaid(year: number, ended: boolean): string {
+  return ended ? `FY${year}` : `FY${year} so far`;
+}
+
 export function renderDashboardSummary(onOpenFull: () => void): HTMLElement | null {
   if (state.ledger.transactions.length === 0 && (state.ledger.invoices ?? []).length === 0) return null;
   const today = localToday();
-  const year = taxYearOf(today);
+  // The latest year with anything in it, not today's: a year just begun, or
+  // a demo whose trading is all last year, showed no sales and a loss (F18).
+  const latest = [
+    ...state.ledger.transactions.map((t) => t.date),
+    ...(state.ledger.invoices ?? []).map((i) => i.issued),
+  ].reduce((a, b) => (b > a && b <= today ? b : a), "");
+  const year = taxYearOf(latest === "" ? today : latest);
   const { from: yearFrom, to: yearTo } = reportRange(year);
   const asAt = today < yearTo ? today : yearTo;
+  const period = yearSaid(year, asAt === yearTo);
   const whole = currentReport({ from: yearFrom, to: asAt });
   if (whole === null) return null;
 
@@ -91,12 +103,12 @@ export function renderDashboardSummary(onOpenFull: () => void): HTMLElement | nu
       { label: "Bank balance", value: booksMoney(bankOn(asAt)), note: "Every bank account" },
       { label: "Owed to you", value: booksMoney(owedToYou.total), note: "Invoices not yet paid" },
       { label: "You owe", value: booksMoney(youOwe.total), note: "Bills not yet paid" },
-      { label: "Income", value: booksMoney(report.totalIncome), note: `FY${year} so far` },
-      { label: "Expenses", value: booksMoney(Math.abs(report.totalExpenses)), note: `FY${year} so far` },
+      { label: "Income", value: booksMoney(report.totalIncome), note: period },
+      { label: "Expenses", value: booksMoney(Math.abs(report.totalExpenses)), note: period },
       {
         label: report.netProfit >= 0 ? "Net profit" : "Net loss",
         value: booksMoney(report.netProfit),
-        note: `FY${year} so far`,
+        note: period,
         tone: report.netProfit >= 0 ? "good" : "warn",
       },
       ...(overdue > 0
@@ -274,6 +286,7 @@ function build(year: number): HTMLElement {
   const { from: yearFrom, to: yearEnd } = reportRange(year);
   const today = localToday();
   const asAt = today < yearEnd ? (today < yearFrom ? yearFrom : today) : yearEnd;
+  const period = yearSaid(year, asAt === yearEnd);
   const report = whole.report;
   const grouped = groupProfitAndLoss(report, reportLookups().classOf);
 
@@ -301,12 +314,12 @@ function build(year: number): HTMLElement {
       { label: "Bank balance", value: booksMoney(bankOn(asAt)), note: "Every bank account" },
       { label: "Owed to you", value: booksMoney(owedToYou.total), note: "Invoices not yet paid" },
       { label: "You owe", value: booksMoney(youOwe.total), note: "Bills not yet paid" },
-      { label: "Income", value: booksMoney(report.totalIncome), note: `FY${year} so far` },
-      { label: "Expenses", value: booksMoney(Math.abs(report.totalExpenses)), note: `FY${year} so far` },
+      { label: "Income", value: booksMoney(report.totalIncome), note: period },
+      { label: "Expenses", value: booksMoney(Math.abs(report.totalExpenses)), note: period },
       {
         label: report.netProfit >= 0 ? "Net profit" : "Net loss",
         value: booksMoney(report.netProfit),
-        note: `FY${year} so far`,
+        note: period,
         tone: report.netProfit >= 0 ? "good" : "warn",
       },
       {
@@ -364,7 +377,7 @@ function build(year: number): HTMLElement {
 
   const pairThree = document.createElement("div");
   pairThree.className = "dashboard-pair";
-  pairThree.append(panel(`Profit and loss, FY${year} so far`, profitAndLoss(grouped)), panel("This month against last", comparison(asAt)));
+  pairThree.append(panel(`Profit and loss, ${period}`, profitAndLoss(grouped)), panel("This month against last", comparison(asAt)));
   page.append(pairThree);
 
   page.append(panel("Overdue invoices, by how late", overdueTable(overdueItems)));

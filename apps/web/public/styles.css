@@ -728,7 +728,9 @@
 .code-what { font-size: 0.8rem; color: var(--muted, #667); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-changed { font-size: 0.75rem; color: var(--muted, #667); font-style: italic; }
 .code-amount { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; padding-top: 0.9rem; }
-.code-amount.out { color: #c62828; }
+/* Theme colours, so dark mode has its own (F31): #c62828 on the dark
+   surface was 3.0:1. */
+.code-amount.out { color: var(--out); }
 .code-amount.in { color: #2e7d32; }
 .code-form { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
 .code-form select { max-width: 15rem; font-size: 0.85rem; }
@@ -1110,6 +1112,9 @@ select:hover {
  */
 select {
   font: inherit;
+  /* Never wider than where it sits: a long option pushed the Payroll page to
+     436 px on a phone, and panels at the right edge off screen (F21). */
+  max-width: 100%;
   padding: 7px 30px 7px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1843,7 +1848,7 @@ main:has(#page-check:not([hidden])) { max-width: none; }
 
 .payout-banner { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;
   margin: 0.6rem 0; padding: 0.6rem 0.8rem; font-size: 0.85rem;
-  border-left: 3px solid #b8860b; background: rgba(184, 134, 11, 0.08); }
+  border-left: 3px solid #b8860b; background: rgba(184, 134, 11, 0.08); color: var(--text); }
 .coding-reconciliation-warning { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;
   margin: 0.6rem 0 1rem; padding: 0.65rem 0.85rem; font-size: 0.85rem;
   border-left: 3px solid #c62828; background: rgba(198, 40, 40, 0.12); }
@@ -2023,7 +2028,7 @@ main:has(#page-check:not([hidden])) { max-width: none; }
 }
 
 /* A difference is the reason a row is a proposal rather than a match. */
-.match-off { color: #b45309; font-weight: 600; }
+.match-off { color: var(--review); font-weight: 600; }
 .match-ok { color: #1f6f4a; }
 
 /* IRD reconciliation: a flagged row stands out; one the books do not hold is quieter. */
@@ -2465,7 +2470,7 @@ tr.job-open td { background: var(--accent-soft, #eef4fa); }
 
 /* A cell whose answer is not set here, or does not apply at all. */
 .cell-not-applicable { color: #8a8a8a; }
-.cell-said-elsewhere { color: #444; }
+.cell-said-elsewhere { color: var(--muted); }
 
 /* A figure resting on an assumption, said before it is read. */
 .variance-note.warn { border-left: 3px solid #b26a00; padding-left: 0.6rem; color: #7a4b00; }

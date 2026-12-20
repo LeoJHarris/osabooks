@@ -396,6 +396,11 @@ export function earnerLevyOn(earnings: Cents, year: number): Cents {
 }
 
 /** The independent earner tax credit on this income, for someone eligible. */
+/** Whole dollars, as "$70,000". */
+function dollarsSaid(cents: Cents): string {
+  return `$${Math.round(cents / 100).toLocaleString("en-NZ")}`;
+}
+
 export function ietcOn(taxableIncome: Cents, year: number): Cents {
   const table = IETC[year];
   if (table === undefined || taxableIncome < table.from || taxableIncome > table.to) return 0;
@@ -617,6 +622,15 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
       `The independent earner tax credit is for ${12 - monthsOut} of 12 months: it is worked ` +
         "out on whole months, and a month with Working for Families, New Zealand Super, a main " +
         "benefit or a veteran's pension loses that month's credit.",
+    );
+  }
+  // Out of its income range, the choice of eligible or not changes nothing:
+  // said, so "assume eligible" is not read as a claim.
+  const range = IETC[year];
+  if (eligible && taxOnIncome !== null && range !== undefined && (taxableIncome < range.from || taxableIncome > range.to)) {
+    notes.push(
+      `No independent earner tax credit: it is for taxable income from ${dollarsSaid(range.from)} to ` +
+        `${dollarsSaid(range.to)}, and this is ${taxableIncome > range.to ? "over" : "under"} that.`,
     );
   }
   if (ietc > 0 && options.ietcEligible === undefined && options.ietcMonthsOut === undefined) {

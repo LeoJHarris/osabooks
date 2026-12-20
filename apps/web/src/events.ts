@@ -12,7 +12,9 @@ import type {
   TransactionOverride,
   VarianceNote,
 } from "@nzosa/core";
-import { documentKey, restoreMove } from "@nzosa/core";
+import { activeEntries, documentKey, filedKey, restoreMove, reverseEntries } from "@nzosa/core";
+import type { PostedWatermarks } from "@nzosa/core";
+import type { FiledReturn } from "@nzosa/core";
 import type { MovableBooks, MoveSnapshot } from "@nzosa/core";
 import type { StoredLedger } from "./store.js";
 
@@ -136,6 +138,18 @@ export type EventKind =
   | "incomeReturns"
   /** Records downloaded from myIR, whole. */
   | "irdRecords"
+  /**
+   * One GST return marked as filed. `id` is its key (period and filer);
+   * `before` is the record it replaced, or null, and `after` the record kept.
+   */
+  | "filedReturn"
+  /**
+   * A posting run: depreciation, FX revaluation or year-end adjustments,
+   * posted when asked. `before` holds the watermarks it replaced and `after`
+   * the entries it posted. Undone by reversing those entries (P3), never by
+   * removing them, so the run can be posted again.
+   */
+  | "postingRun"
   /** Xero's numbers for its bank accounts, whole. */
   | "xeroBankNumbers"
   | "openingDocuments"
@@ -489,8 +503,27 @@ export function canReverse(
  * targeted part is touched, so undoing a coding cannot disturb a chart edit
  * made afterwards.
  */
-export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger {
+export function reverse(ledger: StoredLedger, event: LedgerEvent, by = ""): StoredLedger {
   switch (event.kind) {
+    case "postingRun": {
+      const posted = ledger.posted;
+      const ran = event.after as { entryIds?: string[] } | null;
+      const was = event.before as { watermarks?: PostedWatermarks } | null;
+      if (posted === undefined || !Array.isArray(ran?.entryIds)) return ledger;
+      // Only what still stands: an entry reversed since by an edit is left be.
+      const standing = new Set(activeEntries(posted).map((e) => e.id));
+      const ids = ran.entryIds.filter((id) => standing.has(id));
+      // Throws where a lock holds one of them (P6): History says so, and
+      // nothing is changed.
+      const undone = reverseEntries(posted, ids, {
+        postedAt: new Date().toISOString(),
+        ...(by !== "" ? { postedBy: by } : {}),
+        reason: `Undid: ${event.summary}`,
+        ...(ledger.lockDates !== undefined ? { locks: ledger.lockDates } : {}),
+        ...(was?.watermarks !== undefined ? { watermarks: was.watermarks } : {}),
+      });
+      return { ...ledger, posted: undone.posted };
+    }
     case "restore":
     case "undo":
       return ledger;
@@ -732,6 +765,17 @@ export function reverse(ledger: StoredLedger, event: LedgerEvent): StoredLedger 
       return { ...ledger, incomeReturns: (event.before ?? []) as NonNullable<StoredLedger["incomeReturns"]> };
     case "irdRecords":
       return { ...ledger, irdRecords: (event.before ?? []) as NonNullable<StoredLedger["irdRecords"]> };
+    case "filedReturn": {
+      // Only this return moves: the one kept is taken out and what it replaced,
+      // if anything, put back. Returns marked as filed since stay.
+      const kept = event.after as FiledReturn | null;
+      const was = event.before as FiledReturn | null;
+      const rest = (ledger.filedReturns ?? []).filter((f) => kept === null || filedKey(f) !== filedKey(kept));
+      const filedReturns = (was === null || was === undefined ? rest : [...rest, was]).sort((a, b) =>
+        a.periodEnd.localeCompare(b.periodEnd),
+      );
+      return { ...ledger, filedReturns };
+    }
     case "pinnedReference": {
       if (event.before === null || event.before === undefined) {
         const { pinnedReference: _gone, ...rest } = ledger;
@@ -938,6 +982,8 @@ export const KIND_LABELS: Record<EventKind, string> = {
   ir3Details: "IR3 details",
   incomeReturns: "Filed income tax return",
   irdRecords: "IRD reconciliation",
+  filedReturn: "Filed GST return",
+  postingRun: "Posting run",
   xeroBankNumbers: "Xero bank account numbers",
   aiAutoSuggest: "AI suggestions when the books open",
   nightly: "Ready every morning",

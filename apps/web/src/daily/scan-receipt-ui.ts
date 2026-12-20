@@ -32,7 +32,7 @@ import { billEntities, controlAccountFor, record } from "../books.js";
 import { numberingFor } from "../book-settings.js";
 import { booksCountry, booksCurrency, booksMoney } from "../country.js";
 import { putFile } from "../files.js";
-import { LockedChange, ReadOnlyChange } from "../lock.js";
+import { RefusedChange } from "../lock.js";
 import { state } from "../state.js";
 import { save, savePart } from "../store.js";
 import { noteBriefly, tellOnPage } from "../ui.js";
@@ -460,7 +460,7 @@ export function openScanReceipt(): void {
           } catch (err) {
             // A refused save (lock date, read-only) is said by the lock guard,
             // which puts the books back; swallowing it here hid it (P6).
-            if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
+            if (err instanceof RefusedChange) throw err;
             console.error("attach scanned receipt:", err);
             noteBriefly("The bill was saved, but the receipt could not be attached. Attach it from the bill.");
           }

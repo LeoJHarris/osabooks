@@ -73,7 +73,10 @@ export const quickBooksBank: Importer = {
         continue;
       }
       const amount = Math.abs(into) - Math.abs(out);
-      if (amount === 0) continue;
+      if (amount === 0) {
+        problems.push({ line, row: [...fields], message: "Amount is 0.00: nothing moved" });
+        continue;
+      }
       const description = cells.get("Bank description").trim();
       const party = cells.get("From/To").trim();
       const category = cells.get("Match/Categorize").trim();

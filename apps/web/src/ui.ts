@@ -23,6 +23,28 @@ export const THEME_KEY = "nzosa:theme";
  * A table, in a box that scrolls sideways when the page is narrower than the
  * table -- rather than the whole page scrolling, sidebar and all.
  */
+/**
+ * Name every box in a table that has no name of its own, from its column's
+ * heading and its row's first cell: "Other income, Ana Whitcombe". A screen
+ * reader otherwise said "edit text", and a page reader saw the figures typed
+ * there as blank (F3, the IR6 beneficiary table).
+ */
+export function nameTableInputs(table: HTMLElement): void {
+  const heads = [...table.querySelectorAll("thead tr:last-child th")].map((th) => th.textContent?.trim() ?? "");
+  // Rows appended by script sit straight in the table, with no tbody.
+  for (const tr of [...table.querySelectorAll("tr")].filter((r) => r.closest("thead") === null)) {
+    const cells = [...tr.children];
+    const row = cells[0]?.textContent?.trim() ?? "";
+    cells.forEach((cell, i) => {
+      for (const box of cell.querySelectorAll("input, select")) {
+        if (box.hasAttribute("aria-label") || box.id !== "" && table.ownerDocument.querySelector(`label[for="${box.id}"]`) !== null) continue;
+        const said = [heads[i] ?? "", row].filter((s) => s !== "").join(", ");
+        if (said !== "") box.setAttribute("aria-label", said);
+      }
+    });
+  }
+}
+
 export function wideTable(table: HTMLElement): HTMLElement {
   const box = document.createElement("div");
   box.className = "wide-table";

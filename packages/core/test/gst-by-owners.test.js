@@ -84,3 +84,32 @@ test("each owner's return is their share of every line, and adds up as the form 
   // Two halves come within a cent a line of the whole.
   assert.ok(Math.abs(2 * half.boxes.box15 - whole.boxes.box15) <= lines.length * 2);
 });
+
+// F8: one entity's return marked as filed is not another entity's.
+test("a filed return is matched to its own entity, by registration or by entity", async () => {
+  const { filedReturnIsFor, sameFiler, filedKey } = await import("../dist/index.js");
+  const base = { periodEnd: "2025-05-31", periodStart: "2025-04-01", basis: "Invoice basis", status: "Filed", boxes: {}, lines: [], core: 0 };
+  const kea = { ...base, entityId: "kea" };
+  const legacy = { ...base };
+  const byReg = { ...base, registration: "49-091-850" };
+  // Two GST entities: an entity-tagged return is only that entity's.
+  assert.equal(filedReturnIsFor(kea, { entityId: "kea" }, 2), true);
+  assert.equal(filedReturnIsFor(kea, { entityId: "matai" }, 2), false);
+  // An older record saying neither is nobody's where it cannot be told apart...
+  assert.equal(filedReturnIsFor(legacy, { entityId: "matai" }, 2), false);
+  // ...and the one entity's where there is only one.
+  assert.equal(filedReturnIsFor(legacy, { entityId: "kea" }, 1), true);
+  // By registration where the entity has one; a myIR return on single-entity books without one still matches.
+  assert.equal(filedReturnIsFor(byReg, { entityId: "kea", gstNumber: "049-091-850" }, 2), true);
+  assert.equal(filedReturnIsFor(byReg, { entityId: "matai", gstNumber: "111-111-111" }, 2), false);
+  assert.equal(filedReturnIsFor(byReg, { entityId: "kea" }, 1), true);
+  assert.equal(filedReturnIsFor(byReg, { entityId: "kea" }, 2), false);
+  // The books as a whole see every return.
+  assert.equal(filedReturnIsFor(kea, {}, 2), true);
+  // Two entities' returns for one period are two returns, not one replacing the other.
+  const matai = { ...base, entityId: "matai" };
+  assert.equal(sameFiler(kea, matai), false);
+  assert.notEqual(filedKey(kea), filedKey(matai));
+  assert.equal(sameFiler(kea, { ...base, entityId: "kea" }), true);
+  assert.equal(sameFiler(legacy, { ...base }), true);
+});

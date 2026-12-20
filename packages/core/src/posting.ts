@@ -63,6 +63,11 @@ export type TaxType =
   | "BADDEBT";
 
 /** The GST treatment and side, as the tag an accounting system would write. */
+/** Whether a tax type is the standard rate, on income or on expenses. */
+function isStandardRated(taxType: TaxType): boolean {
+  return taxType === "OUTPUT2" || taxType === "INPUT2";
+}
+
 export function taxTypeFor(classification: GstClassification): TaxType {
   if (classification.side === "imports") return "GSTONIMPORTS";
   if (classification.treatment === "zero-rated") return "ZERORATED";
@@ -474,7 +479,9 @@ export function postTransaction(
         taxType,
         // A zero-rated supply posts no tax, but its gross is still Box 5 and
         // Box 6: frozen like any other base, so no reader has to infer it (P8).
-        ...(tax !== 0 || taxType === "ZERORATED" ? { taxBase: part.amount } : {}),
+        // So is a standard-rated part whose GST rounds to nothing (1 to 3
+        // cents): taxable, and in Box 5 or 11, not left out of the return (F41).
+        ...(tax !== 0 || taxType === "ZERORATED" || isStandardRated(taxType) ? { taxBase: part.amount } : {}),
         description: part.description ?? "",
       });
     }
@@ -730,7 +737,12 @@ export function postInvoice(invoice: Invoice, options: PostingOptions = {}): Pos
       accountName: account.name,
       amount: -sign * line.net,
       taxType,
-      ...(line.tax !== 0 || taxType === "ZERORATED" ? { taxBase: sign * line.gross } : {}),
+      // A standard-rated line whose GST rounds to nothing keeps its base too
+      // (F41); one whose tax was typed as 0 on a larger amount does not, so a
+      // return never assumes tax the document did not charge (P8).
+      ...(line.tax !== 0 || taxType === "ZERORATED" || (isStandardRated(taxType) && gstContent(line.gross) === 0)
+        ? { taxBase: sign * line.gross }
+        : {}),
       description: line.description,
       ...(line.className !== undefined ? { className: line.className } : {}),
       ...(line.jobId !== undefined ? { jobId: line.jobId } : {}),

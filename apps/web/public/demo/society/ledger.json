@@ -2611,7 +2611,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "410",
@@ -2621,7 +2622,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "420",
@@ -2631,7 +2633,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "430",
@@ -2641,7 +2644,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "440",
@@ -2651,7 +2655,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "500",
@@ -2661,7 +2666,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "510",
@@ -2671,7 +2677,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "515",
@@ -2681,7 +2688,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "520",
@@ -2691,7 +2699,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "530",
@@ -2701,7 +2710,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "535",
@@ -2711,7 +2721,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "540",
@@ -2721,7 +2732,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "550",
@@ -2731,7 +2743,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "560",
@@ -2741,7 +2754,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "570",
@@ -2751,7 +2765,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "580",
@@ -2761,7 +2776,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "585",
@@ -2771,7 +2787,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "exempt",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "810",
@@ -2781,7 +2798,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "out-of-scope",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   },
   {
    "code": "960",
@@ -2791,7 +2809,8 @@
    "description": "",
    "entity": "Harbourside Sailing Club Incorporated",
    "gstTreatment": "out-of-scope",
-   "entityKind": "nonprofit"
+   "entityKind": "nonprofit",
+   "detailType": "standard"
   }
  ],
  "openingBalances": {
@@ -2864,7 +2883,8 @@
     "550": 100
    },
    "deductionApproved": true,
-   "incorporated": true
+   "incorporated": true,
+   "exemptKind": true
   }
  },
  "grants": [

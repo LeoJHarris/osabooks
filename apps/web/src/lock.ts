@@ -22,10 +22,34 @@ import { tellOnPage } from "./ui.js";
  * moves a figure inside a lock is not, whichever page did it.
  */
 
-export class LockedChange extends Error {}
+/**
+ * A save refused before anything was written. Every kind is handled alike:
+ * the books in memory go back to the last ones saved, the page is drawn
+ * again, and the reason is said. Catch this, not one kind, to pass a refusal
+ * on (P6: never swallowed).
+ */
+export class RefusedChange extends Error {}
+
+/** A change that would move a figure in a locked period. */
+export class LockedChange extends RefusedChange {}
 
 /** A change by somebody who may only read these books (see booksReadOnly). */
-export class ReadOnlyChange extends Error {}
+export class ReadOnlyChange extends RefusedChange {}
+
+/** A foreign-currency posting with no exchange rate to post it at (P9). */
+export class MissingRateChange extends RefusedChange {}
+
+/**
+ * The books as last saved, back in memory: so a refused change, whichever
+ * check refused it, leaves nothing on screen that is not on file.
+ */
+function backToLastSaved(): void {
+  if (baseline === null) return;
+  state.ledger = baseline.ledger;
+  state.chart = baseline.chart;
+  state.rules = baseline.rules;
+  state.filed = baseline.ledger.filedReturns ?? [];
+}
 
 interface Baseline {
   ledger: StoredLedger;
@@ -278,8 +302,10 @@ export function installLockGuard(redrawPage: () => void): void {
   window.addEventListener("unhandledrejection", (event) => {
     // The page is put back first, so what is behind the message is the books
     // as they still are.
+    if (!(event.reason instanceof RefusedChange)) return;
+    event.preventDefault();
+    backToLastSaved();
     if (event.reason instanceof ReadOnlyChange) {
-      event.preventDefault();
       redrawPage();
       void tellOnPage(
         `${event.reason.message}
@@ -289,14 +315,26 @@ Nothing was changed. An owner of these books can give you ` +
       );
       return;
     }
-    if (!(event.reason instanceof LockedChange)) return;
-    event.preventDefault();
     redrawPage();
-    void tellOnPage(
-      `${event.reason.message}
+    if (event.reason instanceof MissingRateChange) {
+      void tellOnPage(
+        `${event.reason.message}
+
+Nothing was changed. Load or type the rate on Currencies, then make the change again.`,
+      );
+      return;
+    }
+    if (event.reason instanceof LockedChange) {
+      void tellOnPage(
+        `${event.reason.message}
 
 Nothing was changed. To change it, move the lock first ` +
-        "(Settings → Lock dates).",
-    );
+          "(Settings → Lock dates).",
+      );
+      return;
+    }
+    void tellOnPage(`${event.reason.message}
+
+Nothing was changed.`);
   });
 }

@@ -9609,7 +9609,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "310",
@@ -9619,7 +9620,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "315",
@@ -9629,7 +9631,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "400",
@@ -9639,7 +9642,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "404",
@@ -9649,7 +9653,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "exempt",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "405",
@@ -9659,7 +9664,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "425",
@@ -9669,7 +9675,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "412",
@@ -9679,7 +9686,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "416",
@@ -9689,7 +9697,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "depreciation_expense"
   },
   {
    "code": "433",
@@ -9699,7 +9708,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "445",
@@ -9709,7 +9719,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "469",
@@ -9719,7 +9730,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "473",
@@ -9729,7 +9741,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "477",
@@ -9739,7 +9752,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "478",
@@ -9749,7 +9763,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "489",
@@ -9759,7 +9774,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "730",
@@ -9769,7 +9785,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "731",
@@ -9779,7 +9796,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "accumulated_depreciation"
   },
   {
    "code": "814",
@@ -9789,7 +9807,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "820",
@@ -9799,7 +9818,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "gst_control"
   },
   {
    "code": "825",
@@ -9809,7 +9829,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "830",
@@ -9819,7 +9840,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "881",
@@ -9829,7 +9851,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "shareholder_current"
   },
   {
    "code": "882",
@@ -9839,7 +9862,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "shareholder_current"
   },
   {
    "code": "950",
@@ -9849,7 +9873,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "owner_capital"
   },
   {
    "code": "960",
@@ -9859,7 +9884,8 @@
    "description": "",
    "entity": "Māpua Bakehouse Limited",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   }
  ],
  "openingBalances": {

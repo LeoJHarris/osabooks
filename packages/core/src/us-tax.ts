@@ -138,12 +138,14 @@ export const SCHEDULE_C: FormDefinition = {
 };
 
 /**
- * The four estimated tax payment dates for a tax year: 15 April, 15 June and
- * 15 September of the year, and 15 January of the next. A date on a weekend
- * moves to the Monday; a federal holiday also moves it, which this does not
- * know, so check the IRS calendar for the year.
+ * The four estimated tax payment dates for a calendar tax year. A person
+ * (Form 1040-ES): 15 April, 15 June and 15 September of the year, and 15
+ * January of the next. A corporation (Form 1120-W): the 15th of the 4th, 6th,
+ * 9th and 12th months, so the last is 15 December of the same year. A date on
+ * a weekend moves to the Monday; a federal holiday also moves it, which this
+ * does not know, so check the IRS calendar for the year.
  */
-export function estimatedTaxDates(year: number): IsoDate[] {
+export function estimatedTaxDates(year: number, payer: "individual" | "corporation" = "individual"): IsoDate[] {
   const roll = (date: string): IsoDate => {
     const at = new Date(`${date}T00:00:00Z`);
     const day = at.getUTCDay();
@@ -151,7 +153,8 @@ export function estimatedTaxDates(year: number): IsoDate[] {
     if (day === 0) at.setUTCDate(at.getUTCDate() + 1);
     return at.toISOString().slice(0, 10);
   };
-  return [`${year}-04-15`, `${year}-06-15`, `${year}-09-15`, `${year + 1}-01-15`].map(roll);
+  const last = payer === "corporation" ? `${year}-12-15` : `${year + 1}-01-15`;
+  return [`${year}-04-15`, `${year}-06-15`, `${year}-09-15`, last].map(roll);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { unconfirmedFor, unconfirmedWarning } from "./grants-page.js";
 import { redraw } from "../app.js";
 import { bookYears, postedJournals, record, saveEntities } from "../books.js";
 import { $, state } from "../state.js";
@@ -171,6 +172,10 @@ export function renderIr7Page(): void {
   });
   pick.append(when);
   body.append(pick);
+  // Said as IR9 says it (F44): a profit without them, or with only their
+  // suggestions, disagrees with the balance sheet without a word.
+  const waiting = unconfirmedWarning(unconfirmedFor(entity, taxYearStart(year), taxYearEnd(year)), "this IR7");
+  if (waiting !== null) body.append(waiting);
 
   const patch = (change: (draft: Ir7Inputs) => void, what: string): void => {
     const next = structuredClone(inputsFor(entity, year));

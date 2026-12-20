@@ -100,7 +100,15 @@ export function checklistQuestions(owner: string, year: number): ChecklistQuesti
     section: "Personal income",
     ask: "Donations to charities eligible for the donation tax credit",
     amount: true,
-    ...(donated > 0 ? { books: `${money(donated)} coded to donations in the year.` } : {}),
+    // What it is worth, which is easily left unclaimed: a third of the
+    // receipted gifts, up to the year's taxable income.
+    ...(donated > 0
+      ? {
+          books:
+            `${money(donated)} coded to donations in the year: with receipts, a tax credit of up to ` +
+            `${money(Math.floor(donated / 3))}, claimed in myIR up to four years after the year ends.`,
+        }
+      : {}),
     ifYes: "Receipts are needed. The credit is claimed separately from the IR3, on an IR526 or in myIR.",
   });
   out.push({

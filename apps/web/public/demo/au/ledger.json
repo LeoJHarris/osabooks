@@ -1,6 +1,8 @@
 {
  "version": 1,
- "settings": { "invoiceDueDays": 14 },
+ "settings": {
+  "invoiceDueDays": 14
+ },
  "jurisdiction": "au",
  "legitimateDuplicates": [],
  "transactions": [
@@ -5902,7 +5904,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "270",
@@ -5912,7 +5915,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "exempt",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "404",
@@ -5922,7 +5926,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "zero-rated",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "412",
@@ -5932,7 +5937,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "433",
@@ -5942,7 +5948,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "449",
@@ -5952,7 +5959,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "461",
@@ -5962,7 +5970,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "469",
@@ -5972,7 +5981,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "473",
@@ -5982,7 +5992,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "485",
@@ -5992,7 +6003,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "489",
@@ -6002,7 +6014,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "493",
@@ -6012,7 +6025,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "275",
@@ -6022,7 +6036,8 @@
    "description": "",
    "entity": "7 Banksia Street, Newcastle",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "551",
@@ -6032,7 +6047,8 @@
    "description": "",
    "entity": "7 Banksia Street, Newcastle",
    "gstTreatment": "zero-rated",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "552",
@@ -6042,7 +6058,8 @@
    "description": "",
    "entity": "7 Banksia Street, Newcastle",
    "gstTreatment": "zero-rated",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "553",
@@ -6052,7 +6069,8 @@
    "description": "",
    "entity": "7 Banksia Street, Newcastle",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "554",
@@ -6062,7 +6080,8 @@
    "description": "",
    "entity": "7 Banksia Street, Newcastle",
    "gstTreatment": "zero-rated",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "555",
@@ -6072,7 +6091,8 @@
    "description": "",
    "entity": "7 Banksia Street, Newcastle",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "556",
@@ -6082,7 +6102,8 @@
    "description": "",
    "entity": "7 Banksia Street, Newcastle",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "477",
@@ -6092,7 +6113,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "478",
@@ -6102,7 +6124,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "804",
@@ -6112,7 +6135,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "825",
@@ -6122,7 +6146,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "826",
@@ -6132,7 +6157,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "416",
@@ -6142,7 +6168,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "depreciation_expense"
   },
   {
    "code": "730",
@@ -6152,7 +6179,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "standard",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "731",
@@ -6162,7 +6190,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "accumulated_depreciation"
   },
   {
    "code": "610",
@@ -6172,7 +6201,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "800",
@@ -6182,7 +6212,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "820",
@@ -6192,7 +6223,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "gst_control"
   },
   {
    "code": "880",
@@ -6202,7 +6234,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "owner_drawings"
   },
   {
    "code": "960",
@@ -6212,7 +6245,8 @@
    "description": "",
    "entity": "Wattle & Lens Photography",
    "gstTreatment": "out-of-scope",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "961",
@@ -6222,7 +6256,8 @@
    "description": "",
    "entity": "7 Banksia Street, Newcastle",
    "gstTreatment": "out-of-scope",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   }
  ],
  "openingBalances": {

@@ -1,6 +1,8 @@
 {
  "version": 1,
- "settings": { "invoiceDueDays": 30 },
+ "settings": {
+  "invoiceDueDays": 30
+ },
  "jurisdiction": "us",
  "legitimateDuplicates": [],
  "transactions": [
@@ -5975,7 +5977,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "4900",
@@ -5984,7 +5987,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "5000",
@@ -5993,7 +5997,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "5100",
@@ -6002,7 +6007,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6000",
@@ -6011,7 +6017,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6010",
@@ -6020,7 +6027,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6020",
@@ -6029,7 +6037,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6050",
@@ -6038,7 +6047,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6080",
@@ -6047,7 +6057,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6090",
@@ -6056,7 +6067,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6095",
@@ -6065,7 +6077,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6100",
@@ -6074,7 +6087,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6110",
@@ -6083,7 +6097,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6170",
@@ -6092,7 +6107,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6180",
@@ -6101,7 +6117,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6300",
@@ -6110,7 +6127,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6310",
@@ -6119,7 +6137,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "6320",
@@ -6128,7 +6147,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "1100",
@@ -6137,7 +6157,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "2000",
@@ -6146,7 +6167,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "1500",
@@ -6155,7 +6177,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "2100",
@@ -6164,7 +6187,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "2110",
@@ -6173,7 +6197,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "2120",
@@ -6182,7 +6207,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "2130",
@@ -6191,7 +6217,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "2140",
@@ -6200,7 +6227,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "2150",
@@ -6209,7 +6237,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "2200",
@@ -6218,7 +6247,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "3000",
@@ -6227,7 +6257,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   },
   {
    "code": "3200",
@@ -6236,7 +6267,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "owner_drawings"
   },
   {
    "code": "3900",
@@ -6245,7 +6277,8 @@
    "taxCode": "Tax Exempt",
    "description": "",
    "entity": "Cedar Ridge Landscaping, Inc.",
-   "entityKind": "business"
+   "entityKind": "business",
+   "detailType": "standard"
   }
  ],
  "openingBalances": {

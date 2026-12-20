@@ -8,7 +8,7 @@ import { depreciationStillToPost } from "@nzosa/core";
 import { bestAccountMatch, cashForecast, changeShare, dateLooksWrong, daysSalesOutstanding, grossMarginByItem, gstReturnFingerprint, isCreditNote, isPosted, formatChartOfAccounts, formatFixedAssets, periodSaid, salesBy, spreadsheetCell, localToday, documentKey, documentNumberOf } from "@nzosa/core";
 import type { IsoDate, OpeningBalances, OwingDocument, XeroHistoryEntry } from "@nzosa/core";
 import { manualJournalHistory } from "@nzosa/core";
-import { computeOurReturns } from "../variance.js";
+import { computeOurReturns, lineInReturnScope } from "../variance.js";
 import { renderCashFlow } from "./cash-flow-report.js";
 import { lockDateExceptionsCsv, renderLockDateExceptionsReport } from "./lock-dates.js";
 import { INCOME_HEAD, incomeRows } from "./income-rows.js";
@@ -58,6 +58,9 @@ import {
   invoiceAssignments,
   betweenPlan,
   accountDecided,
+  gstEntityCount,
+  filedReturnsOf,
+  returnsOfEntity,
 } from "../books.js";
 import { renderBetweenReport } from "./between-report.js";
 import { accountingLines, currencyWarnings } from "../fx-books.js";
@@ -324,6 +327,7 @@ function statementDisplay(): { label: (text: string) => string; money: (cents: n
 function lineRoles(): (code: string) => string {
   const lookups = reportLookups();
   const held = new Set<string>();
+  const banks = [...new Set(state.ledger.transactions.map((t) => t.account.trim()))].filter((id) => id !== "");
   for (const account of new Set(state.ledger.transactions.map((t) => t.account))) {
     const named = bankLabel(account);
     held.add(named);
@@ -341,6 +345,11 @@ function lineRoles(): (code: string) => string {
   }
   return (code) => {
     if (held.has(code)) return balanceSheetRole("Bank", code);
+    // A transfer coded to a bank account's chart entry reads "<id> <name>",
+    // with a name the import never used ("02-0536-0051930-001 Arrow Rock
+    // Trading"): a bank by its id, not an account to be given a type (F16).
+    const text = code.trim();
+    if (banks.some((id) => text.startsWith(`${id} `))) return balanceSheetRole("Bank", code);
     if (code.trim() === "(uncoded)") return "Not coded to an account yet";
     return lookups.roleOf(code) ?? "No account type set";
   };
@@ -3874,9 +3883,7 @@ function renderGstReturn(body: HTMLElement, year: number): void {
         : state.filed.find((f) => f.periodEnd === result.period.to && sameRegistration(f.registration, filer.gstNumber))
       : filers.length > 0
         ? undefined
-        : entityGst !== undefined
-          ? state.filed.find((f) => f.periodEnd === result.period.to && (sameRegistration(f.registration, entityGst) || f.registration === undefined))
-          : state.filed.find((f) => f.periodEnd === result.period.to);
+        : filedReturnsOf(returnsOfEntity(entity)).find((f) => f.periodEnd === result.period.to);
   const money = (cents: Cents): string =>
     booksMoney(cents);
 
@@ -4069,8 +4076,11 @@ function renderGstReturn(body: HTMLElement, year: number): void {
       }),
     );
     const transfers = state.ledger.transfers ?? {};
-    const excluded = varianceInput().transactions.filter(
+    const input = varianceInput();
+    const inScope = lineInReturnScope(input);
+    const excluded = input.transactions.filter(
       (t) =>
+        inScope(t) &&
         t.date >= result.period.from &&
         t.date <= result.period.to &&
         overrides[t.id]?.confirmed !== true &&
@@ -4095,6 +4105,14 @@ function renderGstReturn(body: HTMLElement, year: number): void {
         `Confirm ${excluded.length === 1 ? "it" : "them"} on Reconcile before filing, or tick "Include unconfirmed (preview)".`;
       body.append(warn);
     }
+  } else {
+    // Said, since the provisional banner is not shown on this page (F5).
+    const warn = document.createElement("p");
+    warn.className = "journal-out";
+    warn.textContent =
+      "Preview: lines not yet confirmed on Reconcile are in these figures, as their suggestions code them. " +
+      "Confirm them before filing; the return as filed holds confirmed lines only.";
+    body.append(warn);
   }
   const assumed = result.lines.filter((line) => line.classification.assumed === true);
   if (assumed.length > 0) {
@@ -4180,10 +4198,45 @@ function renderGstReturn(body: HTMLElement, year: number): void {
   // other owners' for the same period.
   const asFiled = (status?: string): FiledReturn => {
     const reg = filer?.gstNumber ?? entityGst;
-    return reg !== undefined
-      ? { ...filedReturnFromOurs(result, status), registration: reg }
-      : filedReturnFromOurs(result, status);
+    // Who it was filed for, kept with it: with no GST number set, the entity
+    // is all that tells one entity's return from another's.
+    const ours = filedReturnFromOurs(result, status);
+    return {
+      ...ours,
+      ...(reg !== undefined ? { registration: reg } : {}),
+      ...(filer === undefined && entity !== undefined ? { entityId: entity.id } : {}),
+    };
   };
+  // A return marked as filed before returns were kept per entity says neither
+  // its registration nor its entity, so on books with several GST entities it
+  // is shown as nobody's. Whoever knows says whose it was, once.
+  const unplaced =
+    filed === undefined && filer === undefined && entity !== undefined && gstEntityCount() > 1
+      ? state.filed.find(
+          (f) => f.periodEnd === result.period.to && (f.registration ?? "") === "" && f.entityId === undefined,
+        )
+      : undefined;
+  if (unplaced !== undefined && entity !== undefined) {
+    const tie = document.createElement("div");
+    tie.className = "page-actions";
+    const was = document.createElement("button");
+    was.type = "button";
+    was.textContent = `It was ${entity.name}'s return`;
+    was.addEventListener("click", async () => {
+      // The same record, now saying whose it is: not a second one beside it.
+      await recordFiledReturn({ ...unplaced, entityId: entity.id }, unplaced);
+      redraw("reports");
+    });
+    body.append(
+      note(
+        `A return for ${result.period.from} to ${result.period.to} (${money(unplaced.boxes.box15)}) was marked as filed ` +
+          "before these books kept which entity each return was for. If it was this entity's, say so; " +
+          "otherwise choose the entity it was for at the top of the page.",
+      ),
+      tie,
+    );
+    tie.append(was);
+  }
   if (filed === undefined && result.period.to < today) {
     const actions = document.createElement("div");
     actions.className = "page-actions";
@@ -4197,6 +4250,15 @@ function renderGstReturn(body: HTMLElement, year: number): void {
         result.boxes.outcome === "refund"
           ? `a refund of ${money(result.boxes.box15)}`
           : `${money(result.boxes.box15)} to pay`;
+      // A preview holds lines nobody has confirmed: kept as filed, the record
+      // would say they were taxed as their suggestions guessed (P8).
+      if (gstIncludeUnconfirmed) {
+        await tellOnPage(
+          'This is a preview with unconfirmed lines in it. Untick "Include unconfirmed (preview)" to mark the ' +
+            "return as filed: the record is of confirmed lines only.",
+        );
+        return;
+      }
       // Lines left out of the return are left out of the filed record too,
       // and the GST lock then makes them hard to put in.
       if (
@@ -5784,9 +5846,7 @@ function renderReportsHome(body: HTMLElement): void {
       const entity = reportingEntity();
       const agedAr = agedFor("sales", currentRange.to);
       const agedAp = agedFor("purchase", currentRange.to);
-      const entityGst = entity?.gstNumber?.trim() || undefined;
-      const gstRows = [...state.filed]
-        .filter((f) => entityGst === undefined || f.registration === undefined || sameRegistration(f.registration, entityGst))
+      const gstRows = filedReturnsOf(returnsOfEntity(entity))
         .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd))
         .map((f) => ({
           periodEnd: f.periodEnd,
@@ -6163,7 +6223,11 @@ export function renderReportsPage(): void {
   // suggestion. Not held back: the figures are more useful with the likely
   // answer in them than without it, as long as nobody mistakes them for final.
   const entryPage = kind === "manual" || kind === "agents" || kind === "yearend" || kind === "gst";
-  if (basisNow !== "accrual" && chosenYearNow !== undefined && !entryPage) {
+  // The GST return leaves unconfirmed lines out unless "Include unconfirmed"
+  // is ticked, and says so for its own period: the banner's "included in these
+  // figures", for the whole year, contradicted it (F5).
+  const ownNote = kind === "gstreturn";
+  if (basisNow !== "accrual" && chosenYearNow !== undefined && !entryPage && !ownNote) {
     const provisional = provisionalNote(chosenYearNow);
     if (provisional) body.append(provisional);
   }

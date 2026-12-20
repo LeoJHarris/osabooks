@@ -110,3 +110,24 @@ test("a journal's GST is on the return for the journal's date, as Xero's cash ba
   assert.equal(ret.boxes.box8, 300);
   assert.equal(ret.boxes.box12, -415);
 });
+
+// F41: a GST-coded line of a cent or two has GST that rounds to nothing, but
+// it is still taxable and still on the return (P8: taxBase frozen).
+test("a 1-cent GST purchase posts its base and lands in Box 11; an invoice line is held to what it charged", async () => {
+  const { postTransaction, postInvoice } = await import("../dist/index.js");
+  const t = { id: "c1", date: "2026-05-01", amount: -1, account: "bnz", otherParty: "Bank", particulars: "", code: "", reference: "", occurrence: 1 };
+  const posted = postTransaction(t, [{ amount: -1, code: "429", classification: { treatment: "standard", side: "purchases" } }]);
+  const line = posted.lines.find((l) => l.taxType === "INPUT2");
+  assert.equal(line?.taxBase, -1);
+  assert.equal(taxSummary([posted], { basis: "invoice" }).box11, 1);
+  const invoice = (gross, tax) => ({
+    number: "INV-1", kind: "sales", contact: "A", issued: "2026-05-01", due: null, total: gross, tax, paid: 0, outstanding: gross,
+    currency: "NZD", status: "Awaiting Payment",
+    lines: [{ description: "x", accountCode: "200", taxType: "15% GST on Income", net: gross - tax, tax, gross }],
+  });
+  const tiny = postInvoice(invoice(3, 0)).lines.find((l) => l.accountCode === "200");
+  assert.equal(tiny?.taxBase, 3, "3 cents: GST rounds to 0, still Box 5");
+  assert.equal(taxSummary([postInvoice(invoice(3, 0))], { basis: "invoice" }).box5, 3);
+  const typedZero = postInvoice(invoice(10000, 0)).lines.find((l) => l.accountCode === "200");
+  assert.equal(typedZero?.taxBase, undefined, "100.00 with no GST charged is not assumed taxable");
+});

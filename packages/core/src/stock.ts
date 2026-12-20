@@ -391,3 +391,57 @@ export function formatStockMovementsCsv(
   }
   return rows.map((r) => r.map(spreadsheetCell).join(",")).join("\r\n") + "\r\n";
 }
+
+/** A stocked product whose quantity on hand goes below zero, and the first day it does. */
+export interface StockShortfall {
+  itemId: string;
+  name: string;
+  date: string;
+  /** On hand that day, below zero. */
+  onHand: number;
+  /** The lowest it goes on any day. */
+  lowest: number;
+}
+
+/**
+ * Where tracked stock would go below zero: each product's first day on hand
+ * is negative. Selling what is not on hand, as Xero refuses, leaves a cost of
+ * sales worked at no cost and an inventory account below nothing.
+ */
+export function stockShortfalls(
+  items: readonly StockItemLike[],
+  history: ReadonlyMap<string, readonly StockMove[]>,
+): StockShortfall[] {
+  const out: StockShortfall[] = [];
+  for (const [id, moves] of history) {
+    // Rounded, so a quantity worked in fractions is not short by a hair.
+    const below = (n: number): boolean => Math.round(n * 1e6) < 0;
+    const short = moves.find((m) => below(m.onHand));
+    const item = items.find((i) => i.id === id);
+    if (short === undefined || item === undefined) continue;
+    const lowest = Math.min(...moves.map((m) => m.onHand));
+    out.push({ itemId: id, name: item.name, date: short.date, onHand: short.onHand, lowest });
+  }
+  return out;
+}
+
+/**
+ * The shortfalls a change would make: products short after it that were not
+ * before, short earlier, or lower at their lowest. A product already short in
+ * books brought in that way does not stop changes that leave it no worse,
+ * but a further sale of it still counts.
+ */
+export function newStockShortfalls(
+  before: readonly StockShortfall[],
+  after: readonly StockShortfall[],
+): StockShortfall[] {
+  return after.filter((a) => {
+    const was = before.find((b) => b.itemId === a.itemId);
+    return (
+      was === undefined ||
+      a.date < was.date ||
+      (a.date === was.date && a.onHand < was.onHand) ||
+      Math.round((a.lowest - was.lowest) * 1e6) < 0
+    );
+  });
+}

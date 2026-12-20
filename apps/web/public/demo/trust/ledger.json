@@ -2151,7 +2151,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "270",
@@ -2161,7 +2162,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "404",
@@ -2171,7 +2173,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "412",
@@ -2181,7 +2184,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "433",
@@ -2191,7 +2195,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "437",
@@ -2201,7 +2206,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "445",
@@ -2211,7 +2217,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "473",
@@ -2221,7 +2228,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "490",
@@ -2231,7 +2239,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "495",
@@ -2241,7 +2250,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "exempt",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "610",
@@ -2251,7 +2261,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "720",
@@ -2261,7 +2272,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "811",
@@ -2271,7 +2283,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "shareholder_current"
   },
   {
    "code": "812",
@@ -2281,7 +2294,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "shareholder_current"
   },
   {
    "code": "900",
@@ -2291,7 +2305,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "loan_payable"
   },
   {
    "code": "910",
@@ -2301,7 +2316,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "loan_payable"
   },
   {
    "code": "960",
@@ -2311,7 +2327,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   },
   {
    "code": "970",
@@ -2321,7 +2338,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "owner_capital"
   },
   {
    "code": "975",
@@ -2331,7 +2349,8 @@
    "description": "",
    "entity": "Whitcombe Family Trust",
    "gstTreatment": "out-of-scope",
-   "entityKind": "trust"
+   "entityKind": "trust",
+   "detailType": "standard"
   }
  ],
  "openingBalances": {

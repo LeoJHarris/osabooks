@@ -209,14 +209,25 @@ export function unconfirmedFor(entity: Entity | undefined, from: IsoDate, to: Is
   ).length;
 }
 
+/**
+ * What unconfirmed lines do to a form's figures. Those a suggestion codes are
+ * in them as suggested (the reports read the ledger with the live preview);
+ * those with no code sit in the suspense account, out of the profit.
+ */
+export function unconfirmedSaid(count: number, what: string): string {
+  return (
+    `${count} bank line${count === 1 ? " is" : "s are"} in the year and not confirmed yet: ` +
+    `${what} holds ${count === 1 ? "it" : "them"} as ${count === 1 ? "its suggestion codes it" : "their suggestions code them"}, ` +
+    "and leaves out any with no code."
+  );
+}
+
 /** The warning a page shows when lines in its year are unconfirmed, or null. */
 export function unconfirmedWarning(count: number, what: string): HTMLElement | null {
   if (count === 0) return null;
   const p = document.createElement("p");
   p.className = "unresolved-note";
-  p.textContent =
-    `${count} bank line${count === 1 ? " is" : "s are"} in the year and not confirmed yet, ` +
-    `so ${count === 1 ? "it is" : "they are"} not in ${what}. Confirm ${count === 1 ? "it" : "them"} before filing.`;
+  p.textContent = unconfirmedSaid(count, what) + ` Confirm ${count === 1 ? "it" : "them"} before filing.`;
   const go = document.createElement("button");
   go.type = "button";
   go.className = "link-button";
@@ -307,7 +318,7 @@ function linkPanel(grant: Grant, entity: Entity | undefined): HTMLElement {
 function reportBox(position: GrantPosition, entityName: string): HTMLElement {
   const box = document.createElement("div");
   box.className = "grant-report";
-  const rows = grantReportRows(position, entityName, today());
+  const rows = grantReportRows(position, entityName, today(), money);
   const table = document.createElement("table");
   table.className = "report-table";
   const body = document.createElement("tbody");

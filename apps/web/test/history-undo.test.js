@@ -150,3 +150,34 @@ test("undoing a credit note's link takes away only that link, and never puts a b
   assert.equal(canReverse([{ ...old, kind: "creditNoteLinks" }, created], created).ok, false);
   assert.deepEqual(canReverse([{ ...old, kind: "creditNoteLinks", reverted: true }, created], created), { ok: true });
 });
+
+// F7: a GST return marked as filed is on History, and its Undo moves that return only.
+test("undoing a filed GST return takes out that return and puts back what it replaced", () => {
+  const base = { periodStart: "2025-04-01", basis: "Invoice basis", boxes: { box15: 100 }, lines: [], core: 100 };
+  const kea = { ...base, periodEnd: "2025-05-31", status: "Filed", entityId: "kea" };
+  const matai = { ...base, periodEnd: "2025-05-31", status: "Filed", entityId: "matai" };
+  const older = { ...base, periodEnd: "2025-05-31", status: "Filed" };
+  const marked = { id: "e1", at: "e1", who: "x", kind: "filedReturn", targetId: "2025-05-31|entity:kea", summary: "s", before: older, after: kea };
+  const undone = reverse({ filedReturns: [kea, matai] }, marked);
+  assert.deepEqual(undone.filedReturns, [matai, older]);
+  const fresh = { ...marked, before: null };
+  assert.deepEqual(reverse({ filedReturns: [kea, matai] }, fresh).filedReturns, [matai]);
+});
+
+// F26: a posting run is on History, and its Undo reverses what it posted (P3).
+test("undoing a posting run reverses its entries and puts the watermarks back", async () => {
+  const { activeEntries, commitEntries, emptyPostedPart } = await import("@nzosa/core");
+  const line = (accountCode, amount) => ({ accountCode, accountName: accountCode, accountType: "expense", entityId: "", amount, taxType: "NONE", description: "Depreciation" });
+  const draft = { date: "2026-03-31", narration: "Depreciation", source: "depreciation", sourceRef: "dep:2026-03-31", taxBasis: "invoice", lines: [line("416", 16000), line("710", -16000)] };
+  const { posted, created } = commitEntries({ ...emptyPostedPart(), watermarks: { depreciationTo: "2026-03-31" } }, [draft], { postedAt: "2026-04-01T00:00:00Z" });
+  const ran = { id: "e1", at: "e1", who: "x", kind: "postingRun", targetId: "Depreciation run", summary: "Depreciation run: 1 journal posted", before: { watermarks: {} }, after: { entryIds: created.map((e) => e.id) } };
+  const undone = reverse({ transactions: [], posted }, ran, "Ana");
+  assert.equal(activeEntries(undone.posted).length, 0, "reversed");
+  assert.equal(Object.keys(undone.posted.entries).length, 2, "the entry stays, with its reversal beside it");
+  assert.equal(undone.posted.entries[created[0].id].lines[0].amount, 16000, "the original is untouched");
+  assert.deepEqual(undone.posted.watermarks, {});
+  const reversal = Object.values(undone.posted.entries).find((e) => e.reversesId === created[0].id);
+  assert.equal(reversal.postedBy, "Ana");
+  // Under a year lock, refused.
+  assert.throws(() => reverse({ transactions: [], posted, lockDates: { year: "2026-03-31" } }, ran, "Ana"));
+});

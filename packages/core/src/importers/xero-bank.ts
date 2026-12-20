@@ -117,7 +117,10 @@ export const xeroBank: Importer = {
         continue;
       }
       const amount = debit - credit;
-      if (amount === 0) continue;
+      if (amount === 0) {
+        problems.push({ line, row: [...fields], message: "Amount is 0.00: nothing moved" });
+        continue;
+      }
 
       const contact = cells.get("Contact");
       const description = cells.get("Description");

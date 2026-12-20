@@ -1,3 +1,4 @@
+import { unconfirmedSaid } from "./grants-page.js";
 import { showPage } from "../app.js";
 import { myirCard } from "./myir-cards.js";
 import { accountDecided, bookYears } from "../books.js";
@@ -156,8 +157,7 @@ export function renderPersonalYearEnd(): void {
       "Every line of the year coded",
       open === 0
         ? "Every bank line in the year is confirmed, so the rental figures are final."
-        : `${open} bank line${open === 1 ? " is" : "s are"} in the year and not confirmed yet. The ` +
-            "rental figures below include what the rules suggest for them; confirm them on Reconcile.",
+        : `${unconfirmedSaid(open, "the rental figures below")} Confirm them on Reconcile.`,
       open === 0 ? undefined : link("Reconcile", "reconcile"),
     ),
   );

@@ -20,8 +20,9 @@ import type { ProvisionalStandard } from "./rental-schedules.js";
  *   brought forward come off next if shareholder continuity (49%) or the
  *   business continuity test is met, and group loss offsets and subvention
  *   payments are applied as the form has them, signed.
- * - Tax is 28% of taxable income, less overseas tax paid (up to the tax),
- *   foreign investor tax credit and imputation credits. Imputation credits
+ * - Tax is 28% of taxable income, less overseas tax paid (up to the New
+ *   Zealand tax on that income), foreign investor tax credit and imputation
+ *   credits (up to 28% of the gross dividends). Imputation credits
  *   beyond the tax are not refunded: they become a tax loss to carry forward,
  *   found by dividing the excess by 0.28.
  * - Other tax credits (RWT, schedular tax, Māori authority and partnership
@@ -257,8 +258,16 @@ export function ir4Worksheet(options: {
   const overseas = (incomeBy.overseas + (gross ? 0 : n(inputs.overseasTax))) as Cents;
   const credits = (n(inputs.schedularTax) + n(inputs.rwtInterest) + n(inputs.rwtDividends) + n(inputs.maoriCredits) + n(inputs.partnershipCredits)) as Cents;
 
+  // A bright-line loss is not in the return at all (IR4GU, box 19B): it is
+  // kept apart and set against a later taxable land sale.
+  const brightLine = floor0(n(inputs.brightLine)) as Cents;
+  if (n(inputs.brightLine) < 0) {
+    notes.push(
+      `The bright-line loss of $${(-n(inputs.brightLine) / 100).toFixed(2)} is left out of box 19B, as the guide says: keep a record of it, to set against income from a later taxable land sale.`,
+    );
+  }
   // Residential deductions come off residential income only; the excess is carried forward.
-  const residentialIncome = (incomeBy.residential + n(inputs.brightLine) + n(inputs.otherResidential)) as Cents;
+  const residentialIncome = (incomeBy.residential + brightLine + n(inputs.otherResidential)) as Cents;
   const resAvailable = (spent.residential + n(inputs.residentialBroughtForward)) as Cents;
   const resClaimed = Math.min(resAvailable, floor0(residentialIncome)) as Cents;
   const residentialNet = (residentialIncome - resClaimed) as Cents;
@@ -285,11 +294,30 @@ export function ir4Worksheet(options: {
   const taxableIncome = (afterLosses + n(inputs.lossOffsets) + n(inputs.subvention)) as Cents;
 
   const tax = Math.round(floor0(taxableIncome) * COMPANY_TAX_RATE) as Cents;
-  const overseasCredit = Math.min(n(inputs.overseasTax), tax) as Cents;
+  // Overseas tax is a credit only up to the New Zealand tax on that income
+  // (IR4GU, question 18), and never more than the tax there is.
+  const overseasLimit = Math.min(tax, Math.round(floor0(overseas) * COMPANY_TAX_RATE)) as Cents;
+  const overseasCredit = Math.min(n(inputs.overseasTax), overseasLimit) as Cents;
+  if (n(inputs.overseasTax) > overseasCredit) {
+    notes.push(
+      `Overseas tax of $${(n(inputs.overseasTax) / 100).toFixed(2)} was paid, but the credit is limited to the New Zealand tax on that income, $${(overseasCredit / 100).toFixed(2)}. The rest is not claimed.`,
+    );
+  }
   const afterOverseas = (tax - overseasCredit) as Cents;
   const foreign = Math.min(n(inputs.foreignInvestorCredit), afterOverseas) as Cents;
   const afterForeign = (afterOverseas - foreign) as Cents;
-  const imputation = n(inputs.imputationReceived);
+  // The imputation credits claimed are limited to 28% of the gross dividends
+  // (IR4GU, question 14), so surplus credits cannot shelter other income. The
+  // guide applies this dividend by dividend; with only the year's totals it is
+  // applied to the total. All the credits still go into the imputation
+  // account (42C): that is not limited.
+  const imputationLimit = Math.round(floor0(dividends) * COMPANY_TAX_RATE);
+  const imputation = Math.min(n(inputs.imputationReceived), imputationLimit) as Cents;
+  if (n(inputs.imputationReceived) > imputation) {
+    notes.push(
+      `Imputation credits of $${(n(inputs.imputationReceived) / 100).toFixed(2)} are more than 28% of the gross dividends, so $${(imputation / 100).toFixed(2)} is claimed at box 14. All of them still go into the imputation credit account at 42C.`,
+    );
+  }
   const afterImputation = floor0(afterForeign - imputation) as Cents;
   const otherCredits = credits;
   const rlwt = n(inputs.rlwt);
@@ -305,6 +333,11 @@ export function ir4Worksheet(options: {
   if (excessImputation > 0) {
     notes.push(
       `Imputation credits of $${(excessImputation / 100).toFixed(2)} are more than the tax, and cannot be refunded: they add $${(lossFromImputation / 100).toFixed(2)} to the loss carried forward.`,
+    );
+  }
+  if (residentialIncome > 0 || spent.residential > 0) {
+    notes.push(
+      "Question 19's ring-fencing applies only to a close company (five or fewer people holding more than half the votes). Any other company shows its residential rent and costs in box 20B: class them as business income and costs.",
     );
   }
   if (bf > 0 && inputs.continuityBroken === true) {
@@ -367,7 +400,7 @@ export function ir4Worksheet(options: {
       overseas,
       overseasTax: n(inputs.overseasTax),
       residentialRent: incomeBy.residential,
-      brightLine: n(inputs.brightLine),
+      brightLine,
       otherResidential: n(inputs.otherResidential),
       residentialIncome,
       residentialDeductions: spent.residential,

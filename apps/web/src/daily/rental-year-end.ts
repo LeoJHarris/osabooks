@@ -1,3 +1,4 @@
+import { unconfirmedSaid } from "./grants-page.js";
 import { showPage } from "../app.js";
 import { accountDecided, bookYears } from "../books.js";
 import { $, state } from "../state.js";
@@ -162,8 +163,8 @@ export function renderRentalYearEnd(): void {
   ).length;
   if (open > 0) {
     const provisional = note(
-      `Provisional: ${open} bank line${open === 1 ? " is" : "s are"} in the year and not confirmed yet. The ` +
-        "rental figures below include what the rules suggest for them; confirm them on Reconcile.",
+      // As every form says it: lines with no suggestion are not in the figures.
+      `Provisional: ${unconfirmedSaid(open, "the rental figures below")} Confirm them on Reconcile.`,
     );
     provisional.append(" ", link("Reconcile", "reconcile"));
     body.append(provisional);

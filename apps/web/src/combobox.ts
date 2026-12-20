@@ -73,6 +73,9 @@ export function combobox(
   input.value = chosen;
   input.autocomplete = "off";
   input.setAttribute("role", "combobox");
+  // A name for screen readers, which do not read a placeholder as one: they
+  // said "edit text" on every account box (F3).
+  input.setAttribute("aria-label", placeholder.replace(/[….]+$/, "").trim() || "Choose");
   input.setAttribute("aria-expanded", "false");
   input.setAttribute("aria-autocomplete", "list");
 

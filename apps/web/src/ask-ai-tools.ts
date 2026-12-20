@@ -12,7 +12,7 @@ import {
   gstBasis,
   isPostedBankLine,
   postedJournals,
-  varianceInput,
+  confirmedVarianceInput,
 } from "./books.js";
 import { booksCountry, booksMoney, taxWord } from "./country.js";
 import { settingsItems } from "./daily/settings-page.js";
@@ -545,12 +545,16 @@ function getGstSummary(args: Record<string, unknown>): Record<string, unknown> {
   const from = taxYearStart(year);
   const to = taxYearEnd(year);
   try {
-    const returns = computeOurReturns(varianceInput(), from, to);
+    // As the GST return is worked and filed: confirmed lines only (P8).
+    const { input, unconfirmedCount } = confirmedVarianceInput({ from, to });
+    const returns = computeOurReturns(input, from, to);
     return {
       taxName: taxWord(),
       basis: gstBasis(),
       year,
       period: { from, to },
+      // Left out, as the return leaves them out until they are confirmed.
+      unconfirmedLinesLeftOut: unconfirmedCount,
       periods: returns.map((r) => ({
         from: r.period.from,
         to: r.period.to,

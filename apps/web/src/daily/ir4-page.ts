@@ -1,3 +1,4 @@
+import { unconfirmedFor, unconfirmedWarning } from "./grants-page.js";
 import { redraw, showPage } from "../app.js";
 import { bookYears, depreciationWaiting, depreciationWaitingSaid, postedJournals, record, yearEndWaiting } from "../books.js";
 import { $, state } from "../state.js";
@@ -173,6 +174,10 @@ export function renderIr4Page(): void {
   });
   pick.append(when);
   body.append(pick);
+  // Said as IR9 says it (F44): a profit without them, or with only their
+  // suggestions, disagrees with the balance sheet without a word.
+  const waiting = unconfirmedWarning(unconfirmedFor(entity, taxYearStart(year), taxYearEnd(year)), "this IR4");
+  if (waiting !== null) body.append(waiting);
 
   // In the immutable ledger, depreciation and the year-end adjustments are in
   // these figures once posted (Principle P5): said before the figures are used.

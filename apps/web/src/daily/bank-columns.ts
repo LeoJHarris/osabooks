@@ -1,3 +1,4 @@
+import { askOnPage } from "../ui.js";
 import { booksCurrency, booksMoney } from "../country.js";
 import { state } from "../state.js";
 import { savePart } from "../store.js";
@@ -52,6 +53,25 @@ export function looksLikeBankFile(text: string): boolean {
 
 const accountId = (label: string): string =>
   label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "bank";
+
+/** The bank accounts already in these books: each one's name, and the id its lines carry. */
+function bankAccountsHeld(): Map<string, string> {
+  const held = new Map<string, string>();
+  for (const t of state.ledger.transactions) {
+    const label = t.extras?.["accountLabel"];
+    const name = typeof label === "string" && label.trim() !== "" ? label.trim() : t.account;
+    if (!held.has(name)) held.set(name, t.account);
+  }
+  return held;
+}
+
+/** The account a name means: one already in the books by that name or id, else a new one. */
+function accountFor(label: string, held: ReadonlyMap<string, string>): { id: string; known: boolean } {
+  const byName = held.get(label);
+  if (byName !== undefined) return { id: byName, known: true };
+  if ([...held.values()].includes(label)) return { id: label, known: true };
+  return { id: accountId(label), known: false };
+}
 
 type Field = "date" | "amount" | "moneyOut" | "moneyIn" | "payee" | "description" | "reference" | "balance" | "account";
 const FIELDS: readonly [Field, string][] = [
@@ -153,9 +173,19 @@ function card(one: Waiting, host: HTMLElement, importFiles: (files: File[]) => P
   flipLabel.className = "contact-field";
   flipLabel.append(flip, document.createTextNode(" The amount shows money out as positive"));
   flipLabel.hidden = one.layout.amount < 0;
+  // The accounts already here, offered: left as the file's name, the lines
+  // went to a new account nobody asked for (F15).
+  const held = bankAccountsHeld();
   const account = document.createElement("input");
   account.type = "text";
   account.value = one.label;
+  if (held.size > 0) {
+    const list = document.createElement("datalist");
+    list.id = `bank-accounts-${waiting.indexOf(one)}`;
+    for (const name of held.keys()) list.append(Object.assign(document.createElement("option"), { value: name }));
+    account.setAttribute("list", list.id);
+    box.append(list);
+  }
   account.addEventListener("change", () => {
     one.label = account.value.trim() || one.label;
   });
@@ -177,7 +207,7 @@ function card(one: Waiting, host: HTMLElement, importFiles: (files: File[]) => P
   if (problem === null) {
     const read = importWithLayout(one.text, one.layout, {
       file: one.file.name,
-      account: accountId(one.label),
+      account: accountFor(one.label, held).id,
       currency: booksCurrency(),
     });
     // Which account each line goes on, where the file holds several.
@@ -214,7 +244,7 @@ function card(one: Waiting, host: HTMLElement, importFiles: (files: File[]) => P
     count.textContent =
       `${read.transactions.length} line${read.transactions.length === 1 ? "" : "s"} would come in` +
       (several ? `, on ${accounts.size} accounts` : "") +
-      (read.problems.length > 0 ? `, ${read.problems.length} left out (totals and lines with no date)` : "") +
+      (read.problems.length > 0 ? `, ${read.problems.length} left out (totals, and lines with an unreadable date or amount, or 0.00)` : "") +
       ". Check the amounts: money out should be minus.";
     preview.append(count);
   } else {
@@ -235,11 +265,30 @@ function card(one: Waiting, host: HTMLElement, importFiles: (files: File[]) => P
       go.disabled = true;
       const signature = layoutSignature(one.guess.columns);
       const label = account.value.trim() || one.label;
+      const chosen = accountFor(label, held);
+      // A file naming its own accounts puts each line on those; the box is
+      // only for a file that names one, or none.
+      const named = (one.layout.account ?? -1) >= 0;
+      if (
+        !chosen.known &&
+        !named &&
+        held.size > 0 &&
+        !(await askOnPage(
+          `There is no bank account called "${label}" in these books, so these lines would go on a new one. ` +
+            `The accounts here are: ${[...held.keys()].join(", ")}.`,
+          `Make the new account "${label}"`,
+          "Choose an account",
+        ))
+      ) {
+        go.disabled = false;
+        account.focus();
+        return;
+      }
       state.ledger = {
         ...state.ledger,
         bankLayouts: {
           ...(state.ledger.bankLayouts ?? {}),
-          [signature]: { layout: one.layout, account: accountId(label), accountLabel: label },
+          [signature]: { layout: one.layout, account: chosen.id, accountLabel: label },
         },
       };
       state.persistent = await savePart(state.ledger);

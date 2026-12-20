@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stockAdjustment, stockValue, trackStock } from "../dist/index.js";
+import { newStockShortfalls, stockAdjustment, stockShortfalls, stockValue, trackStock } from "../dist/index.js";
 
 test("a count is valued at each product's unit cost", () => {
   assert.equal(stockValue({ lines: [{ itemId: "a", quantity: 12, unitCost: 450 }, { itemId: "b", quantity: 2.5, unitCost: 1999 }] }), 5400 + 4998);
@@ -147,4 +147,28 @@ test("explicit tracked toggle, SKU lookup, single-item adjustments, per-item acc
   assert.ok(valCsv.includes("WGT-01") && valCsv.includes("48.00"));
   const movCsv = formatStockMovementsCsv(items, history);
   assert.ok(movCsv.includes("Opening") && movCsv.includes("Adjusted") && movCsv.includes("Damaged stock"));
+});
+
+// F35: selling stock not on hand is refused, as Xero does.
+test("a sale before the stock is bought is a shortfall; one after it is not", () => {
+  const items = [{ id: "w", name: "Widget", kind: "product", tracked: true }];
+  const bill = { number: "B1", kind: "purchase", issued: "2026-03-10", credit: false, lines: [{ itemCode: "w", quantity: 5, net: 5000, description: "" }] };
+  const sale = (issued, quantity) => ({ number: `S-${issued}`, kind: "sales", issued, credit: false, lines: [{ itemCode: "w", quantity, net: 9000, description: "" }] });
+  const short = (docs) => stockShortfalls(items, trackStock(items, docs, []).history);
+  assert.deepEqual(short([bill, sale("2026-03-12", 5)]), []);
+  assert.deepEqual(short([bill, sale("2026-03-01", 2)]).map((s) => [s.date, s.onHand]), [["2026-03-01", -2]]);
+  assert.deepEqual(short([bill, sale("2026-03-12", 6)]).map((s) => [s.date, s.onHand]), [["2026-03-12", -1]]);
+  // Deleting the bill leaves the sale short.
+  assert.equal(short([sale("2026-03-12", 5)]).length, 1);
+});
+
+test("a product already short holds changes to no worse", () => {
+  const was = [{ itemId: "w", name: "Widget", date: "2026-03-01", onHand: -2, lowest: -2 }];
+  assert.deepEqual(newStockShortfalls(was, was), [], "unchanged");
+  assert.deepEqual(newStockShortfalls(was, []), [], "fixed");
+  assert.equal(newStockShortfalls(was, [{ ...was[0], onHand: -3 }]).length, 1, "shorter the same day");
+  assert.equal(newStockShortfalls(was, [{ ...was[0], date: "2026-02-01" }]).length, 1, "short earlier");
+  assert.equal(newStockShortfalls([], was).length, 1, "newly short");
+  assert.deepEqual(newStockShortfalls(was, [{ ...was[0], date: "2026-04-01" }]), [], "short later, not worse");
+  assert.equal(newStockShortfalls(was, [{ ...was[0], lowest: -100 }]).length, 1, "a further sale, later, of stock not there");
 });

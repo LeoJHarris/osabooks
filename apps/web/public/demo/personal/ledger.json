@@ -5397,7 +5397,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "270",
@@ -5407,7 +5408,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "275",
@@ -5417,7 +5419,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "420",
@@ -5427,7 +5430,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "430",
@@ -5437,7 +5441,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "440",
@@ -5447,7 +5452,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "450",
@@ -5457,7 +5463,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "455",
@@ -5467,7 +5474,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "460",
@@ -5477,7 +5485,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "470",
@@ -5487,7 +5496,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "exempt",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "720",
@@ -5497,7 +5507,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "out-of-scope",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "900",
@@ -5507,7 +5518,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "out-of-scope",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "loan_payable"
   },
   {
    "code": "960",
@@ -5517,7 +5529,8 @@
    "description": "",
    "entity": "Sam Taylor",
    "gstTreatment": "out-of-scope",
-   "entityKind": "personal"
+   "entityKind": "personal",
+   "detailType": "standard"
   },
   {
    "code": "200R",
@@ -5527,7 +5540,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "404R",
@@ -5537,7 +5551,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "433R",
@@ -5547,7 +5562,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "437R",
@@ -5557,7 +5573,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "445R",
@@ -5567,7 +5584,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "473R",
@@ -5577,7 +5595,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "449R",
@@ -5587,7 +5606,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "exempt",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "720R",
@@ -5597,7 +5617,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "out-of-scope",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "standard"
   },
   {
    "code": "900R",
@@ -5607,7 +5628,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "out-of-scope",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "loan_payable"
   },
   {
    "code": "970R",
@@ -5617,7 +5639,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "out-of-scope",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "owner_capital"
   },
   {
    "code": "980R",
@@ -5627,7 +5650,8 @@
    "description": "",
    "entity": "Flat 2, 14 Kawai Street",
    "gstTreatment": "out-of-scope",
-   "entityKind": "residential"
+   "entityKind": "residential",
+   "detailType": "owner_drawings"
   }
  ],
  "openingBalances": {

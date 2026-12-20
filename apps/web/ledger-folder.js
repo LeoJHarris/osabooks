@@ -28,6 +28,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { lockedWriteRefusal } from "@nzosa/core";
 
 /**
  * The parts a ledger is made of.
@@ -126,6 +127,16 @@ export function writePart(folder, part, data, expected, allowEmpty = false) {
   // only honest caller is one that says outright that it means it.
   if (!allowEmpty && isEmpty(data) && !isEmpty(current.data)) {
     return { ok: false, refusedEmpty: true, current };
+  }
+
+  // Lock dates, held here as the hosted books hold them in the database: a
+  // write that would change a locked period is refused whoever sends it -- a
+  // stale tab, an older app, a script -- not only when the page notices.
+  // A part written for the first time is books being made (an import, a
+  // restore into a cleared folder), not a change to what was locked.
+  const locked = current.version === 0 ? null : lockedWriteRefusal(part, current.data, data, (other) => readPart(folder, other).data);
+  if (locked !== null) {
+    return { ok: false, locked, current };
   }
 
   const version = current.version + 1;

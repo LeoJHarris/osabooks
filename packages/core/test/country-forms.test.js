@@ -159,6 +159,9 @@ test("US estimated tax dates move off weekends", () => {
   // 15 June 2025 was a Sunday, 15 January 2028 a Saturday.
   assert.deepEqual(estimatedTaxDates(2025), ["2025-04-15", "2025-06-16", "2025-09-15", "2026-01-15"]);
   assert.deepEqual(estimatedTaxDates(2027), ["2027-04-15", "2027-06-15", "2027-09-15", "2028-01-17"]);
+  // F38: a calendar-year corporation pays the fourth on 15 December (Form 1120-W).
+  assert.deepEqual(estimatedTaxDates(2026, "corporation"), ["2026-04-15", "2026-06-15", "2026-09-15", "2026-12-15"]);
+  assert.deepEqual(estimatedTaxDates(2027, "corporation"), ["2027-04-15", "2027-06-15", "2027-09-15", "2027-12-15"]);
 });
 
 test("1099-NEC: who was paid over the year's threshold", () => {

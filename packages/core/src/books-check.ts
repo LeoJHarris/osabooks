@@ -387,7 +387,11 @@ export function booksCheck(options: BooksCheckOptions): BooksCheckResult {
       severity: "info",
       title: `${unconfirmedCount} unconfirmed bank line${unconfirmedCount === 1 ? "" : "s"} of ${formatAmount(largeUnconfirmedThreshold)} or more`,
       detail:
-        "Unconfirmed bank lines are left out of your GST return and financial statements until you confirm them on Reconcile.",
+        // The reports read suggestions as a preview; the GST return leaves
+        // them out. Said in GST terms, which the page puts in the books'
+        // own tax's words (F19).
+        "Until you confirm them on Reconcile, unconfirmed bank lines are in the reports only as their suggestions " +
+        "code them, and left out of your GST return.",
       count: unconfirmedCount,
       items: unconfirmedItems,
     });

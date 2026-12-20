@@ -1,5 +1,5 @@
 import { booksCountry, booksCurrency, booksMoney } from "../country.js";
-import { confirmedVarianceInput, gstBasis, varianceInput, recomputeVariance, record, recordFiledReturn, saveEntities, varianceStale } from "../books.js";
+import { confirmedVarianceInput, filedReturnsOf, gstBasis, returnsOfEntity, varianceInput, recomputeVariance, record, recordFiledReturn, saveEntities, varianceStale } from "../books.js";
 import { bookYearsEnded, gstContexts, myirCard } from "./myir-cards.js";
 import { gstAccountSection } from "./gst-account-panel.js";
 import { $, state } from "../state.js";
@@ -15,7 +15,6 @@ import {
   gstWithin,
   parseAmount,
   localToday,
-  sameRegistration,
 } from "@nzosa/core";
 import type { FiledReturn, GstReturnResult, VarianceNote } from "@nzosa/core";
 import { loadFiledReturns } from "../migrate/file-intake.js";
@@ -195,6 +194,25 @@ export function renderVariance(): void {
       `GST treatment and were assumed standard-rated (${formatAmount(assumedTax)} of GST). Code ` +
       `them, or set a GST treatment on their account, before relying on the differences below.`;
     body.append(warning);
+  }
+
+  // "Ours" is what these books would file now: confirmed lines only, as the
+  // return itself is worked. Lines still to confirm are no difference yet,
+  // and said here so a gap that is only waiting on them reads as that.
+  const froms = rows.map((row) => row.computed?.period.from).filter((d): d is string => d !== undefined).sort();
+  const ends = rows.map((row) => row.periodEnd).sort();
+  const firstFrom = froms[0];
+  const lastEnd = ends[ends.length - 1];
+  if (firstFrom !== undefined && lastEnd !== undefined) {
+    const { unconfirmedCount: waiting } = confirmedVarianceInput({ from: firstFrom, to: lastEnd });
+    if (waiting > 0) {
+      const left = document.createElement("p");
+      left.className = "variance-note";
+      left.textContent =
+        `${waiting} bank line${waiting === 1 ? " in these periods is" : "s in these periods are"} not confirmed yet, ` +
+        "so, as on the GST return, they are not in Ours. Confirm them on Reconcile to bring them in.";
+      body.append(left);
+    }
   }
 
   hint.textContent =
@@ -440,12 +458,8 @@ function filedReturnTools(): HTMLElement {
     ours = [];
   }
   const ended = ours.filter((r) => r.period.to < today);
-  const activeGst = state.ledger.entities?.entities.find((e) => e.id === state.entityFilter)?.gstNumber?.trim() || undefined;
-  const held = new Set(
-    state.filed
-      .filter((f) => activeGst === undefined || f.registration === undefined || sameRegistration(f.registration, activeGst))
-      .map((f) => f.periodEnd),
-  );
+  const active = state.ledger.entities?.entities.find((e) => e.id === state.entityFilter);
+  const held = new Set(filedReturnsOf(returnsOfEntity(active)).map((f) => f.periodEnd));
   const unfiled = ended.filter((r) => !held.has(r.period.to)).slice(-12).reverse();
 
   const actions = document.createElement("div");

@@ -210,6 +210,26 @@ export async function readFiledReturns(
  * Deliberately the same core calls the command line makes, in the same order,
  * so the two cannot drift apart and quietly compare different things.
  */
+/**
+ * Whether a bank line is one this return is for: the chosen entity's (by its
+ * coding, else its bank account), or on the bank accounts picked. The one
+ * rule, so what the return says it leaves out is counted from the same lines
+ * it covers: the unconfirmed count once took every entity's (F9).
+ */
+export function lineInReturnScope(
+  input: Pick<VarianceInput, "accounts" | "belongsTo" | "rules" | "overrides">,
+  codeFor?: (t: Transaction) => string | null | undefined,
+): (t: Transaction) => boolean {
+  const belongs = input.belongsTo;
+  if (belongs !== undefined) {
+    const rules: RuleSet = { ...((input.rules as RuleFile | undefined) ?? {}), overrides: input.overrides };
+    const code = codeFor ?? ((t: Transaction) => categorise(t, rules).code);
+    return (t) => belongs(t.account, code(t) ?? "");
+  }
+  if (input.accounts.length === 0) return () => true;
+  return (t) => input.accounts.includes(t.account);
+}
+
 export function computeOurReturns(input: VarianceInput, from: string, to: string): GstReturnResult[] {
   // Principle P8: on Persisted-GL books (outside unconfirmed preview mode),
   // the boxes come from the frozen `posted` entries, so a rule or setting
@@ -281,13 +301,9 @@ function computeLiveReturns(input: VarianceInput, from: string, to: string): Gst
     return codes.get(t) ?? null;
   };
 
-  const belongs = input.belongsTo;
+  const inScope = lineInReturnScope(input, codeFor);
   const selected = [
-    ...(belongs !== undefined
-      ? expanded.transactions.filter((t) => belongs(t.account, codeFor(t) ?? ""))
-      : input.accounts.length === 0
-        ? expanded.transactions
-        : expanded.transactions.filter((t) => input.accounts.includes(t.account))),
+    ...expanded.transactions.filter(inScope),
     // Chosen by entity when they were made, not by bank account: a document
     // goes through no bank account.
     ...(documents ?? []).map((d) => d.transaction),

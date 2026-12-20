@@ -77,16 +77,50 @@ test("imputation credits are set against the tax, and the excess becomes a loss,
   assert.equal(t.box.dividends, 1_000_000, "credits are added back to give the gross dividend");
   assert.equal(t.box.tax, 280_000);
   assert.equal(t.box.afterImputation, 0, "28% of $10,000 is $2,800, covered exactly");
-  const more = sheet({ imputationReceived: 400_000, grossBooks: true }, [{ code: "300", name: "Dividends received", amount: 1_000_000 }], []);
+  // A business loss leaves less tax than the credits: the excess (30G over
+  // 30F) divided by 0.28 is a loss to carry forward (IR4GU, box 30G).
+  const more = sheet(
+    { imputationReceived: 280_000, grossBooks: true },
+    [{ code: "300", name: "Dividends received", amount: 1_000_000 }, { code: "200", name: "Sales", amount: 100_000 }],
+    [{ code: "400", name: "Materials", amount: 600_000 }],
+  );
+  assert.equal(more.box.taxableIncome, 500_000);
+  assert.equal(more.box.tax, 140_000);
   assert.equal(more.box.afterImputation, 0);
-  assert.equal(more.lossCarriedForward, Math.round((400_000 - 280_000) / 0.28));
+  assert.equal(more.lossCarriedForward, Math.round((280_000 - 140_000) / 0.28));
   assert.ok(more.notes.some((x) => /cannot be refunded/.test(x)));
 });
 
-test("overseas tax is a credit up to the tax", () => {
-  const s = sheet({ overseasTax: 99_000_000 }, [{ code: "300", name: "Sales", amount: 1_000_000 }], []);
-  assert.equal(s.box.overseasCredit, s.box.tax);
-  assert.equal(s.box.afterOverseas, 0);
+test("imputation credits claimed are limited to 28% of the gross dividends; the account takes them all (IR4GU q14, 42C)", () => {
+  const s = sheet({ imputationReceived: 400_000, grossBooks: true }, [{ code: "300", name: "Dividends received", amount: 1_000_000 }], []);
+  assert.equal(s.box.dividends, 1_000_000);
+  assert.equal(s.box.imputationReceived, 280_000, "box 14: what can be claimed");
+  assert.equal(s.box.afterImputation, 0);
+  assert.equal(s.lossCarriedForward, 0, "credits over the 28% limit are not turned into a loss");
+  assert.equal(s.ica.imputationReceived, 400_000, "42C: every credit received");
+  assert.ok(s.notes.some((x) => /more than 28% of the gross dividends/.test(x)));
+});
+
+test("overseas tax is a credit only up to the New Zealand tax on that income (IR4GU q18)", () => {
+  const s = sheet(
+    { overseasTax: 400_000, grossBooks: true },
+    [{ code: "300", name: "Overseas income", amount: 1_000_000 }, { code: "200", name: "Sales", amount: 1_000_000 }],
+    [],
+  );
+  assert.equal(s.box.tax, 560_000);
+  assert.equal(s.box.overseasCredit, 280_000, "28% of the $10,000 overseas income, not the $4,000 paid");
+  assert.equal(s.box.afterOverseas, 280_000, "the tax on the New Zealand sales is still owed");
+  assert.ok(s.notes.some((x) => /limited to the New Zealand tax on that income/.test(x)));
+  const all = sheet({ overseasTax: 99_000_000 }, [{ code: "300", name: "Sales", amount: 1_000_000 }], []);
+  assert.ok(all.box.overseasCredit <= all.box.tax, "and never more than the tax there is");
+});
+
+test("a bright-line loss is left out of box 19B and kept apart (IR4GU 19B)", () => {
+  const s = sheet({ brightLine: -500_000 }, [{ code: "R", name: "Residential rent", amount: 1_000_000 }], []);
+  assert.equal(s.box.brightLine, 0);
+  assert.equal(s.box.residentialIncome, 1_000_000);
+  assert.ok(s.notes.some((x) => /bright-line loss/.test(x)));
+  assert.ok(s.notes.some((x) => /close company/.test(x)));
 });
 
 test("residential deductions come off residential income only", () => {

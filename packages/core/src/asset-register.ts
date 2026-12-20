@@ -43,10 +43,13 @@ export const FIXED_ASSET_COLUMNS = [
 ] as const;
 
 /** The methods the depreciation engine works, as a register writes them. */
-export const DEPRECIATION_METHODS: readonly { value: string; label: string }[] = [
+export const DEPRECIATION_METHODS: readonly { value: string; label: string; country?: string }[] = [
   { value: "Diminishing Value", label: "Diminishing value" },
   { value: "Straight Line", label: "Straight line" },
   { value: "No Depreciation", label: "No depreciation" },
+  // Real property in the United States (MACRS, straight line, mid-month).
+  { value: "MACRS 27.5 Mid-Month", label: "Residential rental building: 27.5 years, mid-month", country: "us" },
+  { value: "MACRS 39 Mid-Month", label: "Nonresidential building: 39 years, mid-month", country: "us" },
 ];
 
 /** Whether a method charges nothing at all. */

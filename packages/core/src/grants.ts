@@ -196,8 +196,14 @@ export function grantYearEnd(
  * is left -- the same rows on screen and in the file, so what is sent is what
  * was read.
  */
-export function grantReportRows(position: GrantPosition, entityName: string, asAt: IsoDate): string[][] {
-  const money = (cents: number): string => (cents / 100).toFixed(2);
+export function grantReportRows(
+  position: GrantPosition,
+  entityName: string,
+  asAt: IsoDate,
+  // Plain in the file, so a spreadsheet reads a number; the screen passes its
+  // own, with thousands separators as everywhere else.
+  money: (cents: number) => string = (cents) => (cents / 100).toFixed(2),
+): string[][] {
   const { grant } = position;
   const rows: string[][] = [
     ["Grant report", entityName],

@@ -298,7 +298,12 @@ export function importWithLayout(
       problems.push({ line, row: [...fields], message: "Unreadable amount" });
       continue;
     }
-    if (amount === 0) continue;
+    if (amount === 0) {
+      // Nothing moved, so nothing to import, but said (P10: no line dropped
+      // without a word): a 0.00 line once vanished from the file (F14).
+      problems.push({ line, row: [...fields], message: "Amount is 0.00: nothing moved" });
+      continue;
+    }
     const payee = cell(fields, layout.payee);
     const description = cell(fields, layout.description);
     const balance = layout.balance >= 0 ? moneyOf(cell(fields, layout.balance), options.currency) : null;

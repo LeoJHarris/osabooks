@@ -293,28 +293,33 @@ function renderEmployerBar(container: HTMLElement): void {
 
   validate();
 
-  // Small or large: how soon each payday has to be filed.
-  const sizeLabel = document.createElement("label");
-  sizeLabel.className = "payroll-employer-label";
-  sizeLabel.innerHTML = "<strong>Employer size:</strong> ";
-  const size = document.createElement("select");
+  // How each payday is filed, which sets how soon: two working days after
+  // payday for a myIR upload (the file this page makes), ten on paper.
+  const filingLabel = document.createElement("label");
+  filingLabel.className = "payroll-employer-label";
+  filingLabel.innerHTML = "<strong>Payday filing:</strong> ";
+  const filing = document.createElement("select");
+  filing.title =
+    "Filed electronically (a myIR upload), employment information is due 2 working days after payday. " +
+    "Only an employer with less than $50,000 of PAYE and ESCT a year may file on paper, within 10. " +
+    "25 December to 15 January are not working days.";
   for (const [value, text] of [
-    ["small", "Small: file within 10 working days of payday"],
-    ["large", "Large ($500,000 or more PAYE and ESCT a year): within 2"],
+    ["electronic", "In myIR: within 2 working days"],
+    ["paper", "On paper: within 10 working days"],
   ] as const) {
     const option = document.createElement("option");
     option.value = value;
     option.textContent = text;
-    option.selected = (payroll.employerSize ?? "small") === value;
-    size.append(option);
+    option.selected = (payroll.filing ?? "electronic") === value;
+    filing.append(option);
   }
-  size.addEventListener("change", async () => {
-    payroll.employerSize = size.value === "large" ? "large" : "small";
+  filing.addEventListener("change", async () => {
+    payroll.filing = filing.value === "paper" ? "paper" : "electronic";
     await commitPayroll(payroll, "Payroll changed", true);
   });
-  sizeLabel.append(size);
+  filingLabel.append(filing);
 
-  bar.append(label, input, feedback, sizeLabel);
+  bar.append(label, input, feedback, filingLabel);
   container.append(bar);
   renderContact(container, payroll);
   renderAccounts(container, payroll);
@@ -1724,7 +1729,7 @@ function renderPayRunsList(container: HTMLElement): void {
       </svg>
       <span>Download Payday Filing (myIR CSV)</span>
     `;
-    const fileBy = paydayFilingDue(run.payDate, payroll.employerSize ?? "small");
+    const fileBy = paydayFilingDue(run.payDate, payroll.filing ?? "electronic");
     dlBtn.title = `Export Inland Revenue Employment Information (EI) CSV. File it by ${fileBy}.`;
     const due = document.createElement("span");
     due.className = "payroll-file-by";

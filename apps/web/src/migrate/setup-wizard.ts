@@ -48,7 +48,7 @@ import { addStandardForAll, openStandardAccounts } from "../daily/standard-accou
 import { describeRules } from "../rules-ui.js";
 import type { RuleFileShape } from "../rules-ui.js";
 import { $, state } from "../state.js";
-import { backendKind, booksReadOnly, emptyCloudBooks, ledgerName, save, switchLedger, writesToFolder } from "../store.js";
+import { backendKind, booksReadOnly, emptyCloudBooks, ledgerName, save, switchLedger, writesToFolder, loadEvents } from "../store.js";
 import type { StoredLedger } from "../store.js";
 import { askOnPage, note, setLoadingStatus, tellOnPage } from "../ui.js";
 import { DEMO_PERSONAS, booksFromLink, currentDemoPersona, demoFolder, rememberDemoPersona } from "../demo-personas.js";
@@ -2108,12 +2108,19 @@ export async function loadDemoData(button: HTMLButtonElement, persona?: string):
   if (writesToFolder()) {
     button.disabled = true;
     button.textContent = "Opening…";
-    if (!(await switchLedger("demo", "Demo"))) {
+    const opened = await switchLedger("demo", "Demo");
+    if (opened === null) {
       await tellOnPage("Could not open the demo books.");
       button.disabled = false;
       button.textContent = "Open the demo books";
       return;
     }
+    // The demo's own books, not the ones just left, are what the files fill:
+    // its ledger, chart and History, or a record() would write the old books'
+    // History into the demo.
+    state.ledger = opened;
+    state.chart = opened.chart ?? [];
+    state.events = await loadEvents();
     // The demo ledger is the open one now. Filling it cannot touch anything
     // else, and if it already holds the demo the reload simply shows it.
     await loadStartupFiles("demo", true);

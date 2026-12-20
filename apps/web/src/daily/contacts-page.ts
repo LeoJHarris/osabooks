@@ -1,4 +1,4 @@
-import { isCostType, isIncomeType, isOperatingExpenseType, isValidIrdNumber, maskSsnTaxId } from "@nzosa/core";
+import { isCostType, isIncomeType, isOperatingExpenseType, isValidIrdNumber, maskSsnTaxId, prepaymentRemaining } from "@nzosa/core";
 import { redraw } from "../app.js";
 import { attachmentsControl } from "./attachments-ui.js";
 import { invoiceBalanceMap, record } from "../books.js";
@@ -81,6 +81,8 @@ interface Owing {
   pastDue: number;
   /** Days past due of the oldest of them. */
   lateDays: number;
+  /** A customer's deposits not yet used on an invoice: money held for them. */
+  depositHeld: number;
 }
 
 // The day where the person is: these books are kept in their own country.
@@ -93,7 +95,7 @@ function owing(): Map<string, Owing> {
     // An estimate or a draft is not owed yet.
     if (!isPosted(balance.invoice)) continue;
     const key = contactKey(documentContactName(held(), balance.invoice));
-    const one = out.get(key) ?? { owedToUs: 0, weOwe: 0, documents: 0, pastDue: 0, lateDays: 0 };
+    const one = out.get(key) ?? { owedToUs: 0, weOwe: 0, documents: 0, pastDue: 0, lateDays: 0, depositHeld: 0 };
     one.documents += 1;
     // In the books' money, each document converted at its own rate: a US$800
     // invoice is not $800 owed (code review of 20 November, 1.5).
@@ -107,6 +109,16 @@ function owing(): Map<string, Owing> {
         one.lateDays = Math.max(one.lateDays, days);
       }
     } else one.weOwe += inBooks;
+    out.set(key, one);
+  }
+  // Deposits held: owed back, or to be supplied against (F30).
+  const invoices = state.ledger.invoices ?? [];
+  for (const p of state.ledger.customerPrepayments ?? []) {
+    const left = prepaymentRemaining(p, invoices);
+    if (left <= 0) continue;
+    const key = contactKey(p.contact);
+    const one = out.get(key) ?? { owedToUs: 0, weOwe: 0, documents: 0, pastDue: 0, lateDays: 0, depositHeld: 0 };
+    one.depositHeld += left;
     out.set(key, one);
   }
   return out;
@@ -807,13 +819,22 @@ export function renderContacts(): void {
     entry.kinds.add(doc.kind === "purchase" ? "vendor" : "customer");
     named.set(key, entry);
   }
+  // And whoever paid a deposit: a customer the business holds money for.
+  for (const p of state.ledger.customerPrepayments ?? []) {
+    const name = p.contact.trim();
+    const key = contactKey(name);
+    if (name === "" || listed.has(key)) continue;
+    const entry = named.get(key) ?? { name, kinds: new Set<ContactKind>() };
+    entry.kinds.add("customer");
+    named.set(key, entry);
+  }
   if (named.size > 0 && editing !== "new") {
     const offer = document.createElement("p");
     offer.className = "payout-banner";
     const what = [...named.values()].map((n) => n.name);
     offer.append(
       document.createTextNode(
-        `Your invoices and bills name ${named.size} ${named.size === 1 ? "customer or supplier" : "customers and suppliers"} ` +
+        `Your invoices, bills and deposits name ${named.size} ${named.size === 1 ? "customer or supplier" : "customers and suppliers"} ` +
           `not listed here: ${what.slice(0, 6).join(", ")}${what.length > 6 ? ` and ${what.length - 6} more` : ""}. `,
       ),
     );
@@ -882,7 +903,15 @@ export function renderContacts(): void {
       [contact.email ?? "", "report-name"],
       [contact.phone ?? "", "report-name"],
       [sums !== undefined && sums.owedToUs !== 0 ? booksMoney(sums.owedToUs) : "", "report-amount"],
-      [sums !== undefined && sums.weOwe !== 0 ? booksMoney(sums.weOwe) : "", "report-amount"],
+      [
+        [
+          sums !== undefined && sums.weOwe !== 0 ? booksMoney(sums.weOwe) : "",
+          sums !== undefined && sums.depositHeld > 0 ? `deposit held ${booksMoney(sums.depositHeld)}` : "",
+        ]
+          .filter((x) => x !== "")
+          .join(" · "),
+        "report-amount",
+      ],
       ...(vendors
         ? ((): [string, string][] => {
             const paid = paidToThem(contact);

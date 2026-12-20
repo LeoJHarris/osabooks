@@ -1,6 +1,6 @@
 import { isProfitAndLossType } from "@nzosa/core";
 import { moduleOn } from "./modules.js";
-import { bookYears, gstBasis, postedJournals, varianceInput } from "./books.js";
+import { bookYears, confirmedVarianceInput, gstBasis, postedJournals } from "./books.js";
 import { ir3For, manualJournalEvents, postedOf, rentalSchedulesFor, reportLookups } from "./daily/reports.js";
 import { state } from "./state.js";
 import { note } from "./ui.js";
@@ -561,7 +561,8 @@ function preamble(year: number): string[] {
 
 function ourReturns(period: Period): GstReturnResult[] {
   try {
-    return computeOurReturns(varianceInput(), period.from, period.to).filter(
+    // As the GST return is worked and filed: confirmed lines only (P8).
+    return computeOurReturns(confirmedVarianceInput().input, period.from, period.to).filter(
       (one) => one.period.to >= period.from && one.period.to <= period.to,
     );
   } catch {

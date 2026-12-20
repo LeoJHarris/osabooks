@@ -174,9 +174,57 @@ export interface DepreciationOptions {
   byDays?: boolean;
 }
 
-/** The charge on a base for a stretch of time, capped at what is left. */
-function charge(base: Cents, rate: number, from: IsoDate, to: IsoDate, cap: Cents, options: DepreciationOptions): Cents {
+/**
+ * A building depreciated over a fixed life with the mid-month convention, as
+ * the United States does real property (MACRS, straight line): 27.5 years for
+ * a residential rental building, 39 for a nonresidential one. The month it is
+ * placed in service, and the month it is sold, each count as half a month.
+ */
+const FIXED_LIVES: readonly { pattern: RegExp; years: number }[] = [
+  { pattern: /27\.5/, years: 27.5 },
+  { pattern: /\b39\b/, years: 39 },
+];
+
+/** The fixed life a method depreciates over, in years, or undefined for a method worked on a rate. */
+export function fixedLifeYears(method: string): number | undefined {
+  if (!/mid-?month|macrs/i.test(method)) return undefined;
+  return FIXED_LIVES.find((l) => l.pattern.test(method))?.years;
+}
+
+/** Whether an asset is depreciated with the mid-month convention. */
+export function isMidMonth(asset: Pick<FixedAsset, "method">): boolean {
+  return fixedLifeYears(asset.method) !== undefined;
+}
+
+/** The yearly rate an asset is charged at: its fixed life's, exactly, or the one recorded. */
+function rateOf(asset: FixedAsset): number {
+  const years = fixedLifeYears(asset.method);
+  return years === undefined ? asset.rate : 100 / years;
+}
+
+/**
+ * The charge on a base for a stretch of time, capped at what is left. With
+ * the mid-month convention, the stretch's first month counts half when it is
+ * the month the asset was placed in service, and its last when it is the
+ * month it was sold.
+ */
+function charge(
+  base: Cents,
+  rate: number,
+  from: IsoDate,
+  to: IsoDate,
+  cap: Cents,
+  options: DepreciationOptions,
+  midMonth?: { placed: IsoDate; sold: IsoDate | null },
+): Cents {
   if (to < from || rate <= 0) return 0;
+  if (midMonth !== undefined) {
+    const months =
+      monthsInclusive(from, to) -
+      (from.slice(0, 7) === midMonth.placed.slice(0, 7) ? 0.5 : 0) -
+      (midMonth.sold !== null && to.slice(0, 7) === midMonth.sold.slice(0, 7) ? 0.5 : 0);
+    return Math.min(cap, Math.max(0, Math.round((base * rate * months) / (100 * 12))));
+  }
   if (options.byDays === true) {
     return Math.min(cap, Math.round((base * rate * daysInclusive(from, to)) / (100 * 365)));
   }
@@ -244,11 +292,16 @@ function priorDepreciationOf(asset: FixedAsset, from: IsoDate, period: DateRange
     if (end < from) continue;
 
     const base = diminishing ? book : asset.cost;
-    const taken = charge(base, asset.rate, from > start ? from : start, end > priorEnd ? priorEnd : end, book, options);
+    const taken = charge(base, rateOf(asset), from > start ? from : start, end > priorEnd ? priorEnd : end, book, options, midMonthOf(asset, from));
     accumulated += taken;
     book -= taken;
   }
   return accumulated;
+}
+
+/** The mid-month convention's dates for an asset that uses it. */
+function midMonthOf(asset: FixedAsset, placed: IsoDate): { placed: IsoDate; sold: IsoDate | null } | undefined {
+  return isMidMonth(asset) ? { placed, sold: asset.disposed } : undefined;
 }
 
 export function depreciationSchedule(
@@ -292,13 +345,16 @@ export function depreciationSchedule(
       disposedInPeriod && asset.depreciatedTo !== undefined && asset.disposed !== null
         ? [asset.depreciatedTo, asset.disposed, period.to].sort()[0]!
         : undefined;
+    const mid = midMonthOf(asset, from);
     const depreciation = disposedInPeriod
       ? chosenTo !== undefined
-        ? charge(base, asset.rate, start, chosenTo, opening, options)
-        : options.byDays === true
-          ? charge(base, asset.rate, start, asset.disposed ?? period.to, opening, options)
+        ? charge(base, rateOf(asset), start, chosenTo, opening, options, mid)
+        : options.byDays === true || mid !== undefined
+          ? // Australia, and real property under the mid-month convention: to the
+            // day, or the month, it was sold.
+            charge(base, rateOf(asset), start, asset.disposed ?? period.to, opening, options, mid)
           : 0
-      : charge(base, asset.rate, start, period.to, opening, options);
+      : charge(base, rateOf(asset), start, period.to, opening, options, mid);
 
     rows.push({
       asset,

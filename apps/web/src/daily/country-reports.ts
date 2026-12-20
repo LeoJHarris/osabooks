@@ -115,6 +115,8 @@ function formFor(
   form: FormDefinition,
   pick: (entity: Entity) => boolean,
   none: string,
+  /** Said under one entity's form, where something about it needs saying. */
+  sayAfter?: (filled: FormSchedule) => string | null,
 ): void {
   const chosen = entities().filter(pick);
   if (chosen.length === 0) {
@@ -129,6 +131,12 @@ function formFor(
     const owners = (entity.owners ?? []).map((o) => `${o.name} ${o.percent}%`).join(" / ");
     heading.textContent = `${entity.name}${owners === "" ? "" : ` — ${owners}`}`;
     body.append(heading, formTable(filled));
+    const said = sayAfter?.(filled) ?? null;
+    if (said !== null) {
+      const warn = note(said);
+      warn.classList.add("warn");
+      body.append(warn);
+    }
   }
   for (const said of form.notes ?? []) body.append(note(said));
 }
@@ -138,7 +146,22 @@ export function renderScheduleE(body: HTMLElement, year: number): void {
   const title = document.createElement("h3");
   title.textContent = `Schedule E, Part I — ${year}`;
   body.append(title);
-  formFor(body, year, SCHEDULE_E, isRental, "No rental properties in these books. Add one on Entities & accounts.");
+  formFor(
+    body,
+    year,
+    SCHEDULE_E,
+    isRental,
+    "No rental properties in these books. Add one on Entities & accounts.",
+    // Depreciation not claimed is still taken off the building's basis
+    // ("allowed or allowable"), so leaving line 18 empty costs the owner at sale.
+    (filled) =>
+      (filled.lines.find((l) => l.id === "18")?.amount ?? 0) !== 0
+        ? null
+        : "No depreciation (line 18) for this property in the books. The building, not the land, is depreciated " +
+          "over 27.5 years, mid-month, from the month it was placed in service, and the basis is reduced by the " +
+          "depreciation allowable whether or not it is claimed. Add the building on Fixed assets with the method " +
+          '"Residential rental building: 27.5 years, mid-month", then post its depreciation.',
+  );
 }
 
 /** Schedule C: one per business. */
@@ -154,13 +177,14 @@ export function renderScheduleC(body: HTMLElement, year: number): void {
     (entity) => (entity.kind ?? "business") === "business" && entity.structure !== "company",
     "No sole proprietorship in these books. A corporation's tax is on the tax estimate.",
   );
-  const dates = estimatedTaxDates(year);
-  body.append(
-    note(
-      `Estimated tax for ${year} is paid in four instalments: ${dates.join(", ")}. ` +
-        "A date that falls on a federal holiday moves too; check the IRS calendar.",
-    ),
-  );
+  // The owners' dates where a sole proprietor's Schedule C is here; a
+  // corporation pays its own, with the last in December, not January.
+  const proprietors = entities().some((e) => (e.kind ?? "business") === "business" && e.structure !== "company");
+  const corporations = entities().some((e) => (e.kind ?? "business") === "business" && e.structure === "company");
+  const said: string[] = [];
+  if (proprietors) said.push(`Estimated tax for ${year} is paid in four instalments: ${estimatedTaxDates(year).join(", ")}.`);
+  if (corporations) said.push(`A corporation's estimated tax for ${year} is due ${estimatedTaxDates(year, "corporation").join(", ")}.`);
+  if (said.length > 0) body.append(note(`${said.join(" ")} A date that falls on a federal holiday moves too; check the IRS calendar.`));
 }
 
 /**
@@ -965,7 +989,8 @@ export function renderBas(body: HTMLElement, year: number): void {
             "still owing is not here yet, whichever basis the reports show. ") +
         "G1 includes GST, and GST-free and input taxed sales such as interest. Due dates are for lodging yourself; a registered " +
         "tax agent lodging electronically usually has longer. T1 is the quarter's business and investment income in these books, " +
-        "GST out, without salary or capital gains: income from elsewhere goes on top." +
+        "GST out, without salary or capital gains: income from elsewhere goes on top. It is on the basis the reports show, as " +
+        "income tax is, so it can differ from G1 less GST by invoices not yet paid when the two bases differ." +
         (withPay ? " W1 and W2 are the pay runs on the Payroll page." : ""),
     ),
   );
@@ -1259,7 +1284,7 @@ export function renderUsTax(body: HTMLElement, year: number): void {
       estimateTable([
         ["Profit in these books", money(company.profit)],
         ["Federal income tax at 21% (Form 1120)", money(tax), true],
-        ...[`April 15, ${year}`, `June 15, ${year}`, `September 15, ${year}`, `December 15, ${year}`].map(
+        ...estimatedTaxDates(year, "corporation").map(
           (day, i) => [`Estimated payment ${i + 1}, due ${day}`, money(i === 3 ? tax - quarter * 3 : quarter)] as const,
         ),
       ]),

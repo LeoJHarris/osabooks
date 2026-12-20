@@ -77,6 +77,13 @@ export interface FiledReturn {
    */
   registration?: string;
   /**
+   * The entity it was filed for, on books that hold more than one: kept with
+   * a return marked as filed from these books, so one entity's return is not
+   * taken for another's when no GST number is set. Absent on older records
+   * and on returns read from elsewhere.
+   */
+  entityId?: string;
+  /**
    * Box 8 less Box 12: the period's own trading, before adjustments.
    *
    * This is what a bank-derived ledger produces, so it is the figure to compare
@@ -365,8 +372,51 @@ export function sameRegistration(a: string | undefined, b: string | undefined): 
   return ird !== "" && ird === registrationIrd(b);
 }
 
-/** Two filed returns are the same return when the period and the registration are. */
-export function filedKey(one: Pick<FiledReturn, "periodEnd" | "registration">): string {
-  return `${one.periodEnd}|${one.registration ?? ""}`;
+/**
+ * Two filed returns are the same return when the period and who filed it are:
+ * the registration where there is one, otherwise the entity.
+ */
+export function filedKey(one: Pick<FiledReturn, "periodEnd" | "registration" | "entityId">): string {
+  const by = one.registration !== undefined && one.registration !== "" ? one.registration : one.entityId !== undefined ? `entity:${one.entityId}` : "";
+  return `${one.periodEnd}|${by}`;
+}
+
+/** Whether two filed returns were filed by the same filer (the period aside). */
+export function sameFiler(
+  a: Pick<FiledReturn, "registration" | "entityId">,
+  b: Pick<FiledReturn, "registration" | "entityId">,
+): boolean {
+  const hasReg = (f: Pick<FiledReturn, "registration">): boolean => f.registration !== undefined && f.registration !== "";
+  if (hasReg(a) && hasReg(b)) return sameRegistration(a.registration, b.registration);
+  if (a.entityId !== undefined && b.entityId !== undefined) return a.entityId === b.entityId;
+  // Older records said neither: the same filer only when neither says anything.
+  return !hasReg(a) && !hasReg(b) && a.entityId === undefined && b.entityId === undefined;
+}
+
+/** Whose returns are wanted: an entity, by its id and GST number, or an owner's share by theirs. */
+export interface ReturnsOf {
+  entityId?: string | undefined;
+  gstNumber?: string | undefined;
+}
+
+/**
+ * Whether a filed return is the one `who` filed.
+ *
+ * By registration where both say one; otherwise by the entity it was recorded
+ * for. A return that cannot be placed that way -- an older record that says
+ * neither, a registration the entity has not been given -- is taken as the
+ * entity's only on books with one GST-registered entity, and as nobody's on
+ * books with more: one entity's return is never shown as another's. `who`
+ * empty is the books as a whole.
+ */
+export function filedReturnIsFor(f: FiledReturn, who: ReturnsOf, gstEntities: number): boolean {
+  const gst = who.gstNumber?.trim() || undefined;
+  if (gst === undefined && who.entityId === undefined) return true;
+  const reg = f.registration?.trim() || undefined;
+  if (reg !== undefined && gst !== undefined) return sameRegistration(reg, gst);
+  if (f.entityId !== undefined) return who.entityId !== undefined && f.entityId === who.entityId;
+  // A registration the entity has not been given, or no word of who at all:
+  // only on books with one GST entity can it be nobody else's.
+  return gstEntities <= 1;
 }
 

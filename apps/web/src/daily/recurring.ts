@@ -1,5 +1,5 @@
 import { redraw } from "../app.js";
-import { record } from "../books.js";
+import { inChosenEntity, record } from "../books.js";
 import { $, state } from "../state.js";
 import { numberingFor } from "../book-settings.js";
 import { savePart } from "../store.js";
@@ -170,6 +170,8 @@ function addForm(): HTMLElement {
     // An invoice to repeat: not a credit note, which would credit the
     // customer every month, nor one voided.
     .filter((i) => i.kind === "sales" && i.lines.length > 0 && !isCreditNote(i) && i.status !== "Voided")
+    // The entity chosen at the top's, as the list beside it is.
+    .filter(inChosenEntity)
     .sort((a, b) => b.issued.localeCompare(a.issued))
     .slice(0, 200);
 

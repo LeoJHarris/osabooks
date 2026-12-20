@@ -2,7 +2,7 @@ import { businessOf, heldByLock, isCostType, canonicalType } from "@nzosa/core";
 import { keepAsCustomerCredit } from "./invoices.js";
 import { accountingLines, exchangeAccounts } from "../fx-books.js";
 import { changesByLine } from "../events.js";
-import { LockedChange, ReadOnlyChange } from "../lock.js";
+import { RefusedChange } from "../lock.js";
 import { afterNextFrame } from "../busy.js";
 import { xeroSettles } from "../migrate/coding-reconciliation.js";
 import { booksCountry, booksCurrency, booksLocale, noSalesTax, gstPercent, sayTax, taxTypeLabel } from "../country.js";
@@ -642,6 +642,9 @@ function renderLine(one: Suggestion, codes: readonly string[]): HTMLElement {
   to.type = "text";
   to.className = "code-contact";
   to.placeholder = "To";
+  // Named for its line, as the GST choice is (F3).
+  const lineSaid = `${one.transaction.date} ${one.transaction.otherParty || one.transaction.particulars}`.trim();
+  to.setAttribute("aria-label", `Paid to or from, ${lineSaid}`);
   // Where only the bank named the payee, and garbled it, the name a model
   // offered: "DeepSeek" for "DEEPSEERWEA 18658850911 USD1060". Only offered --
   // ticking the line is what saves it.
@@ -657,6 +660,7 @@ function renderLine(one: Suggestion, codes: readonly string[]): HTMLElement {
   description.type = "text";
   description.className = "code-description";
   description.placeholder = "Description";
+  description.setAttribute("aria-label", `Description, ${lineSaid}`);
   description.value = draft.description ?? one.note ?? one.description ?? "";
   description.addEventListener("input", () => keep({ description: description.value }));
 
@@ -3059,7 +3063,7 @@ export async function confirmLine(
       ).catch(() => undefined);
     },
     (err) => {
-      if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
+      if (err instanceof RefusedChange) throw err;
       state.persistent = false;
     },
   );
@@ -3246,7 +3250,7 @@ async function ruleFromDecision(
     return;
   }
   void persisted.catch((err) => {
-    if (err instanceof LockedChange || err instanceof ReadOnlyChange) throw err;
+    if (err instanceof RefusedChange) throw err;
     return undefined;
   });
   reclassify();

@@ -13,6 +13,7 @@ import {
   fixedAssetProblems,
   fixedAssetTemplate,
   formatFixedAssets,
+  fixedLifeYears,
   isNoDepreciation,
   nextAssetNumber,
   parseAmount,
@@ -558,7 +559,12 @@ function assetEditor(draft: AssetDraft): HTMLElement {
   );
   field("Depreciation start date", startInput);
   const method = document.createElement("select");
-  for (const option of DEPRECIATION_METHODS) {
+  const country = booksCountry().id;
+  // A method for one country's books (US real property) is offered there only,
+  // or where an asset already uses it.
+  for (const option of DEPRECIATION_METHODS.filter(
+    (o) => o.country === undefined || o.country === country || o.value.toLowerCase() === draft.method.toLowerCase(),
+  )) {
     const element = document.createElement("option");
     element.value = option.value;
     // Australia calls straight line prime cost.
@@ -693,7 +699,13 @@ function assetEditor(draft: AssetDraft): HTMLElement {
 
   function refresh(): void {
     const none = isNoDepreciation(draft.method);
-    rate.disabled = none || draft.disposing;
+    // A fixed life sets the rate: 100 divided by the years, not typed.
+    const years = fixedLifeYears(draft.method);
+    if (years !== undefined) {
+      draft.rate = String(Math.round((100 / years) * 1000) / 1000);
+      rate.value = draft.rate;
+    }
+    rate.disabled = none || draft.disposing || years !== undefined;
     if (none) rate.value = "";
     const { asset, proceeds, problems } = assetFromDraft(draft);
     status.textContent = problems.length === 0 ? `Ready to save.${assetNotes(asset, proceeds, draft.disposing)}` : `Still to do: ${problems.join("; ")}.`;
@@ -978,7 +990,7 @@ export function renderAssetsPage(): void {
     tr.append(nameCell(asset.type));
     tr.append(nameCell(asset.purchased ?? ""));
     tr.append(amountCell(booksMoney(asset.cost)));
-    tr.append(nameCell(isNoDepreciation(asset.method) ? "None" : `${asset.rate}% ${/dim|dv/i.test(asset.method) ? "DV" : "SL"}`));
+    tr.append(nameCell(isNoDepreciation(asset.method) ? "None" : fixedLifeYears(asset.method) !== undefined ? `${fixedLifeYears(asset.method)} yrs SL, mid-month` : `${asset.rate}% ${/dim|dv/i.test(asset.method) ? "DV" : "SL"}`));
     tr.append(amountCell(row === undefined ? "" : booksMoney(row.depreciation)));
     tr.append(amountCell(row === undefined ? "" : booksMoney(row.closing)));
     tr.append(nameCell(asset.disposed !== null ? `Disposed ${asset.disposed}` : asset.status || "Registered"));

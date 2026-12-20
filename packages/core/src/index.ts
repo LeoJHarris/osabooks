@@ -109,6 +109,8 @@ export {
   parseFixedAssets,
   depreciationSchedule,
   formatDepreciationSchedule,
+  fixedLifeYears,
+  isMidMonth,
 } from "./assets.js";
 export type {
   FixedAsset,
@@ -575,3 +577,4 @@ export type {
   ReceiptBankMatch,
   ScannedReceipt,
 } from "./receipt-scan.js";
+export * from "./lock-watch.js";

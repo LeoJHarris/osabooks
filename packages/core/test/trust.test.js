@@ -312,7 +312,10 @@ test("the disclosure statements come from the books", () => {
   assert.equal(st.liabilities.beneficiaryAccounts, 150_000, "Ana's account, from the books");
   assert.equal(st.accumulated, st.assets.total - st.liabilities.total);
   assert.equal(st.withdrawn, 150_000);
-  assert.equal(st.taxAdjustments, s.box.totalIncome - st.profit);
+  // F43: 33A + 33B is taxable income, 19B less 21 and 22B. Here the one real
+  // adjustment is the untaxed gain; 19B alone overstated it by box 21.
+  assert.equal(st.profit + st.taxAdjustments, s.box.totalIncome - s.box.expenses - s.box.lossClaimed);
+  assert.equal(st.taxAdjustments, -900_000);
 });
 
 // A seeded generator, so a failure can be repeated.
