@@ -111,6 +111,8 @@ export {
   formatDepreciationSchedule,
   fixedLifeYears,
   isMidMonth,
+  investmentBoostOf,
+  INVESTMENT_BOOST_FROM,
 } from "./assets.js";
 export type {
   FixedAsset,
@@ -578,3 +580,5 @@ export type {
   ScannedReceipt,
 } from "./receipt-scan.js";
 export * from "./lock-watch.js";
+
+export * from "./company-accounts.js";

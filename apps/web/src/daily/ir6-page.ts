@@ -1,6 +1,6 @@
 import { unconfirmedFor, unconfirmedWarning } from "./grants-page.js";
 import { redraw } from "../app.js";
-import { banksOfEntity, bookYears, postedJournals, record, saveManualJournals } from "../books.js";
+import { banksOfEntity, bookYears, postedJournals, provisionalInstalmentCount, provisionalInstalmentsSaid, record, saveManualJournals } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, download, nameCell, nameTableInputs, note } from "../ui.js";
@@ -252,7 +252,7 @@ export function renderIr6Page(): void {
     }
     accountBalances[b.id] = { opening: -open as Cents, closing: -close as Cents };
   }
-  const sheet = trustWorksheet({ income, expenses, trust, inputs, year, balanceDate, accountBalances });
+  const sheet = trustWorksheet({ income, expenses, trust, inputs, year, balanceDate, accountBalances, provisionalInstalments: provisionalInstalmentCount(entity) });
 
   // 1. Does it have to file?
   body.append(heading("Does it have to file?"));
@@ -568,11 +568,10 @@ export function renderIr6Page(): void {
   }
   if (sheet.box.toPay < 0) body.append(note("The return ends in a refund. Choose on the form where it goes."));
   if (sheet.provisionalNext !== null) {
-    const [a = 0, b = 0, c = 0] = sheet.provisionalNext.instalments;
     body.append(
       note(
-        `This trust is a provisional tax payer: residual income tax is over $5,000. The standard option for next year is this year's residual income tax plus 5%, $${money(sheet.provisionalNext.amount)}, ` +
-          `in instalments of $${money(a)}, $${money(b)} and $${money(c)} (28 August, 15 January and 7 May for a 31 March balance date; a tax agent's extension of time changes which year it is worked from). ` +
+        `This trust is a provisional tax payer: residual income tax is over $5,000. The standard option for next year is this year's residual income tax plus 5%, $${money(sheet.provisionalNext.amount)}: ` +
+          `${provisionalInstalmentsSaid(sheet.provisionalNext.instalments, year + 1, (c) => `$${money(c)}`)} (for a 31 March balance date; a tax agent's extension of time changes which year it is worked from). ` +
           "Income taxed under the minor and corporate rules counts. The estimation option is on the form's worksheet.",
       ),
     );

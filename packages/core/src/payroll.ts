@@ -129,6 +129,20 @@ export function childSupportFromNotices(employee: Pick<Employee, "notices">, pay
     .reduce((sum, n) => sum + (n.amount ?? 0), 0);
 }
 
+/**
+ * What is left to take under an employee's SLCIR notice, from the pays already
+ * made since it started; undefined where the notice gives no total.
+ */
+export function slcirLeft(employee: Pick<Employee, "id" | "slcirTotal" | "slcirFrom">, history: readonly PayRun[]): Cents | undefined {
+  if (employee.slcirTotal === undefined || employee.slcirTotal <= 0) return undefined;
+  let taken = 0;
+  for (const run of history) {
+    if (employee.slcirFrom !== undefined && employee.slcirFrom !== "" && run.payDate < employee.slcirFrom) continue;
+    for (const line of run.lines) if (line.employeeId === employee.id) taken += line.slcir ?? 0;
+  }
+  return Math.max(0, employee.slcirTotal - taken);
+}
+
 /** What has been taken under a notice in earlier pays. */
 export function takenUnderNotice(history: readonly PayRun[], employeeId: string, noticeId: string): Cents {
   let taken = 0;
@@ -208,6 +222,14 @@ export interface Employee {
   studentLoanRate?: number | undefined;
   /** Commissioner deductions (SLCIR) IR has asked for: a rate, at most 5%. */
   slcirRate?: number | undefined;
+  /**
+   * The amount Inland Revenue's SLCIR notice asks to recover in all. Once that
+   * much has been taken, the deductions stop. Absent, they go on until the
+   * rate is cleared.
+   */
+  slcirTotal?: Cents | undefined;
+  /** The SLCIR notice's start date: only pays from then count toward its total. */
+  slcirFrom?: IsoDate | undefined;
   /** Voluntary extra student loan deductions (SLBOR), an amount each pay. */
   slborAmount?: Cents | undefined;
   /** A higher rate the employee has chosen for extra pays (RD 10(2)). */
@@ -698,6 +720,8 @@ export function calculatePayLine(
     ess?: Cents | undefined;
     priorGross?: Cents | undefined;
     priorPaye?: Cents | undefined;
+    /** What is left of the SLCIR notice's total; the deduction is cut to it. */
+    slcirLeft?: Cents | undefined;
   },
 ): PayLine {
   const { rates } = ratesFor(year);
@@ -800,6 +824,7 @@ export function calculatePayLine(
     studentLoan = truncCents(slDollars * slRate);
     if (employee.slcirRate) slcir = truncCents(slDollars * employee.slcirRate);
   }
+  if (options?.slcirLeft !== undefined) slcir = Math.max(0, Math.min(slcir, options.slcirLeft));
   const hasLoan = code.endsWith("SL") || code === "STC";
   const slbor = hasLoan ? employee.slborAmount ?? 0 : 0;
 
@@ -938,6 +963,7 @@ export function buildPayRun(params: {
         ess: input.ess,
         priorGross: input.priorGross,
         priorPaye: input.priorPaye,
+        slcirLeft: slcirLeft(emp, params.history ?? []),
       });
     const reimbursed = reimbursements.reduce((s, i) => s + i.amount, 0);
     // The notices first: taken by law, ahead of what was agreed.

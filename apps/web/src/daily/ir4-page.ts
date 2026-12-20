@@ -1,6 +1,6 @@
 import { unconfirmedFor, unconfirmedWarning } from "./grants-page.js";
 import { redraw, showPage } from "../app.js";
-import { bookYears, depreciationWaiting, depreciationWaitingSaid, postedJournals, record, yearEndWaiting } from "../books.js";
+import { bookYears, depreciationWaiting, depreciationWaitingSaid, postedJournals, provisionalInstalmentCount, provisionalInstalmentsSaid, record, yearEndWaiting } from "../books.js";
 import { $, state } from "../state.js";
 import { savePart } from "../store.js";
 import { amountCell, download, nameCell, note } from "../ui.js";
@@ -25,6 +25,10 @@ import type { Account, Cents, Entity, Ir4ExpensePlacement, Ir4IncomeClass, Ir4In
 import { taxYearEnd, taxYearEndSaid, taxYearStart } from "../tax-year.js";
 import { booksCurrency, booksMoney } from "../country.js";
 import { openMyirCopyView, type MyirCopyRow } from "./myir-copy-ui.js";
+import { companyAccountsFigures } from "./reports.js";
+import { openCompanyAccounts } from "./company-accounts-pack.js";
+import { accountingPolicies, accountsExemption, associateRows } from "@nzosa/core";
+import type { AssociateDealings } from "@nzosa/core";
 
 /**
  * The IR4: a company's income tax return and its imputation credit account,
@@ -263,7 +267,7 @@ export function renderIr4Page(): void {
     return owned(accountEntityKey(account));
   };
   const { income, expenses } = incomeAndExpenses({ journals: postedJournals(), chart: state.chart, from: taxYearStart(year), to: taxYearEnd(year), only });
-  const sheet = ir4Worksheet({ income, expenses, inputs });
+  const sheet = ir4Worksheet({ income, expenses, inputs, provisionalInstalments: provisionalInstalmentCount(entity) });
 
   // 1. Who files
   body.append(heading("Does it have to file?"));
@@ -474,10 +478,9 @@ export function renderIr4Page(): void {
   if (sheet.box.residentialCarried > 0) body.append(note(`Residential deductions of $${money(sheet.box.residentialCarried)} could not be used and are carried forward (box 19I).`));
   const p = sheet.provisionalNext;
   if (p.basis !== "not due") {
-    const [a = 0, b = 0, c = 0] = p.instalments;
     body.append(
       note(
-        `Provisional tax for next year, on the standard option (${p.basis}): $${money(p.amount)}, in instalments of $${money(a)}, $${money(b)} and $${money(c)}. ` +
+        `Provisional tax for next year, on the standard option (${p.basis}): $${money(p.amount)}, ${provisionalInstalmentsSaid(p.instalments, year + 1, (c) => `$${money(c)}`)}. ` +
           "The estimation and ratio options are on the form's worksheet.",
       ),
     );
@@ -607,6 +610,8 @@ export function renderIr4Page(): void {
   btnRow.append(copyIr4, save);
   body.append(btnRow);
 
+  renderAnnualAccounts(body, entity, year, inputs, sheet, patch);
+
   body.append(
     note(
       "The box numbers are those of the IR4 for the year to 31 March 2026; Inland Revenue renumbers them from year to year, so check each against that year's form. " +
@@ -614,4 +619,165 @@ export function renderIr4Page(): void {
         "Where a choice is the company's to make -- what is income, the tax adjustments, losses -- have an accountant look at it before filing.",
     ),
   );
+}
+
+type AssociateField = keyof AssociateDealings;
+const ASSOCIATE_FIELDS: readonly (readonly [AssociateField, string])[] = [
+  ["interest", "Interest paid to them"],
+  ["advances", "Loans and advances to them"],
+  ["services", "Wages, salaries, fees, services"],
+  ["rent", "Rent and leases"],
+  ["intangibles", "Intangibles, royalties"],
+];
+
+/**
+ * The company's annual accounts to Inland Revenue's minimum (the Tax
+ * Administration (Financial Statements) Order 2014): what only the company
+ * can say -- whether it is in a group, what changed in its policies, its
+ * dealings with associated persons -- and the accounts themselves, opened to
+ * print.
+ */
+function renderAnnualAccounts(
+  body: HTMLElement,
+  entity: Entity,
+  year: number,
+  inputs: Ir4Inputs,
+  sheet: ReturnType<typeof ir4Worksheet>,
+  patch: (change: (draft: Ir4Inputs) => void, what: string) => void,
+): void {
+  body.append(heading("Annual accounts"));
+  body.append(
+    note(
+      "A company's accounts must meet Inland Revenue's minimum (the Tax Administration (Financial Statements) Order 2014): a balance sheet and profit and loss with last year beside them, " +
+        "a statement of accounting policies, the reconciliation to taxable income, a fixed asset schedule for tax, the IR10's amounts, and dealings with associated persons. " +
+        "A company with income and expenditure each $30,000 or less that is not in a group, or a non-active one, is exempt.",
+    ),
+  );
+
+  body.append(
+    tick("Part of a group of companies", inputs.inGroup === true, (v) =>
+      patch((d) => {
+        if (v) d.inGroup = true;
+        else delete d.inGroup;
+      }, "Accounts: part of a group"),
+    ),
+  );
+
+  const changed = document.createElement("textarea");
+  changed.rows = 2;
+  changed.placeholder = "Changes in accounting policies since last year, and their effect. Empty for none.";
+  changed.value = inputs.policiesChanged ?? "";
+  changed.style.width = "100%";
+  changed.addEventListener("change", () =>
+    patch((d) => {
+      const t = changed.value.trim();
+      if (t === "") delete d.policiesChanged;
+      else d.policiesChanged = t;
+    }, "Accounts: policy changes"),
+  );
+  body.append(changed);
+
+  // Associated persons: the shareholders already named, anyone entered before,
+  // and a row to add another (a family trust, say).
+  body.append(
+    note(
+      "Dealings with associated persons that are not companies (shareholders, relatives, trusts) or are overseas companies. A shareholder's remuneration and loans from question 40 are used where nothing else is entered.",
+    ),
+  );
+  const names = [...new Set([...(entity.shareholders ?? []).map((h) => h.name), ...Object.keys(inputs.associates ?? {})])];
+  const t = document.createElement("table");
+  t.className = "report-table";
+  t.innerHTML = `<thead><tr><th>Associated person</th>${ASSOCIATE_FIELDS.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead>`;
+  const tb = document.createElement("tbody");
+  const setField = (name: string, field: AssociateField, v: Cents | undefined): void =>
+    patch((d) => {
+      const all = { ...(d.associates ?? {}) };
+      const mine: AssociateDealings = { ...(all[name] ?? {}) };
+      if (v === undefined) delete mine[field];
+      else mine[field] = v;
+      if (Object.keys(mine).length === 0) delete all[name];
+      else all[name] = mine;
+      if (Object.keys(all).length === 0) delete d.associates;
+      else d.associates = all;
+    }, `Accounts: ${name}`);
+  for (const name of names) {
+    const tr = document.createElement("tr");
+    tr.append(nameCell(name));
+    const mine = inputs.associates?.[name] ?? {};
+    const q40 = inputs.shareholders?.[name];
+    for (const [field] of ASSOCIATE_FIELDS) {
+      const td = document.createElement("td");
+      const box = dollarsBox(mine[field], (v) => setField(name, field, v));
+      const fallback = field === "services" ? q40?.remuneration : field === "advances" ? q40?.loans : undefined;
+      if (mine[field] === undefined && fallback !== undefined) box.placeholder = (fallback / 100).toFixed(2);
+      td.append(box);
+      tr.append(td);
+    }
+    tb.append(tr);
+  }
+  const addRow = document.createElement("tr");
+  const who = document.createElement("input");
+  who.type = "text";
+  who.placeholder = "Add a person or trust";
+  who.addEventListener("change", () => {
+    const name = who.value.trim();
+    if (name === "" || names.includes(name)) return;
+    patch((d) => {
+      d.associates = { ...(d.associates ?? {}), [name]: { services: 0 } };
+    }, `Accounts: ${name} added`);
+  });
+  const whoCell = document.createElement("td");
+  whoCell.append(who);
+  addRow.append(whoCell);
+  tb.append(addRow);
+  t.append(tb);
+  body.append(wrapTable(t));
+
+  const exemption = accountsExemption({
+    income: sheet.reconciliation.income,
+    expenditure: sheet.reconciliation.expenditure,
+    inGroup: inputs.inGroup === true,
+  });
+  body.append(note(exemption.why));
+
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "primary";
+  open.textContent = "Open the annual accounts";
+  open.addEventListener("click", () => {
+    const figures = companyAccountsFigures(entity, year);
+    openCompanyAccounts({
+      companyName: entity.name,
+      irdNumber: entity.gstNumber,
+      nzbn: entity.nzbn,
+      yearEndSaid: taxYearEndSaid(year),
+      priorYearEndSaid: taxYearEndSaid(year - 1),
+      yearLabel: `FY${year}`,
+      priorYearLabel: `FY${year - 1}`,
+      preparedOn: localToday(),
+      exemption,
+      policies: accountingPolicies({
+        companyName: entity.name,
+        gstRegistered: entity.gstRegistered !== false,
+        hasAssets: figures.depreciation.rows.length > 0,
+        investmentBoost: figures.depreciation.rows.some((r) => (r.asset.investmentBoost ?? 0) > 0),
+        changed: inputs.policiesChanged,
+      }),
+      currentPl: figures.currentPl,
+      priorPl: figures.priorPl,
+      currentBs: figures.currentBs,
+      priorBs: figures.priorBs,
+      reconciliation: sheet.reconciliation,
+      lossCarriedForward: sheet.lossCarriedForward,
+      depreciation: figures.depreciation,
+      shareholders: figures.shareholders,
+      associates: associateRows(inputs),
+      ir10: figures.ir10,
+      money,
+    });
+  });
+  const row = document.createElement("div");
+  row.className = "page-actions";
+  row.append(open);
+  body.append(row);
 }

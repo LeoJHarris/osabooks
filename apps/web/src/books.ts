@@ -1,5 +1,6 @@
 import { isCostOfSalesType, canonicalType, invoiceTaxShares, isProfitAndLossType, matchPayoutTransfers } from "@nzosa/core";
 import { newStockShortfalls, stockShortfalls } from "@nzosa/core";
+import { provisionalDueDates } from "@nzosa/core";
 import { redraw, showPage } from "./app.js";
 import { filedByPeriod, filedKey, filedReturnIsFor, reportsNetOfGst, sameFiler, type ReturnsOf,
   betweenEntityJournals,
@@ -3481,6 +3482,37 @@ export function gstFrequency(): 1 | 2 | 3 | 6 {
   const registered = model.entities.filter((e) => e.gstRegistered !== false && e.kind !== "personal");
   const set = new Set(registered.map((e) => e.gstFrequency ?? usual));
   return set.size === 1 ? ([...set][0] ?? usual) : usual;
+}
+
+/**
+ * How many provisional tax instalments a New Zealand taxpayer here pays on the
+ * standard option: two for a GST-registered six-monthly filer, who pays with
+ * its GST returns (28 October and 7 May), three for everyone else.
+ */
+export function provisionalInstalmentCount(entity?: Pick<Entity, "gstRegistered" | "gstFrequency">): 2 | 3 {
+  if (booksCountry().id !== "nz") return 3;
+  // A return for one entity (a company's IR4, a trust's IR6) goes by that entity's GST.
+  if (entity !== undefined) return entity.gstRegistered !== false && entity.gstFrequency === 6 ? 2 : 3;
+  const model = state.ledger.entities ?? emptyEntityModel();
+  const chosen = model.entities.find((e) => e.id === state.entityFilter);
+  if (chosen !== undefined && chosen.gstRegistered === false) return 3;
+  return gstFrequency() === 6 ? 2 : 3;
+}
+
+/**
+ * Provisional tax instalments said with their dates, for the year named by the
+ * 31 March it ends on: "$4,321 by 28 August 2026, $4,321 by 15 January 2027
+ * and $4,320 by 7 May 2027".
+ */
+export function provisionalInstalmentsSaid(instalments: readonly Cents[], year: number, money: (c: Cents) => string): string {
+  const count = instalments.length === 2 ? 2 : 3;
+  const dates = provisionalDueDates(year, count);
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const said = instalments.map((amount, i) => {
+    const d = dates[i] ?? "";
+    return `${money(amount)} by ${Number(d.slice(8, 10))} ${months[Number(d.slice(5, 7)) - 1] ?? ""} ${d.slice(0, 4)}`;
+  });
+  return said.length <= 1 ? (said[0] ?? "") : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`;
 }
 
 /**

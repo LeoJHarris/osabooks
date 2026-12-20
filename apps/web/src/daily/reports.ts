@@ -61,6 +61,8 @@ import {
   gstEntityCount,
   filedReturnsOf,
   returnsOfEntity,
+  provisionalInstalmentCount,
+  provisionalInstalmentsSaid,
 } from "../books.js";
 import { renderBetweenReport } from "./between-report.js";
 import { accountingLines, currencyWarnings } from "../fx-books.js";
@@ -1961,6 +1963,7 @@ function companyTaxSection(year: number, taxableProfit: Cents, entityJournals?: 
     ...(lastIr4 !== undefined ? { lossBroughtForward: lastIr4.lossCarriedForward } : {}),
     ...(lastIr4?.lowestEconomicInterest !== undefined ? { lowestEconomicInterest: lastIr4.lowestEconomicInterest } : {}),
     ...(lastIr4 !== undefined ? { lastYearResidualIncomeTax: lastIr4.residualIncomeTax } : {}),
+    provisionalInstalments: provisionalInstalmentCount(),
   });
   if (lastIr4 === undefined) {
     wrap.append(
@@ -1992,18 +1995,14 @@ function companyTaxSection(year: number, taxableProfit: Cents, entityJournals?: 
   table.append(tbody);
   wrap.append(table);
 
-  const saidProvisional = (when: string, p: NonNullable<typeof result.provisionalThisYear>): string => {
+  const saidProvisional = (when: string, p: NonNullable<typeof result.provisionalThisYear>, forYear: number): string => {
     if (p.basis === "not due") return `${when}: ${p.why}`;
-    const [a = 0, b = 0, c = 0] = p.instalments;
-    return (
-      `${when}: ${centsSaid(p.amount)} (${p.basis}), in instalments of ${centsSaid(a)}, ` +
-      `${centsSaid(b)} and ${centsSaid(c)}.`
-    );
+    return `${when}: ${centsSaid(p.amount)} (${p.basis}), ${provisionalInstalmentsSaid(p.instalments, forYear, centsSaid)}.`;
   };
   if (result.provisionalThisYear !== null) {
-    wrap.append(note(saidProvisional(`Provisional tax for ${year}, from last year's return`, result.provisionalThisYear)));
+    wrap.append(note(saidProvisional(`Provisional tax for ${year}, from last year's return`, result.provisionalThisYear, year)));
   }
-  wrap.append(note(saidProvisional(`Provisional tax for ${year + 1}`, result.provisionalNextYear)));
+  wrap.append(note(saidProvisional(`Provisional tax for ${year + 1}`, result.provisionalNextYear, year + 1)));
   if (rwtNames.length > 0) {
     wrap.append(note(`Tax credits are the year's movement on ${rwtNames.join(", ")}.`));
   }
@@ -4865,6 +4864,8 @@ export function ir3For(owner: string, year: number): ReturnType<typeof ir3Return
     extras: state.ledger.taxExtras ?? [],
     rentals: shares,
     ...(provisionalTaxPaid !== undefined ? { provisionalTaxPaid } : {}),
+    provisionalInstalments: provisionalInstalmentCount(),
+    ...(details?.brightLine !== undefined ? { brightLine: details.brightLine } : {}),
     ...(details?.ietcEligible !== undefined ? { ietcEligible: details.ietcEligible } : {}),
     ...(details?.ietcMonthsOut !== undefined ? { ietcMonthsOut: details.ietcMonthsOut } : {}),
     ...(broughtForward !== undefined && broughtForward > 0
@@ -4954,14 +4955,13 @@ function renderIr3(body: HTMLElement, owner: string, year: number): void {
   // last year's filed return gives where it is held.
   const lastIr3 = heldReturn("IR3", taxYearEnd(year - 1), owner);
   if (lastIr3 !== undefined) {
-    const due = provisionalStandardOption({ lastYear: lastIr3.residualIncomeTax });
-    const [a = 0, b = 0, c = 0] = due.instalments;
+    const due = provisionalStandardOption({ lastYear: lastIr3.residualIncomeTax, instalmentCount: provisionalInstalmentCount() });
     body.append(
       note(
         due.basis === "not due"
           ? `${year} provisional tax, from last year's return: ${due.why}`
           : `${year} provisional tax, from last year's return: ${centsSaid(due.amount)} (${due.basis}), ` +
-              `in instalments of ${centsSaid(a)}, ${centsSaid(b)} and ${centsSaid(c)}.`,
+              `${provisionalInstalmentsSaid(due.instalments, year, centsSaid)}.`,
       ),
     );
     const fenced = lastIr3.form === "IR3"
@@ -4972,12 +4972,11 @@ function renderIr3(body: HTMLElement, owner: string, year: number): void {
     }
   }
   if (result.nextYearProvisional !== null) {
-    const [first = 0, second = 0, third = 0] = result.instalments;
     body.append(
       note(
         `${year + 1} provisional tax of ${centsSaid(result.nextYearProvisional)} on the standard ` +
-          `option (this year's residual income tax plus 5%), in instalments of ` +
-          `${centsSaid(first)}, ${centsSaid(second)} and ${centsSaid(third)}.`,
+          `option (this year's residual income tax plus 5%): ` +
+          `${provisionalInstalmentsSaid(result.instalments, year + 1, centsSaid)}.`,
       ),
     );
   }
@@ -5081,6 +5080,12 @@ export function renderIr3Details(body: HTMLElement, owner: string, year: number)
     details?.residentialBroughtForward,
     "Excess residential rental deductions carried forward on last year's return.",
   );
+  const brightLine = field(
+    "Net bright-line profit (box 22B)",
+    details?.brightLine,
+    "Profit on residential land sold within the bright-line period, worked out for each sale. A loss is entered " +
+      "with a minus sign: it is kept out of the return and noted.",
+  );
   const ietc = document.createElement("select");
   const chosen = details?.ietcEligible === undefined ? "" : details.ietcEligible ? "yes" : "no";
   for (const [value, caption] of [
@@ -5119,6 +5124,7 @@ export function renderIr3Details(body: HTMLElement, owner: string, year: number)
     for (const [input, key, what] of [
       [paid, "provisionalTaxPaid", "Provisional tax paid"],
       [carried, "residentialBroughtForward", "Deductions brought forward"],
+      [brightLine, "brightLine", "Bright-line profit"],
     ] as const) {
       if (input.value.trim() === "") continue;
       const amount = parseAmount(input.value, booksCurrency());
@@ -5140,7 +5146,7 @@ export function renderIr3Details(body: HTMLElement, owner: string, year: number)
     void saveIr3Details(next);
   });
 
-  form.append(paid, carried, ietc, monthsOut, save);
+  form.append(paid, carried, brightLine, ietc, monthsOut, save);
   body.append(form);
 
   // What the books hold, beside the figure the return wants. Shown rather
@@ -8147,4 +8153,69 @@ function journalRow(
   row.append(amountCell(""));
   row.append(amountCell(money(net)));
   return row;
+}
+/**
+ * One company's statements for a year and the year before, for its annual
+ * accounts: profit and loss and balance sheet on the posted (accrual) ledger,
+ * its fixed asset schedule, its shareholders' current accounts, and its IR10.
+ *
+ * Worked out with the reports narrowed to the company, as the Reports page
+ * does when that company is chosen, whatever this page is showing; the choice
+ * and the basis are put back before it returns.
+ */
+export function companyAccountsFigures(entity: Entity, year: number) {
+  const basisEl = $<HTMLSelectElement>("report-basis");
+  const prevBasis = basisEl.value;
+  const prevFilter = state.entityFilter;
+  basisEl.value = "posted";
+  state.entityFilter = entity.id;
+  try {
+    const range = (y: number) => ({ from: taxYearStart(y), to: taxYearEnd(y) });
+    const { journals, opening, assets } = entityPart(reportPostings(), state.ledger.openingBalances);
+    const balanceSheetAt = (asAt: string) =>
+      computeBalanceSheet({
+        retainedEarningsAccount: retainedEarningsAccount(),
+        retainedEarningsLabel: retainedEarningsLabel(),
+        asAt,
+        ...(opening ? { openingBalances: opening } : {}),
+        journals,
+        chart: state.chart,
+        shareholderCurrentAccounts: currentAccountsGathered(),
+        currentYearFrom: taxYearStart(taxYearOf(asAt)),
+        nameFor: bankName,
+        bankAccounts: banks().accounts,
+      });
+    const accounts = companyCurrentAccounts();
+    const shareholders = accounts === null
+      ? null
+      : shareholderSchedule({
+          ...range(year),
+          journals,
+          ...(opening ? { openingBalances: opening } : {}),
+          chart: state.chart,
+          ...(accounts !== undefined ? { accounts } : {}),
+        });
+    const ir10 = ir10Summary({
+      yearEnding: taxYearEnd(year),
+      yearStarting: taxYearStart(year),
+      journals,
+      ...(opening ? { openingBalances: opening } : {}),
+      chart: state.chart,
+      assets,
+      proceeds: assetProceedsInUse(),
+      currentAccountsAsLiabilities: true,
+    });
+    return {
+      currentPl: currentReport(range(year))?.report ?? null,
+      priorPl: currentReport(range(year - 1))?.report ?? null,
+      currentBs: balanceSheetAt(taxYearEnd(year)),
+      priorBs: balanceSheetAt(taxYearEnd(year - 1)),
+      depreciation: depreciationSchedule(assets, range(year)),
+      shareholders,
+      ir10,
+    };
+  } finally {
+    state.entityFilter = prevFilter;
+    basisEl.value = prevBasis;
+  }
 }

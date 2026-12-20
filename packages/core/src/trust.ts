@@ -479,6 +479,8 @@ export function trustWorksheet(options: {
   balanceDate: IsoDate;
   /** What each beneficiary's account held at the start and end of the year, from the books. */
   accountBalances?: Record<string, { opening: Cents; closing: Cents }> | undefined;
+  /** Two for a six-monthly GST filer, who pays provisional tax with its GST returns. */
+  provisionalInstalments?: 2 | 3;
 }): TrustWorksheet {
   const { trust, inputs, year, balanceDate } = options;
   const problems: string[] = [];
@@ -734,7 +736,7 @@ export function trustWorksheet(options: {
     beneficiaries: sheets,
     incomeBy,
     problems,
-    provisionalNext: residual > PROVISIONAL_LIMIT ? provisionalStandardOption({ lastYear: residual as Cents }) : null,
+    provisionalNext: residual > PROVISIONAL_LIMIT ? provisionalStandardOption({ lastYear: residual as Cents, instalmentCount: options.provisionalInstalments ?? 3 }) : null,
   };
 }
 

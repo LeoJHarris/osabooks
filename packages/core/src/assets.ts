@@ -58,6 +58,33 @@ export interface FixedAsset {
   depreciationAccountCode?: string;
   /** Optional explicit accumulated depreciation contra account code (overrides fuzzy bestAccountMatch, P4). */
   accumulatedDepreciationAccountCode?: string;
+  /**
+   * New Zealand's Investment Boost: the share of cost, 0.2, deducted in the
+   * year the asset is first available for use, as Xero's "20%". Absent or 0 is
+   * Xero's "No claim".
+   */
+  investmentBoost?: number;
+}
+
+/** The first day an asset can be available for use and have Investment Boost. */
+export const INVESTMENT_BOOST_FROM: IsoDate = "2025-05-22";
+
+/**
+ * The Investment Boost an asset takes: its share of cost, once, in the period
+ * it is first available for use. Only for an asset first available for use on
+ * or after 22 May 2025; the rest of its cost is then depreciated as usual.
+ *
+ * As Xero does it, the boost is part of the asset's depreciation: it goes
+ * through the depreciation journal, and the book value after it is the tax
+ * value, so a sale above that value recovers it as depreciation recovered.
+ * Whether an asset qualifies (new, or new to New Zealand; not a residential
+ * building or land) is for whoever ticks it, as in Xero.
+ */
+export function investmentBoostOf(asset: Pick<FixedAsset, "investmentBoost" | "cost" | "depreciationFrom">): Cents {
+  const share = asset.investmentBoost ?? 0;
+  if (!(share > 0) || asset.cost <= 0 || asset.depreciationFrom === null) return 0;
+  if (asset.depreciationFrom < INVESTMENT_BOOST_FROM) return 0;
+  return Math.round(asset.cost * Math.min(share, 1));
 }
 
 export interface AssetImportResult {
@@ -66,6 +93,18 @@ export interface AssetImportResult {
 }
 
 const REQUIRED = ["*AssetName", "*AssetNumber"];
+
+/**
+ * Xero's Investment Boost column: "20%", "0.2" or "20" is a 20% boost; empty
+ * or "No claim" is none.
+ */
+function boostCell(text: string): { investmentBoost?: number } {
+  const t = text.trim().replace(/%$/, "").trim();
+  if (t === "" || /no/i.test(t)) return {};
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0) return {};
+  return { investmentBoost: n > 1 ? n / 100 : n };
+}
 
 /** Read a Xero fixed-asset export. */
 export function parseFixedAssets(text: string): AssetImportResult {
@@ -110,6 +149,7 @@ export function parseFixedAssets(text: string): AssetImportResult {
       method: cells.get("Book_DepreciationMethod"),
       averaging: cells.get("Book_AveragingMethod"),
       disposed: parseDate(cells.get("DisposalDate")),
+      ...boostCell(cells.get("InvestmentBoost")),
     });
   }
 
@@ -130,6 +170,8 @@ export interface DepreciationRow {
   disposedInPeriod: boolean;
   /** Book value at the moment of disposal, which the disposal is measured against. */
   bookValueAtDisposal: Cents;
+  /** The Investment Boost in this period's depreciation, part of it; 0 for most. */
+  investmentBoost: Cents;
 }
 
 export interface DepreciationSchedule {
@@ -143,6 +185,8 @@ export interface DepreciationSchedule {
   totalClosing: Cents;
   /** Book value written off through disposals in the period. */
   disposedBookValue: Cents;
+  /** Investment Boost included in the period's depreciation. */
+  totalInvestmentBoost: Cents;
 }
 
 /** Whole months from `from` to `to` inclusive, which is what full-month means. */
@@ -286,12 +330,21 @@ function priorDepreciationOf(asset: FixedAsset, from: IsoDate, period: DateRange
 
   let book = asset.cost;
   let accumulated = 0;
+  const boost = investmentBoostOf(asset);
+  let boosted = false;
   for (let back = years + 1; back >= 1; back -= 1) {
     const start = monthsBefore(period.from, back * 12);
     const end = dayBefore(monthsBefore(period.from, (back - 1) * 12));
     if (end < from) continue;
 
-    const base = diminishing ? book : asset.cost;
+    // The year it was first available for use: the boost first, then the
+    // ordinary charge on what is left.
+    if (!boosted) {
+      boosted = true;
+      book -= boost;
+      accumulated += boost;
+    }
+    const base = diminishing ? book : asset.cost - boost;
     const taken = charge(base, rateOf(asset), from > start ? from : start, end > priorEnd ? priorEnd : end, book, options, midMonthOf(asset, from));
     accumulated += taken;
     book -= taken;
@@ -322,7 +375,7 @@ export function depreciationSchedule(
     // A draft (Xero's word for an asset not yet registered) is not
     // depreciated: it stays at cost until it is registered.
     if (/^draft$/i.test(asset.status.trim())) {
-      rows.push({ asset, opening: asset.cost, depreciation: 0, accumulated: 0, closing: asset.cost, disposedInPeriod: false, bookValueAtDisposal: 0 });
+      rows.push({ asset, opening: asset.cost, depreciation: 0, accumulated: 0, closing: asset.cost, disposedInPeriod: false, bookValueAtDisposal: 0, investmentBoost: 0 });
       continue;
     }
 
@@ -331,8 +384,15 @@ export function depreciationSchedule(
 
     const disposedInPeriod = asset.disposed !== null && asset.disposed <= period.to;
 
-    // Diminishing value charges on what is left, straight line on what it cost.
-    const base = isDiminishing(asset) ? opening : asset.cost;
+    // Investment Boost, in the period the asset is first available for use:
+    // taken before the ordinary charge, which is then on what is left.
+    const boost = investmentBoostOf(asset);
+    const boostNow = from >= period.from ? boost : 0;
+    const left = opening - boostNow;
+
+    // Diminishing value charges on what is left, straight line on what it
+    // cost less any boost.
+    const base = isDiminishing(asset) ? left : asset.cost - boost;
     const start = from > period.from ? from : period.from;
     // New Zealand: an asset disposed of during the year takes no depreciation
     // that year; its book value goes to the disposal instead. Australia: the
@@ -346,15 +406,20 @@ export function depreciationSchedule(
         ? [asset.depreciatedTo, asset.disposed, period.to].sort()[0]!
         : undefined;
     const mid = midMonthOf(asset, from);
-    const depreciation = disposedInPeriod
+    // Gone in the year it was bought, under New Zealand's no-depreciation rule:
+    // no boost either -- its whole cost goes to the disposal.
+    const noCharge = disposedInPeriod && chosenTo === undefined && options.byDays !== true && mid === undefined;
+    const boostTaken = noCharge ? 0 : boostNow;
+    const ordinary = disposedInPeriod
       ? chosenTo !== undefined
-        ? charge(base, rateOf(asset), start, chosenTo, opening, options, mid)
+        ? charge(base, rateOf(asset), start, chosenTo, left, options, mid)
         : options.byDays === true || mid !== undefined
           ? // Australia, and real property under the mid-month convention: to the
             // day, or the month, it was sold.
-            charge(base, rateOf(asset), start, asset.disposed ?? period.to, opening, options, mid)
+            charge(base, rateOf(asset), start, asset.disposed ?? period.to, left, options, mid)
           : 0
-      : charge(base, rateOf(asset), start, period.to, opening, options, mid);
+      : charge(base, rateOf(asset), start, period.to, left, options, mid);
+    const depreciation = boostTaken + ordinary;
 
     rows.push({
       asset,
@@ -364,6 +429,7 @@ export function depreciationSchedule(
       closing: disposedInPeriod ? 0 : opening - depreciation,
       disposedInPeriod,
       bookValueAtDisposal: disposedInPeriod ? opening - depreciation : 0,
+      investmentBoost: boostTaken,
     });
   }
 
@@ -394,6 +460,7 @@ export function depreciationSchedule(
     totalDepreciation: rows.reduce((sum, r) => sum + r.depreciation, 0),
     totalClosing: rows.reduce((sum, r) => sum + r.closing, 0),
     disposedBookValue: rows.reduce((sum, r) => sum + r.bookValueAtDisposal, 0),
+    totalInvestmentBoost: rows.reduce((sum, r) => sum + r.investmentBoost, 0),
   };
 }
 

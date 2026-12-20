@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { incomeTaxOn, ir3Return, provisionalStandardOption } from "../dist/index.js";
+import { ietcOn, incomeTaxOn, ir3Return, provisionalDueDates, provisionalInstalments, provisionalStandardOption } from "../dist/index.js";
 
 /**
  * The two gaps an outside review of this engine found, against the years and
@@ -48,8 +48,19 @@ test("a year whose levy and credit are not held says so rather than showing noth
   assert.ok(filed.taxOnIncome !== null, "2025 now has income tax rates");
   // The 2024/25 levy (1.60%) is held now, so PAYE is reduced by it...
   assert.doesNotMatch(filed.notes.join(" "), /No ACC earner levy rate is held for 2025/);
-  // ...but that year's independent earner credit is still not, and says so.
-  assert.match(filed.notes.join(" "), /No independent earner tax credit thresholds are held for 2025/);
+  // ...and that year's independent earner credit too, on the two settings it had.
+  assert.doesNotMatch(filed.notes.join(" "), /No independent earner tax credit thresholds are held for 2025/);
+});
+
+test("the 2025 independent earner credit weights the two settings by days, as Inland Revenue's example", () => {
+  // IRD: $45,000 for the year is ((520 - 130) x 121/365) + (520 x 244/365) = $476.90.
+  assert.equal(ietcOn(4_500_000, 2025), 47_690);
+  // Under $44,000 both settings give the full $520.
+  assert.equal(ietcOn(4_000_000, 2025), 52_000);
+  // Over $48,000, only the later 244 days count: 520 x 244/365 = $347.62.
+  assert.equal(ietcOn(5_000_000, 2025), 34_762);
+  // Over $70,000 there is nothing on either.
+  assert.equal(ietcOn(7_000_100, 2025), 0);
 });
 
 test("the standard option is 105% of last year, in whole dollars", () => {
@@ -57,7 +68,9 @@ test("the standard option is 105% of last year, in whole dollars", () => {
   assert.equal(next.basis, "105% of last year");
   // 12,345.67 x 1.05 = 12,962.95, stated in whole dollars.
   assert.equal(next.amount, 1_296_200);
-  assert.deepEqual(next.instalments, [432_000, 432_000, 432_200]);
+  // Section RC 10: each date's share of the year, in whole dollars, less the
+  // earlier instalments -- 4,320, 4,321, 4,321, not 4,320, 4,320, 4,322.
+  assert.deepEqual(next.instalments, [432_000, 432_100, 432_100]);
   assert.equal(
     next.instalments.reduce((a, b) => a + b, 0),
     next.amount,
@@ -74,7 +87,7 @@ test("under an extension of time, until last year's return is filed, it is 110% 
   });
   assert.equal(next.basis, "110% of the year before");
   assert.equal(next.amount, 1_100_000);
-  assert.deepEqual(next.instalments, [366_600, 366_600, 366_800]);
+  assert.deepEqual(next.instalments, [366_600, 366_700, 366_700]);
   assert.match(next.why, /not filed yet/);
 });
 
@@ -144,4 +157,67 @@ test("the independent earner credit is lost only for the months ruled out", () =
   // All twelve out is the same as not eligible.
   assert.equal(credit(ir3Return({ ...base, ietcMonthsOut: 12 })), 0);
   assert.equal(credit(ir3Return({ ...base, ietcEligible: false })), 0);
+});
+
+test("instalments are cumulative shares of the year, as section RC 10 works them", () => {
+  // $10,001 in three: 3,333, then 6,667 - 3,333, then 10,001 - 6,667.
+  assert.deepEqual(provisionalInstalments(1_000_100, 3), [333_300, 333_400, 333_400]);
+  assert.deepEqual(provisionalInstalments(1_000_100, 2), [500_000, 500_100]);
+  // Cents are not part of an instalment.
+  assert.deepEqual(provisionalInstalments(1_000_199, 3), [333_300, 333_400, 333_400]);
+});
+
+test("a six-monthly GST filer pays in two instalments, on 28 October and 7 May", () => {
+  const next = provisionalStandardOption({ lastYear: 1_234_567, instalmentCount: 2 });
+  assert.equal(next.amount, 1_296_200);
+  assert.deepEqual(next.instalments, [648_100, 648_100]);
+  assert.deepEqual(provisionalDueDates(2027, 2), ["2026-10-28", "2027-05-07"]);
+  assert.deepEqual(provisionalDueDates(2027), ["2026-08-28", "2027-01-15", "2027-05-07"]);
+});
+
+test("filed under an extension between the first and second dates: the rest catch up to 105% of last year", () => {
+  // IR289: 1st = (2 years ago + 10%) / 3; 2nd = (last year + 5%) x 2/3 less the 1st;
+  // 3rd = last year + 5% less the 1st and 2nd.
+  const next = provisionalStandardOption({
+    lastYear: 1_500_000, // 105%: 15,750
+    yearBefore: 900_000, // 110%: 9,900
+    extensionOfTime: true,
+    lastYearFiledBy: 2,
+  });
+  assert.equal(next.basis, "both years");
+  assert.deepEqual(next.instalments, [330_000, 720_000, 525_000]);
+  assert.equal(next.amount, 1_575_000);
+});
+
+test("filed under an extension between the second and third dates", () => {
+  const next = provisionalStandardOption({
+    lastYear: 1_500_000,
+    yearBefore: 900_000,
+    extensionOfTime: true,
+    lastYearFiledBy: 3,
+  });
+  // 1st and 2nd on 110% of the year before (9,900: 3,300 each), the 3rd brings the year to 15,750.
+  assert.deepEqual(next.instalments, [330_000, 330_000, 915_000]);
+});
+
+test("under an extension, a year before of $5,000 or less asks nothing until last year is filed", () => {
+  const next = provisionalStandardOption({
+    lastYear: 1_500_000,
+    yearBefore: 400_000,
+    extensionOfTime: true,
+    lastYearFiledBy: 2,
+  });
+  // Nothing on the 1st; 15,750 split evenly over the 2nd and 3rd.
+  assert.deepEqual(next.instalments, [0, 787_500, 787_500]);
+});
+
+test("an earlier instalment larger than the catch-up leaves a later one at nothing", () => {
+  const next = provisionalStandardOption({
+    lastYear: 600_000, // 105%: 6,300
+    yearBefore: 2_000_000, // 110%: 22,000
+    extensionOfTime: true,
+    lastYearFiledBy: 2,
+  });
+  // 1st 7,333; 2/3 of 6,300 is 4,200, less 7,333, is below nothing; the 3rd is nothing too.
+  assert.deepEqual(next.instalments, [733_300, 0, 0]);
 });

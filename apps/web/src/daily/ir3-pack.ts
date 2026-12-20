@@ -1,5 +1,5 @@
 import type { Cents, Entity, Ir3Return, OwnerRentalSchedule, TaxExtra } from "@nzosa/core";
-import { emptyEntityModel, returnFingerprint } from "@nzosa/core";
+import { emptyEntityModel, provisionalDueDates, returnFingerprint } from "@nzosa/core";
 import { ledgerName } from "../store.js";
 import { state } from "../state.js";
 import { booksLocale, reportMoney } from "../country.js";
@@ -72,8 +72,9 @@ function scheduleSection(schedule: OwnerRentalSchedule, year: number): string {
   lines.push('<table class="sched"><tbody>');
   lines.push(row("Income", null, "sub"));
   lines.push(row(schedule.residential ? "Gross residential rental income" : "Total rents", schedule.rents));
-  lines.push(row(schedule.residential ? "Net bright-line profits (excludes bright-line losses)" : "Other income", schedule.residential ? 0 : schedule.otherIncome));
-  if (schedule.residential && schedule.otherIncome !== 0) lines.push(row("Other residential income", schedule.otherIncome));
+  // A bright-line profit is entered for the year, not for a property: it is in
+  // the residential portfolio's summary, where box 22B takes it.
+  lines.push(row(schedule.residential ? "Other residential income" : "Other income", schedule.otherIncome));
   lines.push(row("Total income", schedule.totalIncome, "total"));
   lines.push(row("Expenses", null, "sub"));
   for (const heading of schedule.headings) {
@@ -161,7 +162,10 @@ export function ir3PackHtml(
   s.push("</tbody></table>");
 
   if (result.nextYearProvisional !== null) {
-    const [a = 0, b = 0, c = 0] = result.instalments;
+    const dates = provisionalDueDates(year + 1, result.instalments.length === 2 ? 2 : 3);
+    const ordinal = ["1st", "2nd", "3rd"];
+    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const dateSaid = (d: string): string => `${Number(d.slice(8, 10))} ${months[Number(d.slice(5, 7)) - 1] ?? ""} ${d.slice(0, 4)}`;
     s.push(`<h3>${year + 1} Provisional tax</h3>`);
     s.push(
       `<p>${year + 1} provisional tax of $${money(result.nextYearProvisional)} will be payable. ` +
@@ -170,11 +174,7 @@ export function ir3PackHtml(
     s.push(
       table(
         ["Payment schedule (standard dates)", "Amount"],
-        [
-          [`1st instalment, 28 August ${year}`, a],
-          [`2nd instalment, 15 January ${year + 1}`, b],
-          [`3rd instalment, 7 May ${year + 1}`, c],
-        ],
+        result.instalments.map((amount, i): [string, Cents] => [`${ordinal[i] ?? ""} instalment, ${dateSaid(dates[i] ?? "")}`, amount]),
         ["Total", result.nextYearProvisional],
       ),
     );

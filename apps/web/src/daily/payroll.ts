@@ -610,6 +610,13 @@ function renderEmployeeEditor(container: HTMLElement): void {
   };
   const sdr = percentBox(existing?.studentLoanRate);
   const slcir = percentBox(existing?.slcirRate);
+  const slcirTotal = document.createElement("input");
+  slcirTotal.type = "text";
+  slcirTotal.placeholder = "0.00";
+  slcirTotal.value = existing?.slcirTotal ? (existing.slcirTotal / 100).toFixed(2) : "";
+  const slcirFrom = document.createElement("input");
+  slcirFrom.type = "date";
+  slcirFrom.value = existing?.slcirFrom ?? "";
   const slbor = document.createElement("input");
   slbor.type = "text";
   slbor.placeholder = "0.00";
@@ -631,6 +638,8 @@ function renderEmployeeEditor(container: HTMLElement): void {
   grid.append(
     createField("Student loan special rate %", sdr, "From an SDR certificate; empty for the standard 12%, 0 for an exemption"),
     createField("Commissioner deductions %", slcir, "If IR has asked for extra (SLCIR), at most 5%"),
+    createField("Commissioner deductions in all", slcirTotal, "The total on IR's notice; they stop once it is taken"),
+    createField("Commissioner deductions from", slcirFrom, "The notice's start date"),
     createField("Voluntary extra student loan", slbor, "An amount each pay (SLBOR)"),
     createField("Extra pays taxed at", electedRate, "An employee can choose a higher rate for bonuses"),
   );
@@ -930,6 +939,10 @@ function renderEmployeeEditor(container: HTMLElement): void {
       ...(taxRate !== undefined ? { taxRate } : {}),
       ...(sdr.value.trim() !== "" ? { studentLoanRate: Number(sdr.value) / 100 } : {}),
       ...(slcir.value.trim() !== "" && Number(slcir.value) > 0 ? { slcirRate: Math.min(5, Number(slcir.value)) / 100 } : {}),
+      ...(slcirTotal.value.trim() !== "" && (parseAmount(slcirTotal.value.trim(), booksCurrency()) ?? 0) > 0
+        ? { slcirTotal: parseAmount(slcirTotal.value.trim(), booksCurrency()) ?? 0 }
+        : {}),
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(slcirFrom.value) ? { slcirFrom: slcirFrom.value } : {}),
       ...(slbor.value.trim() !== "" ? { slborAmount: parseAmount(slbor.value.trim(), booksCurrency()) ?? 0 } : {}),
       ...(electedRate.value !== "" ? { extraPayRate: Number(electedRate.value) } : {}),
       ...(asSalary.value !== "" ? { employerKiwiSaverAsSalary: asSalary.value as "gross" | "net" } : {}),

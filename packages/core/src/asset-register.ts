@@ -82,6 +82,7 @@ export function formatFixedAssets(assets: readonly FixedAsset[]): string {
       Book_DepreciationMethod: asset.method,
       Book_AveragingMethod: asset.averaging.trim() || "Full Month",
       Book_Rate: String(asset.rate),
+      InvestmentBoost: (asset.investmentBoost ?? 0) > 0 ? `${Math.round((asset.investmentBoost ?? 0) * 100)}%` : "",
       DisposalDate: dayFirst(asset.disposed),
     };
     return FIXED_ASSET_COLUMNS.map((column) => quote(cells[column] ?? "")).join(",");

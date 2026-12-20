@@ -1,4 +1,5 @@
 import type { Cents } from "./money.js";
+import type { IsoDate } from "./dates.js";
 import type { Entity } from "./entities.js";
 import { ownersOver } from "./entities.js";
 import type { ProfitAndLoss, TaxExtra } from "./reports.js";
@@ -259,18 +260,23 @@ export interface ResidentialPortfolio {
 export function residentialPortfolio(
   schedules: readonly OwnerRentalSchedule[],
   broughtForward: Cents = 0,
+  /** Net bright-line profit, box 22B. A loss is not entered here. */
+  brightLine: Cents = 0,
 ): ResidentialPortfolio {
   const properties = schedules.filter((s) => s.residential);
   const grossRents = properties.reduce((sum, p) => sum + p.rents, 0);
   const otherIncome = properties.reduce((sum, p) => sum + p.otherIncome, 0);
-  const totalIncome = grossRents + otherIncome;
+  const profit = Math.max(0, brightLine);
+  // Residential deductions can be set against a bright-line profit: it is
+  // residential income under the ring-fence (section EL 4).
+  const totalIncome = grossRents + profit + otherIncome;
   const deductions = properties.reduce((sum, p) => sum + p.totalExpenses, 0);
   const available = deductions + broughtForward;
   const claimed = Math.min(available, Math.max(totalIncome, 0));
   return {
     properties,
     grossRents,
-    brightLine: 0,
+    brightLine: profit,
     otherIncome,
     totalIncome,
     deductions,
@@ -345,7 +351,28 @@ const EARNER_LEVY: Readonly<Record<number, { rate: number; maximum: Cents }>> = 
 };
 
 /** The independent earner tax credit: its full amount, where it starts to abate, and where it ends. */
-const IETC: Readonly<Record<number, { from: Cents; full: Cents; to: Cents; amount: Cents; abatement: number }>> = {
+interface IetcTable {
+  from: Cents;
+  full: Cents;
+  to: Cents;
+  amount: Cents;
+  abatement: number;
+  /**
+   * A year the thresholds changed partway through: the earlier settings and
+   * the days of the year they applied for. Inland Revenue works each part out
+   * on the year's income and weights them by days.
+   */
+  before?: { full: Cents; to: Cents; days: number; yearDays: number };
+}
+
+const IETC: Readonly<Record<number, IetcTable>> = {
+  // The year to 31 March 2025: abatement from $44,000 to $48,000 until 30 July
+  // 2024 (121 days), then from $66,000 to $70,000 (244 days). Inland
+  // Revenue's example: $45,000 for the full year is $476.90.
+  2025: {
+    from: 2_400_000, full: 6_600_000, to: 7_000_000, amount: 52_000, abatement: 0.13,
+    before: { full: 4_400_000, to: 4_800_000, days: 121, yearDays: 365 },
+  },
   2026: { from: 2_400_000, full: 6_600_000, to: 7_000_000, amount: 52_000, abatement: 0.13 },
   // Unchanged: Inland Revenue's figures "from July 2024" still apply.
   2027: { from: 2_400_000, full: 6_600_000, to: 7_000_000, amount: 52_000, abatement: 0.13 },
@@ -403,9 +430,16 @@ function dollarsSaid(cents: Cents): string {
 
 export function ietcOn(taxableIncome: Cents, year: number): Cents {
   const table = IETC[year];
-  if (table === undefined || taxableIncome < table.from || taxableIncome > table.to) return 0;
-  if (taxableIncome <= table.full) return table.amount;
-  return Math.max(0, Math.round(table.amount - (taxableIncome - table.full) * table.abatement));
+  if (table === undefined) return 0;
+  const on = (full: Cents, to: Cents): number => {
+    if (taxableIncome < table.from || taxableIncome > to) return 0;
+    if (taxableIncome <= full) return table.amount;
+    return Math.max(0, table.amount - (taxableIncome - full) * table.abatement);
+  };
+  const before = table.before;
+  if (before === undefined) return Math.round(on(table.full, table.to));
+  const after = before.yearDays - before.days;
+  return Math.round((on(before.full, before.to) * before.days + on(table.full, table.to) * after) / before.yearDays);
 }
 
 export interface Ir3Box {
@@ -418,11 +452,48 @@ export interface Ir3Box {
 
 export interface ProvisionalStandard {
   /** What the figure is worked out from, said plainly because the two differ. */
-  basis: "105% of last year" | "110% of the year before" | "not due";
+  basis: "105% of last year" | "110% of the year before" | "both years" | "not due";
   amount: Cents;
-  /** Three equal instalments, the last carrying the odd dollars. */
+  /**
+   * Each instalment, in whole dollars: three, or two for a six-monthly GST
+   * filer. Each is what is due by its date less what earlier ones asked for,
+   * so they add up to the year's amount.
+   */
   instalments: Cents[];
   why: string;
+}
+
+/**
+ * Provisional tax instalments on the standard option, as section RC 10 works
+ * them: by each date, the year's amount times the share of instalments due so
+ * far, in whole dollars, less what the earlier instalments asked for.
+ *
+ * $10,001 in three is 3,333, 3,334 and 3,334 -- not two thirds rounded down
+ * and the odd dollars left to the last, which put up to a dollar on the wrong
+ * instalment.
+ */
+export function provisionalInstalments(amount: Cents, count: number): Cents[] {
+  const dollars = Math.max(0, Math.floor(amount / 100));
+  const out: Cents[] = [];
+  let before = 0;
+  for (let i = 1; i <= count; i += 1) {
+    const upTo = Math.floor((dollars * i) / count);
+    out.push(((upTo - before) * 100) as Cents);
+    before = upTo;
+  }
+  return out;
+}
+
+/**
+ * The dates provisional tax instalments fall due for a 31 March balance date,
+ * the year named by the 31 March it ends on: 28 August, 15 January and 7 May;
+ * a six-monthly GST filer pays two, with its returns, on 28 October and 7 May.
+ * A date on a weekend or public holiday can be met on the next working day.
+ */
+export function provisionalDueDates(year: number, count: 2 | 3 = 3): IsoDate[] {
+  return count === 2
+    ? [`${year - 1}-10-28`, `${year}-05-07`]
+    : [`${year - 1}-08-28`, `${year}-01-15`, `${year}-05-07`];
 }
 
 /**
@@ -436,6 +507,11 @@ export interface ProvisionalStandard {
  * before instead. It used to apply that to anybody whose return was not in,
  * which asked somebody filing their own return for the wrong amount.
  *
+ * Once that return is filed partway through the year, the instalments still
+ * to come are 105% of it less what the earlier ones asked for at 110% of the
+ * year before (IR289's table). They used to be worked as if the whole year
+ * had been at 105%.
+ *
  * Whole dollars, as Inland Revenue states them, and only once residual income
  * tax passes $5,000 -- below that, provisional tax is not due at all.
  */
@@ -448,15 +524,65 @@ export function provisionalStandardOption(options: {
   lastYearFiled?: boolean;
   /** A tax agent's extension of time for last year's return. */
   extensionOfTime?: boolean;
+  /**
+   * Under an extension of time, the first instalment whose date last year's
+   * return was filed by (1 to the number of instalments), or "after" for one
+   * filed after the last. Absent, it is taken as filed before the first.
+   */
+  lastYearFiledBy?: number | "after";
+  /** Two for a six-monthly GST filer, who pays with its GST returns; otherwise three. */
+  instalmentCount?: 2 | 3;
 }): ProvisionalStandard {
   const filed = options.lastYearFiled !== false;
+  const count = options.instalmentCount ?? 3;
   const wholeDollars = (cents: number): Cents => Math.floor(cents / 100) * 100;
-  const split = (amount: Cents): Cents[] => {
-    const third = Math.floor(amount / 300) * 100;
-    return [third, third, amount - 2 * third];
-  };
+  const split = (amount: Cents): Cents[] => provisionalInstalments(amount, count);
 
   const underExtension = !filed && options.extensionOfTime === true;
+  const filedBy =
+    options.extensionOfTime === true && filed && options.lastYearFiledBy !== undefined
+      ? options.lastYearFiledBy === "after"
+        ? count
+        : Math.min(Math.max(1, Math.floor(options.lastYearFiledBy)), count)
+      : 1;
+
+  // Filed partway through the year under an extension: the instalments before
+  // it are on the year before, the rest on last year.
+  if (filedBy > 1 && options.lastYear !== null && options.lastYear > 500_000) {
+    const latest = wholeDollars(options.lastYear * 1.05) / 100;
+    const before = options.yearBefore !== undefined && options.yearBefore > 500_000
+      ? wholeDollars(options.yearBefore * 1.1) / 100
+      : null;
+    const out: Cents[] = [];
+    let asked = 0;
+    for (let i = 1; i <= count; i += 1) {
+      let upTo: number;
+      if (i < filedBy) {
+        // The year before at $5,000 or less: nothing is due on it.
+        upTo = before === null ? 0 : Math.floor((before * i) / count);
+      } else if (i === count) {
+        upTo = latest;
+      } else if (before === null) {
+        // What is left is split evenly over the instalments still due.
+        upTo = Math.floor((latest * (i - filedBy + 1)) / (count - filedBy + 1));
+      } else {
+        upTo = Math.floor((latest * i) / count);
+      }
+      const due = Math.max(0, upTo - asked);
+      out.push((due * 100) as Cents);
+      asked += due;
+    }
+    const amount = out.reduce((sum, c) => sum + c, 0) as Cents;
+    return {
+      basis: "both years",
+      amount,
+      instalments: out,
+      why:
+        "Last year's return was filed under a tax agent's extension of time after the first instalment, so " +
+        "the instalments before it are on 110% of the year before and the rest bring the year to 105% of last year.",
+    };
+  }
+
   if (!underExtension && options.lastYear !== null && options.lastYear > 500_000) {
     const amount = wholeDollars(options.lastYear * 1.05);
     return {
@@ -502,6 +628,14 @@ export interface Ir3ReturnOptions {
   residentialBroughtForward?: Cents;
   /** Provisional tax paid for the year, from the owner's Inland Revenue account. */
   provisionalTaxPaid?: Cents;
+  /**
+   * Net bright-line profit on residential land sold in the year, box 22B. A
+   * sale is not in these books, so it is entered. A loss is kept out of the
+   * return and noted, as the IR3 guide says.
+   */
+  brightLine?: Cents;
+  /** Two for a six-monthly GST filer, who pays provisional tax with its GST returns. */
+  provisionalInstalments?: 2 | 3;
   /**
    * Whether the owner can have the independent earner tax credit.
    *
@@ -585,7 +719,7 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
   const otherCredits = sum(other, (e) => e.credits);
 
   const mineRentals = options.rentals.filter((r) => r.owner === owner);
-  const residential = residentialPortfolio(mineRentals, options.residentialBroughtForward ?? 0);
+  const residential = residentialPortfolio(mineRentals, options.residentialBroughtForward ?? 0, options.brightLine ?? 0);
   const otherRentals = mineRentals.filter((r) => !r.residential);
   const netRents = otherRentals.reduce((total, r) => total + r.netRents, 0);
 
@@ -598,6 +732,12 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
   // could not work out -- belongs with the return it was made for.
   for (const rental of options.rentals) notes.push(...(rental.notes ?? []));
   if (taxOnIncome === null) notes.push(`No income tax rates are held for ${year}, so no tax is worked out.`);
+  if ((options.brightLine ?? 0) < 0) {
+    notes.push(
+      `The bright-line loss of $${(-(options.brightLine ?? 0) / 100).toFixed(2)} is left out of box 22B, as the guide ` +
+        "says: keep a record of it, to set against a bright-line profit or other residential land income later.",
+    );
+  }
   // A year can have income tax bands here without the other two tables. Both
   // would then come out as nothing, which on a return reads as a figure rather
   // than as a gap -- so the gap is named.
@@ -648,7 +788,7 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
       ? null
       : residualIncomeTax - options.provisionalTaxPaid;
 
-  const standard = provisionalStandardOption({ lastYear: residualIncomeTax });
+  const standard = provisionalStandardOption({ lastYear: residualIncomeTax, instalmentCount: options.provisionalInstalments ?? 3 });
   const nextYearProvisional = standard.basis === "not due" ? null : standard.amount;
   const instalments = standard.instalments;
   if (nextYearProvisional !== null) {
@@ -674,7 +814,7 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
     box("14A", "Total dividend RWT", dividendRwt),
     box("14B", "Total gross dividends", grossDividends),
     box("21A", "Total tax paid", taxPaid),
-    { box: "22", title: "Residential income indicator", text: residential.properties.length > 0 ? "P" : "" },
+    { box: "22", title: "Residential income indicator", text: residential.properties.length > 0 || residential.brightLine > 0 ? "P" : "" },
     box("22A", "Gross residential rental income", residential.grossRents),
     box("22B", "Net bright-line profit", residential.brightLine),
     box("22C", "Other residential income", residential.otherIncome),
@@ -733,4 +873,6 @@ export interface Ir3Details {
   /** Months the independent earner credit is ruled out, 0 to 12. */
   ietcMonthsOut?: number;
   residentialBroughtForward?: Cents;
+  /** Net bright-line profit for the year (a loss is negative), box 22B. */
+  brightLine?: Cents;
 }

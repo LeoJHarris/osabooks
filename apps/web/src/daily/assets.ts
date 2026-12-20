@@ -16,6 +16,7 @@ import {
   fixedLifeYears,
   isNoDepreciation,
   nextAssetNumber,
+  INVESTMENT_BOOST_FROM,
   parseAmount,
   localToday,
   canonicalType,
@@ -293,6 +294,8 @@ interface AssetDraft {
   cost: string;
   method: string;
   rate: string;
+  /** New Zealand's Investment Boost, as Xero offers it: "" for no claim, "0.2" for 20%. */
+  investmentBoost: string;
   /** Shown once an asset is being disposed of, or already has been. */
   disposing: boolean;
   disposed: string;
@@ -327,6 +330,7 @@ export function offerAsset(prefill: { name: string; type: string; purchased: Iso
     cost: typed(prefill.cost),
     method: "Diminishing Value",
     rate: "",
+    investmentBoost: "",
     disposing: false,
     disposed: "",
     proceeds: "",
@@ -349,6 +353,7 @@ function draftOf(asset: FixedAsset, disposing: boolean): AssetDraft {
     cost: typed(asset.cost),
     method: asset.method,
     rate: String(asset.rate),
+    investmentBoost: (asset.investmentBoost ?? 0) > 0 ? String(asset.investmentBoost) : "",
     disposing: disposing || asset.disposed !== null,
     disposed: asset.disposed ?? (disposing ? today() : ""),
     proceeds: proceeds === undefined ? "" : typed(proceeds),
@@ -395,7 +400,15 @@ function assetFromDraft(draft: AssetDraft): { asset: FixedAsset; proceeds: Cents
     disposed,
     ...(depreciatedTo !== null ? { depreciatedTo } : {}),
     ...(disposed !== null && draft.proceedsAccount !== "" ? { proceedsAccountCode: draft.proceedsAccount } : {}),
+    ...(Number(draft.investmentBoost) > 0 ? { investmentBoost: Number(draft.investmentBoost) } : {}),
   };
+  if (asset.investmentBoost !== undefined) {
+    const from = asset.depreciationFrom;
+    if (from !== null && from < INVESTMENT_BOOST_FROM) {
+      problems.push("Investment Boost is only for an asset first available for use on or after 22 May 2025");
+    }
+    if (none) problems.push("Investment Boost goes through depreciation: choose a depreciation method, or no claim");
+  }
   // The type is how the asset finds its accounts. One that names none -- the
   // box said "No account matches" and the form "Ready to save." -- posted its
   // depreciation to an account of no type, among the current assets.
@@ -609,6 +622,29 @@ function assetEditor(draft: AssetDraft): HTMLElement {
         ? "Worked out from the effective life, or typed. A small business writing an asset under $20,000 off straight away (the instant asset write-off) codes it to an expense instead of adding it here."
         : "The rate for this kind of asset, for the method chosen.",
   );
+
+  // New Zealand's Investment Boost, as Xero offers it on the asset. Shown for
+  // New Zealand books, and wherever an asset already has it.
+  if (booksCountry().id === "nz" || draft.investmentBoost !== "") {
+    const boost = document.createElement("select");
+    for (const [value, caption] of [["", "No claim"], ["0.2", "20%"]] as const) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = caption;
+      option.selected = draft.investmentBoost === value;
+      boost.append(option);
+    }
+    boost.addEventListener("change", () => {
+      draft.investmentBoost = boost.value;
+      refresh();
+    });
+    field(
+      "Investment Boost",
+      boost,
+      "20% of the cost deducted in the year a new asset (or one new to New Zealand) is first used, from 22 May 2025; " +
+        "the rest is depreciated as usual. Not for land or residential buildings. It goes through depreciation, as in Xero.",
+    );
+  }
 
   if (draft.disposing) {
     // Read-only while disposing: changing the cost or the rate here would
@@ -854,6 +890,7 @@ export function renderAssetsPage(): void {
       cost: "",
       method: "Diminishing Value",
       rate: "",
+      investmentBoost: "",
       disposing: false,
       disposed: "",
       proceeds: "",
