@@ -210,6 +210,21 @@ export interface Employee {
    */
   esctRate: number;
   /**
+   * The ESCT rate threshold amount when no rate is set: last tax year's
+   * salary or wages plus the employer's gross superannuation contributions,
+   * for somebody employed all of last year (from their previous payroll, say),
+   * or an estimate of this year's for somebody who was not. Absent, it is
+   * last year's pay in these books where they hold all of it, else this pay
+   * annualised.
+   */
+  esctThreshold?: Cents | undefined;
+  /**
+   * Go on paying the employer's KiwiSaver contribution outside the ages it is
+   * compulsory (16 to 64 from 1 April 2026, 18 to 64 before): a voluntary
+   * contribution. Absent, none is paid then -- where the date of birth is known.
+   */
+  kiwiSaverEmployerVoluntary?: boolean | undefined;
+  /**
    * The rate for a WT (schedular payment) or STC (tailored tax code) payee:
    * the rate they elected on their IR330C, or the one on the certificate --
    * which, for STC, already includes the ACC earners' levy.
@@ -319,6 +334,9 @@ export interface PayLine {
   /** How much of `gross` that contribution is, for the payslip. */
   kiwiSaverAsSalary?: Cents | undefined;
   esct: Cents;
+  /** The ESCT rate used, and where it came from. */
+  esctRateUsed?: number | undefined;
+  esctFrom?: "set" | "threshold" | "last-year" | "estimate" | undefined;
   childSupport: Cents;
   /** "P" when child support was cut to protect 60% of net pay. */
   childSupportCode?: string | undefined;
@@ -722,6 +740,10 @@ export function calculatePayLine(
     priorPaye?: Cents | undefined;
     /** What is left of the SLCIR notice's total; the deduction is cut to it. */
     slcirLeft?: Cents | undefined;
+    /** Last year's pay plus employer contributions in these books, for the ESCT rate. */
+    esctLastYear?: Cents | undefined;
+    /** The employer's contribution is not compulsory for this pay (the employee's age). */
+    employerContributionNotRequired?: boolean | undefined;
   },
 ): PayLine {
   const { rates } = ratesFor(year);
@@ -740,7 +762,8 @@ export function calculatePayLine(
   const kiwiSaverBase = gross + (kind === "redundancy" ? 0 : extra);
   const kiwiSaverEmployee = kiwiSaverApplies ? truncCents(kiwiSaverBase * employee.kiwiSaverRate) : 0;
   const kiwiSaverRounded = kiwiSaverApplies ? Math.round(kiwiSaverBase * employee.kiwiSaverRate) : 0;
-  const contribution = kiwiSaverApplies ? truncCents(kiwiSaverBase * employee.kiwiSaverEmployerRate) : 0;
+  const employerPays = options?.employerContributionNotRequired !== true || employee.kiwiSaverEmployerVoluntary === true;
+  const contribution = kiwiSaverApplies && employerPays ? truncCents(kiwiSaverBase * employee.kiwiSaverEmployerRate) : 0;
   const asSalary = contribution > 0 ? employee.employerKiwiSaverAsSalary : undefined;
 
   // Paid as salary, the contribution is part of the ordinary pay: PAYE,
@@ -767,6 +790,8 @@ export function calculatePayLine(
   let kiwiSaverEmployer = contribution;
   let fund = contribution;
   let esct = 0;
+  let esctRateUsed: number | undefined;
+  let esctFrom: PayLine["esctFrom"];
   if (asSalary !== undefined) {
     // Part of wages now, so no separate employer cost and no ESCT.
     kiwiSaverEmployer = 0;
@@ -778,10 +803,17 @@ export function calculatePayLine(
       fund = contribution - Math.max(0, taxOnIt - levyOnIt);
     }
   } else if (contribution > 0) {
+    // The rate set for the year; else from the threshold amount: typed, or
+    // last year's in these books, or -- for somebody new -- this pay as a
+    // year's estimate (IR335).
+    const threshold = employee.esctThreshold ?? options?.esctLastYear;
+    esctFrom =
+      employee.esctRate > 0 ? "set" : employee.esctThreshold !== undefined ? "threshold" : options?.esctLastYear !== undefined ? "last-year" : "estimate";
     const esctRate =
       employee.esctRate > 0
         ? employee.esctRate
-        : esctRateFor((gross + contribution) * paysPerYear(frequency));
+        : esctRateFor(threshold ?? (gross + contribution) * paysPerYear(frequency));
+    esctRateUsed = esctRate;
     // ESCT is worked on the contribution in whole dollars (section 5.20.6).
     esct = truncCents(wholeDollars(contribution) * esctRate);
     fund = contribution - esct;
@@ -863,6 +895,7 @@ export function calculatePayLine(
     kiwiSaverEmployer,
     kiwiSaverEmployerNet: fund,
     esct,
+    ...(esctRateUsed !== undefined ? { esctRateUsed, esctFrom } : {}),
     ...(asSalary !== undefined ? { employerKiwiSaverAsSalary: asSalary, kiwiSaverAsSalary: contribution } : {}),
     childSupport,
     ...(childSupportCode !== undefined ? { childSupportCode } : {}),
@@ -903,10 +936,19 @@ export function buildPayRun(params: {
   const { note } = ratesFor(year);
   const employeeMap = new Map(params.employees.map((e) => [e.id, e]));
   const lines: PayLine[] = [];
+  const notes: string[] = [];
 
   for (const input of params.inputs) {
     const emp = employeeMap.get(input.employeeId);
     if (!emp) continue;
+    const age = employerKiwiSaverAge(emp.details?.dateOfBirth, params.payDate);
+    if (age !== null && emp.kiwiSaverEmployerRate > 0) {
+      notes.push(
+        emp.kiwiSaverEmployerVoluntary === true
+          ? `${emp.name}: ${age}; the employer's KiwiSaver contribution is voluntary and is being paid.`
+          : `${emp.name}: ${age}, so no employer KiwiSaver contribution is paid. To pay one anyway, tick "keep contributing" on their details.`,
+      );
+    }
 
     let gross = input.grossOverride ?? 0;
     let hours: number | undefined;
@@ -964,6 +1006,8 @@ export function buildPayRun(params: {
         priorGross: input.priorGross,
         priorPaye: input.priorPaye,
         slcirLeft: slcirLeft(emp, params.history ?? []),
+        esctLastYear: esctLastYear(emp, year, params.history ?? []),
+        employerContributionNotRequired: age !== null,
       });
     const reimbursed = reimbursements.reduce((s, i) => s + i.amount, 0);
     // The notices first: taken by law, ahead of what was agreed.
@@ -1029,8 +1073,48 @@ export function buildPayRun(params: {
     totalReimbursements: itemsTotal((l) => l.reimbursements),
     totalDeductions: itemsTotal((l) => l.deductions),
     totalNetPay: sum((l) => l.netPay),
-    ...(note !== null ? { notes: [note] } : {}),
+    ...(note !== null || notes.length > 0 ? { notes: [...(note !== null ? [note] : []), ...notes] } : {}),
   };
+}
+
+/**
+ * Why the employer's KiwiSaver contribution is not compulsory on a payday, or
+ * null when it is (or the date of birth is not known). Compulsory for members
+ * aged 16 to 64 from 1 April 2026, 18 to 64 before (KS4; the payroll
+ * specification): under that, or 65 and over, any contribution is voluntary.
+ */
+export function employerKiwiSaverAge(dateOfBirth: IsoDate | undefined, payDate: IsoDate): string | null {
+  if (dateOfBirth === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) return null;
+  const years = Number(payDate.slice(0, 4)) - Number(dateOfBirth.slice(0, 4)) - (payDate.slice(5) < dateOfBirth.slice(5) ? 1 : 0);
+  const from = payDate >= "2026-04-01" ? 16 : 18;
+  if (years >= 65) return "65 or over";
+  if (years < from) return `under ${from}`;
+  return null;
+}
+
+/**
+ * The ESCT rate threshold amount from these books: last tax year's pay plus
+ * the employer's gross contributions, for an employee these books paid all of
+ * last year (started before it, by their start date or an earlier pay run).
+ * Undefined otherwise, when this year's pay is the estimate.
+ */
+export function esctLastYear(employee: Pick<Employee, "id" | "startDate">, year: number, history: readonly PayRun[]): Cents | undefined {
+  const lastYearFrom = `${year - 2}-04-01`;
+  let total = 0;
+  let paidLastYear = false;
+  let paidBefore = employee.startDate !== undefined && employee.startDate <= lastYearFrom;
+  for (const run of history) {
+    const runYear = run.taxYear ?? payrollTaxYear(run.payDate);
+    for (const line of run.lines) {
+      if (line.employeeId !== employee.id || line.withholding === true) continue;
+      if (runYear < year - 1) paidBefore = true;
+      if (runYear === year - 1) {
+        paidLastYear = true;
+        total += line.gross + line.kiwiSaverEmployer;
+      }
+    }
+  }
+  return paidLastYear && paidBefore ? (total as Cents) : undefined;
 }
 
 // --- the payday filing file ----------------------------------------------------
@@ -1304,30 +1388,44 @@ export interface EmployerDeductionsMonth {
   kiwiSaverEmployerNet: Cents;
   esct: Cents;
   total: Cents;
-  /** The 20th of the next month (including 20 January for December). */
+  /**
+   * Monthly: the 20th of the next month (including 20 January for December).
+   * Twice a month: the 20th for paydays from the 1st to the 15th, the 5th of
+   * the next month for the 16th to the month's end (15 January for December).
+   */
   due: IsoDate;
+  /** Twice-monthly only: 1 for paydays from the 1st to the 15th, 2 for the rest. */
+  half?: 1 | 2 | undefined;
   /** The day it can be paid by: the due date, or the next working day after it. */
   payBy: IsoDate;
   runs: number;
 }
 
 /**
- * When a month's employer deductions are due: the 20th of the next month
- * (including December, due 20 January) for small/monthly employers. A due date
- * on a weekend or national public holiday moves to the next working day.
+ * When employer deductions are due. Monthly (an employer with less than
+ * $500,000 of PAYE and ESCT a year): the 20th of the next month, December's on
+ * 20 January. Twice a month ($500,000 or more): paydays from the 1st to the
+ * 15th on the 20th of the same month, the 16th to the end on the 5th of the
+ * next, except 16 to 31 December, due 15 January. A due date on a weekend or
+ * national public holiday moves to the next working day (`payBy`).
  */
-export function employerDeductionsDue(month: string): IsoDate {
+export function employerDeductionsDue(month: string, half?: 1 | 2): IsoDate {
   const [y, m] = month.split("-").map(Number) as [number, number];
-  return new Date(Date.UTC(y, m, 20)).toISOString().slice(0, 10) as IsoDate;
+  const day = (yy: number, mm0: number, dd: number): IsoDate => new Date(Date.UTC(yy, mm0, dd)).toISOString().slice(0, 10) as IsoDate;
+  if (half === 1) return day(y, m - 1, 20);
+  if (half === 2) return m === 12 ? day(y + 1, 0, 15) : day(y, m, 5);
+  return day(y, m, 20);
 }
 
-export function employerDeductionsByMonth(runs: readonly PayRun[]): EmployerDeductionsMonth[] {
+export function employerDeductionsByMonth(runs: readonly PayRun[], twiceMonthly = false): EmployerDeductionsMonth[] {
   const byMonth = new Map<string, EmployerDeductionsMonth>();
   for (const run of runs) {
     const month = run.payDate.slice(0, 7);
-    const due = employerDeductionsDue(month);
-    const held = byMonth.get(month) ?? {
-      month, paye: 0, childSupport: 0, studentLoan: 0, kiwiSaverEmployee: 0,
+    const half: 1 | 2 | undefined = twiceMonthly ? (Number(run.payDate.slice(8, 10)) <= 15 ? 1 : 2) : undefined;
+    const key = half === undefined ? month : `${month}-${half}`;
+    const due = employerDeductionsDue(month, half);
+    const held = byMonth.get(key) ?? {
+      month, ...(half !== undefined ? { half } : {}), paye: 0, childSupport: 0, studentLoan: 0, kiwiSaverEmployee: 0,
       kiwiSaverEmployerNet: 0, esct: 0, total: 0, due, payBy: nextWorkingDay(due), runs: 0,
     };
     held.paye += run.totalPaye - (run.totalDonationCredits ?? 0) + (run.totalPriorPaye ?? 0);
@@ -1337,7 +1435,7 @@ export function employerDeductionsByMonth(runs: readonly PayRun[]): EmployerDedu
     held.kiwiSaverEmployerNet += run.totalKiwiSaverEmployerNet ?? run.totalKiwiSaverEmployer - run.totalEsct;
     held.esct += run.totalEsct;
     held.runs += 1;
-    byMonth.set(month, held);
+    byMonth.set(key, held);
   }
   return [...byMonth.values()]
     .map((m) => ({

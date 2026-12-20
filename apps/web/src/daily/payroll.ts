@@ -319,7 +319,31 @@ function renderEmployerBar(container: HTMLElement): void {
   });
   filingLabel.append(filing);
 
-  bar.append(label, input, feedback, filingLabel);
+  // How often deductions are paid to Inland Revenue: by size.
+  const payingLabel = document.createElement("label");
+  payingLabel.className = "payroll-employer-label";
+  payingLabel.innerHTML = "<strong>Paying IRD:</strong> ";
+  const paying = document.createElement("select");
+  paying.title =
+    "An employer with $500,000 or more of PAYE and ESCT a year (adding together companies in a group, or partners) pays twice a month; " +
+    "any other, monthly on the 20th.";
+  for (const [value, text] of [
+    ["small", "Monthly (under $500,000 of PAYE and ESCT a year)"],
+    ["large", "Twice a month ($500,000 or more)"],
+  ] as const) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = text;
+    option.selected = (payroll.employerSize ?? "small") === value;
+    paying.append(option);
+  }
+  paying.addEventListener("change", async () => {
+    payroll.employerSize = paying.value === "large" ? "large" : "small";
+    await commitPayroll(payroll, "Payroll changed", true);
+  });
+  payingLabel.append(paying);
+
+  bar.append(label, input, feedback, filingLabel, payingLabel);
   container.append(bar);
   renderContact(container, payroll);
   renderAccounts(container, payroll);
@@ -772,7 +796,7 @@ function renderEmployeeEditor(container: HTMLElement): void {
   // The bands from 1 April 2025, on last year's pay plus the employer's gross
   // contributions (or an estimate of this year's for somebody new).
   const esctTiers = [
-    { rate: 0, label: "Work it out from this employee's pay" },
+    { rate: 0, label: "Work it out (last year's pay, else the amount below, else this pay)" },
     { rate: 0.105, label: "10.5% (up to $18,720)" },
     { rate: 0.175, label: "17.5% ($18,721 to $64,200)" },
     { rate: 0.3, label: "30% ($64,201 to $93,720)" },
@@ -791,6 +815,32 @@ function renderEmployeeEditor(container: HTMLElement): void {
       "ESCT Rate",
       esctSelect,
       "Set each April from last year's pay plus the employer's KiwiSaver contributions",
+    ),
+  );
+  // The threshold amount, for when these books do not hold last year's pay:
+  // somebody who came over from another payroll, or an estimate for somebody new.
+  const esctThreshold = document.createElement("input");
+  esctThreshold.type = "text";
+  esctThreshold.inputMode = "decimal";
+  esctThreshold.placeholder = "e.g. 62,000.00";
+  esctThreshold.value = existing?.esctThreshold !== undefined ? (existing.esctThreshold / 100).toFixed(2) : "";
+  grid.append(
+    createField(
+      "ESCT threshold amount",
+      esctThreshold,
+      "Last tax year's pay plus the employer's gross KiwiSaver contributions, for somebody employed all of last year whose pay these books do not hold; or this year's estimate for somebody new. Leave empty to use last year's pay here, or this pay as a year's.",
+    ),
+  );
+
+  // Employer contributions are compulsory from 16 (18 before 1 April 2026) to 64.
+  const voluntary = document.createElement("input");
+  voluntary.type = "checkbox";
+  voluntary.checked = existing?.kiwiSaverEmployerVoluntary === true;
+  grid.append(
+    createField(
+      "Keep contributing outside 16–64",
+      voluntary,
+      "The employer's KiwiSaver contribution is compulsory for members aged 16 to 64 (18 to 64 before 1 April 2026). With a date of birth recorded, none is paid outside those ages unless this is ticked: it is then voluntary.",
     ),
   );
 
@@ -936,6 +986,10 @@ function renderEmployeeEditor(container: HTMLElement): void {
       kiwiSaverRate: Number(ksSelect.value),
       kiwiSaverEmployerRate: Number(ksEmployerSelect.value),
       esctRate: Number(esctSelect.value),
+      ...(esctThreshold.value.trim() !== "" && (parseAmount(esctThreshold.value.trim(), booksCurrency()) ?? 0) > 0
+        ? { esctThreshold: parseAmount(esctThreshold.value.trim(), booksCurrency()) ?? 0 }
+        : {}),
+      ...(voluntary.checked ? { kiwiSaverEmployerVoluntary: true } : {}),
       ...(taxRate !== undefined ? { taxRate } : {}),
       ...(sdr.value.trim() !== "" ? { studentLoanRate: Number(sdr.value) / 100 } : {}),
       ...(slcir.value.trim() !== "" && Number(slcir.value) > 0 ? { slcirRate: Math.min(5, Number(slcir.value)) / 100 } : {}),
@@ -1963,7 +2017,8 @@ export function renderPayrollPage(): void {
  * it is due -- the employer deductions report.
  */
 function renderEmployerDeductions(container: HTMLElement): void {
-  const months = employerDeductionsByMonth(getPayroll().payRuns);
+  const twice = getPayroll().employerSize === "large";
+  const months = employerDeductionsByMonth(getPayroll().payRuns, twice);
   if (months.length === 0) return;
   const heading = document.createElement("h3");
   heading.textContent = "Employer deductions by month";
@@ -1977,7 +2032,7 @@ function renderEmployerDeductions(container: HTMLElement): void {
   for (const m of [...months].reverse()) {
     const tr = document.createElement("tr");
     const cells = [
-      m.month,
+      m.half === undefined ? m.month : `${m.month} (${m.half === 1 ? "1st–15th" : "16th–end"})`,
       booksMoney(m.paye),
       booksMoney(m.childSupport),
       booksMoney(m.studentLoan),
@@ -2001,10 +2056,13 @@ function renderEmployerDeductions(container: HTMLElement): void {
     heading,
     table,
     note(
-      "By the month of each payday, as Inland Revenue takes them: due on the 20th of the next " +
-        "month for an employer deducting less than $500,000 a year; " +
-        "a due date on a weekend or public holiday moves to the next working day. A larger employer " +
-        "pays twice a month, on the 20th and on the 5th of the month after (15 January for 16 to 31 December).",
+      twice
+        ? "Twice a month, as an employer with $500,000 or more of PAYE and ESCT a year pays: paydays from the 1st to the 15th " +
+            "are due on the 20th, the 16th to the end on the 5th of the next month (15 January for 16 to 31 December). " +
+            "A due date on a weekend or public holiday moves to the next working day."
+        : "By the month of each payday, as Inland Revenue takes them: due on the 20th of the next month for an employer " +
+            "with less than $500,000 of PAYE and ESCT a year; a due date on a weekend or public holiday moves to the next working day. " +
+            "A larger employer pays twice a month: set that beside the employer IRD number.",
     ),
   );
 }

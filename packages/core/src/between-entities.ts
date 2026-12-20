@@ -510,34 +510,6 @@ export function personPositions(
   return { positions, owes, byEntity: breakdown };
 }
 
-/**
- * Current accounts a company (or trust, or society) is owed on by a person at
- * a day: an owner who has taken more than they put in. Interest-free, that is
- * a taxable benefit -- fringe benefit tax for an employee, a deemed dividend
- * otherwise -- so it is said at year end.
- */
-export function overdrawnCurrentAccounts(
-  journals: readonly PostedJournal[],
-  accounts: readonly BetweenAccount[],
-  asAt: IsoDate,
-): { entityId: string; person: string; amount: Cents }[] {
-  const current = new Map(accounts.filter((a) => a.role === "current").map((a) => [a.code, a]));
-  const totals = new Map<string, number>();
-  for (const journal of journals) {
-    if (journal.source !== "between" || journal.date > asAt) continue;
-    for (const line of journal.lines) {
-      if (!current.has(line.accountCode)) continue;
-      totals.set(line.accountCode, (totals.get(line.accountCode) ?? 0) + line.amount);
-    }
-  }
-  return [...totals.entries()]
-    .filter(([, amount]) => amount > 0)
-    .map(([code, amount]) => {
-      const account = current.get(code)!;
-      return { entityId: account.entityId, person: account.person, amount: amount as Cents };
-    });
-}
-
 /** A balance still to be paid between two parties, as at a day. */
 export interface OwedBetween {
   /** Who owes: an entity's name, or a person's for a current account. */

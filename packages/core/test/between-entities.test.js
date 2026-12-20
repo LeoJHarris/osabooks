@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { betweenAccountPlan, betweenEntityJournals, lineOwners, overdrawnCurrentAccounts, personPositions, pairKey } from "../dist/index.js";
+import { betweenAccountPlan, betweenEntityJournals, lineOwners, personPositions, pairKey } from "../dist/index.js";
 
 const model = {
   entities: [
@@ -78,10 +78,8 @@ test("the joint account paying for a property one of them owns alone: Ana owes T
 test("a person paying a company's cost lends it the money; the company paying a private cost is an overdrawn current account", () => {
   const lent = betweenEntityJournals([journal("lend", "2026-01-10", [["ana", -20000], ["429CO", 20000]])], options());
   assert.deepEqual(linesOf(lent), ["Current account: Ana -20000", "Owed between Ana and Rimu Ltd 20000"]);
-  assert.deepEqual(overdrawnCurrentAccounts(lent.journals, lent.accounts, "2026-03-31"), []);
   const drawn = betweenEntityJournals([journal("private", "2026-02-10", [["cobank", -5000], ["400AN", 5000]])], options());
   assert.deepEqual(linesOf(drawn), ["Current account: Ana 5000", "Owed between Ana and Rimu Ltd -5000"]);
-  assert.deepEqual(overdrawnCurrentAccounts(drawn.journals, drawn.accounts, "2026-03-31"), [{ entityId: "co", person: "Ana", amount: 5000 }]);
   const { positions } = personPositions([...lent.journals, ...drawn.journals], [...lent.accounts, ...drawn.accounts], model, "2026-03-31");
   assert.deepEqual(positions, [], "a loan with a company is the company's, not between people");
 });
