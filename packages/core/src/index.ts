@@ -111,6 +111,8 @@ export {
   formatDepreciationSchedule,
   fixedLifeYears,
   isMidMonth,
+  investmentBoostOf,
+  INVESTMENT_BOOST_FROM,
 } from "./assets.js";
 export type {
   FixedAsset,
