@@ -242,9 +242,11 @@ export async function accountHasPassword(): Promise<boolean | null> {
  *
  * From account settings `current` is required: whoever is at a signed-in
  * browser must not be able to take the account by choosing a new password.
- * It is checked by signing in with it; the session that check makes is not
- * kept. A recovery link has already proved the person has the mailbox, so it
- * passes no `current`.
+ * It is checked by signing in with it (the session that check makes is not
+ * kept) and also sent as `current_password` on `PUT /auth/v1/user` so
+ * Supabase's server-side "Require current password when updating" check
+ * enforces it too. A recovery link has already proved the person has the
+ * mailbox, so it passes no `current`.
  */
 export async function updatePassword(
   password: string,
@@ -257,10 +259,14 @@ export async function updatePassword(
     if (check.status === 0) return { ok: false, why: why(check, "Could not reach the server.") };
     if (sessionFrom(check) === null) return { ok: false, why: "The current password is not right." };
   }
-  const { status, reply } = await authAs("PUT", "user", { password });
+  const body = current !== undefined ? { password, current_password: current } : { password };
+  const { status, reply } = await authAs("PUT", "user", body);
   if (status === 200) {
     clearPasswordRecovery();
     return { ok: true };
+  }
+  if (reply.error_code === "reauthentication_needed") {
+    return { ok: false, why: "Sign out and back in, then try again." };
   }
   return { ok: false, why: said(reply, "Could not update the password.") };
 }

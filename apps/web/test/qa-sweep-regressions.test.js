@@ -57,3 +57,84 @@ test("QA RLS hardening migration enforces book_live on shared_invoices and inclu
   assert.match(sql, /create or replace function public\.employee_portal_revoke[\s\S]*?'owner',\s*'accountant',\s*'bookkeeper'/i);
   assert.match(sql, /create or replace function public\.employee_leave_request_decide[\s\S]*?'owner',\s*'accountant',\s*'bookkeeper'/i);
 });
+
+test("updatePassword sends current_password on PUT /auth/v1/user when current is provided and omits it on recovery", async () => {
+  const cloudBundle = join(out, "cloud.mjs");
+  await build({
+    entryPoints: [join(webRoot, "src", "cloud.ts")],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: ["node20"],
+    define: { __NZOSA_EDITION__: '"nz"' },
+    outfile: cloudBundle,
+    logLevel: "silent",
+  });
+
+  const store = new Map();
+  const now = String(Date.now());
+  store.set(
+    "nzosa:cloud-session",
+    JSON.stringify({
+      accessToken: "tok-live",
+      refreshToken: "ref-live",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      userId: "user-1",
+      email: "user@example.com",
+    }),
+  );
+  store.set("nzosa:cloud-session-started", now);
+  store.set("nzosa:cloud-last-activity", now);
+
+  const origStorage = globalThis.localStorage;
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.localStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+  };
+  globalThis.fetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ url: String(url), method: init.method ?? "GET", body });
+    if (String(url).includes("/auth/v1/token?grant_type=password")) {
+      return new Response(
+        JSON.stringify({
+          access_token: "tok-check",
+          refresh_token: "ref-check",
+          expires_in: 3600,
+          user: { id: "user-1", email: "user@example.com" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (String(url).endsWith("/auth/v1/user") && init.method === "PUT") {
+      return new Response(JSON.stringify({ id: "user-1" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response("{}", { status: 404, headers: { "content-type": "application/json" } });
+  };
+
+  try {
+    const { updatePassword } = await import(pathToFileURL(cloudBundle).href);
+
+    const resWithCurrent = await updatePassword("NewPass12345!", "OldPass12345!");
+    assert.deepEqual(resWithCurrent, { ok: true });
+    const putWithCurrent = calls.find((c) => c.method === "PUT" && c.url.endsWith("/auth/v1/user"));
+    assert.deepEqual(putWithCurrent?.body, {
+      password: "NewPass12345!",
+      current_password: "OldPass12345!",
+    });
+
+    calls.length = 0;
+    const resRecovery = await updatePassword("RecoveredPass123!");
+    assert.deepEqual(resRecovery, { ok: true });
+    const putRecovery = calls.find((c) => c.method === "PUT" && c.url.endsWith("/auth/v1/user"));
+    assert.deepEqual(putRecovery?.body, { password: "RecoveredPass123!" });
+  } finally {
+    globalThis.localStorage = origStorage;
+    globalThis.fetch = origFetch;
+  }
+});
