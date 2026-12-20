@@ -654,3 +654,24 @@ test("KiwiSaver at 3% is under the default from 1 April 2026, and not before", a
   // Not a member: nothing to raise.
   assert.equal(kiwiSaverBelowDefault({ kiwiSaverRate: 0, kiwiSaverEmployerRate: 0 }, "2026-04-08"), false);
 });
+
+test("SLCIR stops once the notice's total has been taken", () => {
+  // $20.55 a week asked; the notice is for $50 in all, from 1 September.
+  const e = { ...employee("M SL", "weekly", { slcirRate: 0.05, slcirTotal: 5_000, slcirFrom: "2026-09-01" }), id: "s", irdNumber: "49098576" };
+  const run = (payDate, history) =>
+    buildPayRun({
+      employerIrd: "49091850", periodStart: payDate, periodEnd: payDate, payDate,
+      employees: [e], inputs: [{ employeeId: "s", grossOverride: 87_590 }], history,
+    });
+  // Before the notice started: $3 taken, which does not count toward it.
+  const before = { payDate: "2026-08-25", lines: [{ employeeId: "s", slcir: 300 }] };
+  const history = [before];
+  const taken = [];
+  for (const day of ["2026-09-01", "2026-09-08", "2026-09-15", "2026-09-22"]) {
+    const r = run(day, history);
+    taken.push(r.lines[0].slcir ?? 0);
+    history.push(r);
+  }
+  assert.deepEqual(taken, [2_055, 2_055, 890, 0]);
+  assert.equal(taken.reduce((a, b) => a + b, 0), 5_000);
+});
