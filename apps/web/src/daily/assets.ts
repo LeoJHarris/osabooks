@@ -17,6 +17,8 @@ import {
   isNoDepreciation,
   nextAssetNumber,
   INVESTMENT_BOOST_FROM,
+  isFullAtPurchase,
+  lowValueLimit,
   parseAmount,
   localToday,
   canonicalType,
@@ -373,7 +375,8 @@ function assetFromDraft(draft: AssetDraft): { asset: FixedAsset; proceeds: Cents
     return parsed;
   };
   const date = (text: string): IsoDate | null => (/^\d{4}-\d{2}-\d{2}$/.test(text) ? (text as IsoDate) : null);
-  const none = isNoDepreciation(draft.method);
+  const writtenOff = isFullAtPurchase(draft.method);
+  const none = isNoDepreciation(draft.method) || writtenOff;
   const rate = none ? 0 : Number(draft.rate.trim() === "" ? NaN : draft.rate.trim());
   const existing = (state.ledger.assets ?? []).find((a) => a.number === draft.replacing);
   const disposed = draft.disposing ? date(draft.disposed) : null;
@@ -408,6 +411,13 @@ function assetFromDraft(draft: AssetDraft): { asset: FixedAsset; proceeds: Cents
       problems.push("Investment Boost is only for an asset first available for use on or after 22 May 2025");
     }
     if (none) problems.push("Investment Boost goes through depreciation: choose a depreciation method, or no claim");
+  }
+  // The low-value write-off is only for an asset costing no more than the
+  // limit when it was acquired (excluding GST where registered).
+  if (writtenOff && asset.purchased !== null && asset.cost > lowValueLimit(asset.purchased)) {
+    problems.push(
+      `a low-value asset is written off only if it cost $${(lowValueLimit(asset.purchased) / 100).toLocaleString("en-NZ")} or less when bought (excluding GST if registered); choose diminishing value or straight line`,
+    );
   }
   // The type is how the asset finds its accounts. One that names none -- the
   // box said "No account matches" and the form "Ready to save." -- posted its
@@ -734,7 +744,7 @@ function assetEditor(draft: AssetDraft): HTMLElement {
   wrap.append(status, buttons);
 
   function refresh(): void {
-    const none = isNoDepreciation(draft.method);
+    const none = isNoDepreciation(draft.method) || isFullAtPurchase(draft.method);
     // A fixed life sets the rate: 100 divided by the years, not typed.
     const years = fixedLifeYears(draft.method);
     if (years !== undefined) {
@@ -1027,7 +1037,7 @@ export function renderAssetsPage(): void {
     tr.append(nameCell(asset.type));
     tr.append(nameCell(asset.purchased ?? ""));
     tr.append(amountCell(booksMoney(asset.cost)));
-    tr.append(nameCell(isNoDepreciation(asset.method) ? "None" : fixedLifeYears(asset.method) !== undefined ? `${fixedLifeYears(asset.method)} yrs SL, mid-month` : `${asset.rate}% ${/dim|dv/i.test(asset.method) ? "DV" : "SL"}`));
+    tr.append(nameCell(isNoDepreciation(asset.method) ? "None" : isFullAtPurchase(asset.method) ? "Written off" : fixedLifeYears(asset.method) !== undefined ? `${fixedLifeYears(asset.method)} yrs SL, mid-month` : `${asset.rate}% ${/dim|dv/i.test(asset.method) ? "DV" : "SL"}`));
     tr.append(amountCell(row === undefined ? "" : booksMoney(row.depreciation)));
     tr.append(amountCell(row === undefined ? "" : booksMoney(row.closing)));
     tr.append(nameCell(asset.disposed !== null ? `Disposed ${asset.disposed}` : asset.status || "Registered"));

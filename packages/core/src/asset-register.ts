@@ -1,5 +1,6 @@
 import { spreadsheetCell } from "./csv.js";
 import type { FixedAsset } from "./assets.js";
+import { isFullAtPurchase } from "./assets.js";
 
 /**
  * The asset register kept here, rather than only read from another system.
@@ -47,6 +48,8 @@ export const DEPRECIATION_METHODS: readonly { value: string; label: string; coun
   { value: "Diminishing Value", label: "Diminishing value" },
   { value: "Straight Line", label: "Straight line" },
   { value: "No Depreciation", label: "No depreciation" },
+  // New Zealand's low-value asset write-off ($1,000 or less), as Xero names it.
+  { value: "Full Depreciation at Purchase", label: "Written off when bought (low-value asset)", country: "nz" },
   // Real property in the United States (MACRS, straight line, mid-month).
   { value: "MACRS 27.5 Mid-Month", label: "Residential rental building: 27.5 years, mid-month", country: "us" },
   { value: "MACRS 39 Mid-Month", label: "Nonresidential building: 39 years, mid-month", country: "us" },
@@ -159,7 +162,7 @@ export function fixedAssetProblems(
   // disposal has to be recorded here to clear it. Only a missing or negative
   // cost is wrong.
   if (!(asset.cost >= 0)) problems.push("give what it cost");
-  if (!isNoDepreciation(asset.method) && !(asset.rate > 0 && asset.rate <= 100)) {
+  if (!isNoDepreciation(asset.method) && !isFullAtPurchase(asset.method) && !(asset.rate > 0 && asset.rate <= 100)) {
     problems.push("give a depreciation rate above 0 and up to 100 percent");
   }
   if (asset.purchased !== null && asset.depreciationFrom !== null && asset.depreciationFrom < asset.purchased) {

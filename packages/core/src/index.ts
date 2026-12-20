@@ -112,6 +112,8 @@ export {
   fixedLifeYears,
   isMidMonth,
   investmentBoostOf,
+  isFullAtPurchase,
+  lowValueLimit,
   INVESTMENT_BOOST_FROM,
 } from "./assets.js";
 export type {
@@ -466,7 +468,6 @@ export {
   betweenAccountPlan,
   isSeparatePerson,
   lineOwners,
-  overdrawnCurrentAccounts,
   owedBetween,
   pairKey,
   personPositions,

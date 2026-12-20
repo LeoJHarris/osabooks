@@ -80,9 +80,9 @@ const USER_KEY = "user";
 export interface PayrollData {
   employerIrd?: string | undefined;
   /**
-   * No longer read: it once set how soon each payday was filed, but the
-   * deadline depends on how it is filed (`filing`), not on size. Kept so
-   * books that hold it still load as they are.
+   * How often deductions are paid to Inland Revenue: "large" (PAYE and ESCT
+   * of $500,000 or more a year) twice a month, otherwise monthly. It once also
+   * set how soon each payday was filed; that now follows `filing` alone.
    */
   employerSize?: "small" | "large" | undefined;
   /** How employment information is filed: a myIR upload (two working days) where unset, or paper (ten). */

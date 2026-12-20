@@ -284,6 +284,25 @@ function charge(
  * reading the column matters: applying the straight line formula to a DV rate
  * writes the asset off years early.
  */
+/**
+ * Written off in full when first available for use: New Zealand's low-value
+ * asset deduction (Xero's "Full Depreciation at Purchase").
+ */
+export function isFullAtPurchase(method: string): boolean {
+  return /full\s+depreciation|written\s+off|write.?off|low.?value/i.test(method);
+}
+
+/**
+ * The most a low-value asset may cost (excluding GST where registered) to be
+ * written off when bought, by the date it was acquired: $1,000 from
+ * 17 March 2021, $5,000 for the year before, $500 earlier.
+ */
+export function lowValueLimit(acquired: IsoDate): Cents {
+  if (acquired >= "2021-03-17") return 100_000 as Cents;
+  if (acquired >= "2020-03-17") return 500_000 as Cents;
+  return 50_000 as Cents;
+}
+
 function isDiminishing(asset: FixedAsset): boolean {
   const method = asset.method.trim().toLowerCase();
   return method.startsWith("dv") || method.includes("diminish");
@@ -322,6 +341,8 @@ function priorDepreciationOf(asset: FixedAsset, from: IsoDate, period: DateRange
   };
   const priorEnd = dayBefore(period.from);
   if (from > priorEnd) return 0;
+  // Written off in the year it was bought: nothing is left after it.
+  if (isFullAtPurchase(asset.method)) return asset.cost;
   const diminishing = isDiminishing(asset);
 
   // How many whole years back the first one starts.
@@ -386,7 +407,8 @@ export function depreciationSchedule(
 
     // Investment Boost, in the period the asset is first available for use:
     // taken before the ordinary charge, which is then on what is left.
-    const boost = investmentBoostOf(asset);
+    const fullAtPurchase = isFullAtPurchase(asset.method);
+    const boost = fullAtPurchase ? 0 : investmentBoostOf(asset);
     const boostNow = from >= period.from ? boost : 0;
     const left = opening - boostNow;
 
@@ -410,7 +432,13 @@ export function depreciationSchedule(
     // no boost either -- its whole cost goes to the disposal.
     const noCharge = disposedInPeriod && chosenTo === undefined && options.byDays !== true && mid === undefined;
     const boostTaken = noCharge ? 0 : boostNow;
-    const ordinary = disposedInPeriod
+    const ordinary = fullAtPurchase
+      ? // The whole cost in the period it is first available for use -- unless
+        // it went that year too, when the cost goes to the disposal.
+        from >= period.from && !noCharge
+        ? left
+        : 0
+      : disposedInPeriod
       ? chosenTo !== undefined
         ? charge(base, rateOf(asset), start, chosenTo, left, options, mid)
         : options.byDays === true || mid !== undefined
