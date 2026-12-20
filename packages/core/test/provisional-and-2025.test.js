@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { incomeTaxOn, ir3Return, provisionalDueDates, provisionalInstalments, provisionalStandardOption } from "../dist/index.js";
+import { ietcOn, incomeTaxOn, ir3Return, provisionalDueDates, provisionalInstalments, provisionalStandardOption } from "../dist/index.js";
 
 /**
  * The two gaps an outside review of this engine found, against the years and
@@ -48,8 +48,19 @@ test("a year whose levy and credit are not held says so rather than showing noth
   assert.ok(filed.taxOnIncome !== null, "2025 now has income tax rates");
   // The 2024/25 levy (1.60%) is held now, so PAYE is reduced by it...
   assert.doesNotMatch(filed.notes.join(" "), /No ACC earner levy rate is held for 2025/);
-  // ...but that year's independent earner credit is still not, and says so.
-  assert.match(filed.notes.join(" "), /No independent earner tax credit thresholds are held for 2025/);
+  // ...and that year's independent earner credit too, on the two settings it had.
+  assert.doesNotMatch(filed.notes.join(" "), /No independent earner tax credit thresholds are held for 2025/);
+});
+
+test("the 2025 independent earner credit weights the two settings by days, as Inland Revenue's example", () => {
+  // IRD: $45,000 for the year is ((520 - 130) x 121/365) + (520 x 244/365) = $476.90.
+  assert.equal(ietcOn(4_500_000, 2025), 47_690);
+  // Under $44,000 both settings give the full $520.
+  assert.equal(ietcOn(4_000_000, 2025), 52_000);
+  // Over $48,000, only the later 244 days count: 520 x 244/365 = $347.62.
+  assert.equal(ietcOn(5_000_000, 2025), 34_762);
+  // Over $70,000 there is nothing on either.
+  assert.equal(ietcOn(7_000_100, 2025), 0);
 });
 
 test("the standard option is 105% of last year, in whole dollars", () => {

@@ -351,7 +351,28 @@ const EARNER_LEVY: Readonly<Record<number, { rate: number; maximum: Cents }>> = 
 };
 
 /** The independent earner tax credit: its full amount, where it starts to abate, and where it ends. */
-const IETC: Readonly<Record<number, { from: Cents; full: Cents; to: Cents; amount: Cents; abatement: number }>> = {
+interface IetcTable {
+  from: Cents;
+  full: Cents;
+  to: Cents;
+  amount: Cents;
+  abatement: number;
+  /**
+   * A year the thresholds changed partway through: the earlier settings and
+   * the days of the year they applied for. Inland Revenue works each part out
+   * on the year's income and weights them by days.
+   */
+  before?: { full: Cents; to: Cents; days: number; yearDays: number };
+}
+
+const IETC: Readonly<Record<number, IetcTable>> = {
+  // The year to 31 March 2025: abatement from $44,000 to $48,000 until 30 July
+  // 2024 (121 days), then from $66,000 to $70,000 (244 days). Inland
+  // Revenue's example: $45,000 for the full year is $476.90.
+  2025: {
+    from: 2_400_000, full: 6_600_000, to: 7_000_000, amount: 52_000, abatement: 0.13,
+    before: { full: 4_400_000, to: 4_800_000, days: 121, yearDays: 365 },
+  },
   2026: { from: 2_400_000, full: 6_600_000, to: 7_000_000, amount: 52_000, abatement: 0.13 },
   // Unchanged: Inland Revenue's figures "from July 2024" still apply.
   2027: { from: 2_400_000, full: 6_600_000, to: 7_000_000, amount: 52_000, abatement: 0.13 },
@@ -409,9 +430,16 @@ function dollarsSaid(cents: Cents): string {
 
 export function ietcOn(taxableIncome: Cents, year: number): Cents {
   const table = IETC[year];
-  if (table === undefined || taxableIncome < table.from || taxableIncome > table.to) return 0;
-  if (taxableIncome <= table.full) return table.amount;
-  return Math.max(0, Math.round(table.amount - (taxableIncome - table.full) * table.abatement));
+  if (table === undefined) return 0;
+  const on = (full: Cents, to: Cents): number => {
+    if (taxableIncome < table.from || taxableIncome > to) return 0;
+    if (taxableIncome <= full) return table.amount;
+    return Math.max(0, table.amount - (taxableIncome - full) * table.abatement);
+  };
+  const before = table.before;
+  if (before === undefined) return Math.round(on(table.full, table.to));
+  const after = before.yearDays - before.days;
+  return Math.round((on(before.full, before.to) * before.days + on(table.full, table.to) * after) / before.yearDays);
 }
 
 export interface Ir3Box {
