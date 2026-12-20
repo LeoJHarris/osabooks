@@ -138,3 +138,22 @@ test("updatePassword sends current_password on PUT /auth/v1/user when current is
     globalThis.fetch = origFetch;
   }
 });
+
+test("module presets cover personal/rental/sole-trader/company/enterprise, preserve migration modules, and sidebar defaults fold infrequent groups", () => {
+  const modulesSrc = readFileSync(join(webRoot, "src", "modules.ts"), "utf8");
+  assert.match(modulesSrc, /export const MODULE_PRESETS/);
+  assert.match(modulesSrc, /id:\s*"personal"/);
+  assert.match(modulesSrc, /id:\s*"personal-rental"/);
+  assert.match(modulesSrc, /id:\s*"commercial-rental"/);
+  assert.match(modulesSrc, /id:\s*"sole-trader"/);
+  assert.match(modulesSrc, /id:\s*"sole-trader-gst"/);
+  assert.match(modulesSrc, /id:\s*"company"/);
+  assert.match(modulesSrc, /id:\s*"enterprise"/);
+  assert.match(modulesSrc, /What best describes you\?/);
+  assert.match(modulesSrc, /MIGRATION_MODULES[\s\S]*?"xero",\s*"sheet"/);
+  assert.doesNotMatch(modulesSrc, /small business/i);
+
+  const menuSrc = readFileSync(join(webRoot, "src", "menu.ts"), "utf8");
+  assert.match(menuSrc, /DEFAULT_COLLAPSED_GROUPS[\s\S]*?"accounting",\s*"yearend",\s*"ai"/);
+  assert.match(menuSrc, /DEFAULT_COLLAPSED_GROUPS\.has\(name\)/);
+});

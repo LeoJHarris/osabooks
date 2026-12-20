@@ -31,6 +31,13 @@ import { openSetting, settingsItems } from "./daily/settings-page.js";
 
 const GROUPS_KEY = "nzosa:menu-groups";
 
+/**
+ * Infrequent or compliance-focused sidebar groups that start folded until the
+ * user clicks to open them (which is then remembered in localStorage). Keeps
+ * daily books uncluttered without hiding tools behind a separate view toggle.
+ */
+const DEFAULT_COLLAPSED_GROUPS: ReadonlySet<string> = new Set(["accounting", "yearend", "ai"]);
+
 type GroupChoice = Partial<Record<string, "open" | "closed">>;
 
 // Beside the narrow-menu setting, and for the same reason: which groups
@@ -133,7 +140,9 @@ export function markSidebar(page: string): void {
   for (const group of document.querySelectorAll<HTMLElement>(".sidebar-group")) {
     const name = group.dataset["group"] ?? "";
     const choice = stored[name];
-    let collapsed = choice !== undefined ? choice === "closed" : name === "setup" && !setupLeft;
+    let collapsed = choice !== undefined
+      ? choice === "closed"
+      : (name === "setup" && !setupLeft) || DEFAULT_COLLAPSED_GROUPS.has(name);
     if (active !== undefined && group.contains(active)) collapsed = false;
     setCollapsed(group, collapsed);
   }

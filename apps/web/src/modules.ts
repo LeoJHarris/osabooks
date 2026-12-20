@@ -423,6 +423,159 @@ export function anyModuleOn(list: string): boolean {
     .some((either) => either.split("+").every(termOn));
 }
 
+/**
+ * Starting profiles ("What best describes you?"): one click picks a clean set
+ * of modules for common situations, leaving migration modules (`xero`, `sheet`)
+ * untouched. Any individual module can still be toggled afterwards.
+ */
+export interface ModulePreset {
+  id: string;
+  name: string;
+  what: string;
+  on: readonly ModuleId[];
+  countries?: readonly JurisdictionId[];
+}
+
+const MIGRATION_MODULES: ReadonlySet<ModuleId> = new Set(["xero", "sheet"]);
+
+export const MODULE_PRESETS: readonly ModulePreset[] = [
+  {
+    id: "personal",
+    name: "Personal",
+    what: "Everyday personal accounts, spending and personal year end.",
+    on: ["personal"],
+  },
+  {
+    id: "personal-rental",
+    name: "Personal + residential rental",
+    what: "Personal accounts plus residential rental properties and rental schedules.",
+    on: ["personal", "rentals"],
+    countries: ["nz"],
+  },
+  {
+    id: "commercial-rental",
+    name: "Personal + commercial rental",
+    what: "Personal accounts plus commercial rental property and GST returns.",
+    on: ["personal", "rentals", "gst"],
+    countries: ["nz"],
+  },
+  {
+    id: "sole-trader",
+    name: "Sole trader / Contractor",
+    what: "Invoices, customers and fixed assets, without GST returns or payroll.",
+    on: ["business", "contacts", "assets"],
+  },
+  {
+    id: "sole-trader-gst",
+    name: "Sole trader + GST",
+    what: "Invoices, customers, fixed assets and GST returns.",
+    on: ["business", "contacts", "assets", "gst"],
+    countries: ["nz"],
+  },
+  {
+    id: "company",
+    name: "Trading company",
+    what: "Invoices, bills, customers, fixed assets, GST and company tax.",
+    on: ["business", "company", "contacts", "assets", "gst", "vehicle"],
+  },
+  {
+    id: "company-payroll",
+    name: "Business with staff",
+    what: "Trading company modules plus payroll and employee filing.",
+    on: ["business", "company", "contacts", "assets", "gst", "payroll", "aupayroll", "uspayroll", "vehicle"],
+  },
+  {
+    id: "enterprise",
+    name: "Medium / Multi-entity enterprise",
+    what: "Full suite: payroll, products & stock, time, jobs, budgets, classes and multi-currency.",
+    on: [
+      "business",
+      "company",
+      "contacts",
+      "assets",
+      "gst",
+      "payroll",
+      "aupayroll",
+      "uspayroll",
+      "vehicle",
+      "items",
+      "time",
+      "jobs",
+      "budgets",
+      "classes",
+      "currencies",
+    ],
+  },
+  {
+    id: "trust",
+    name: "Trust / Estate",
+    what: "Trust people, beneficiary accounts, IR6 return and property or assets.",
+    on: ["trust", "assets", "rentals"],
+    countries: ["nz"],
+  },
+  {
+    id: "partnership",
+    name: "Partnership / Look-through company",
+    what: "Invoices, customers, GST and the IR7 return.",
+    on: ["business", "contacts", "assets", "gst", "ir7"],
+    countries: ["nz"],
+  },
+  {
+    id: "nonprofit",
+    name: "Non-profit / Club / Charity",
+    what: "Grants, donation receipts, annual performance report, IR9 and budgets.",
+    on: ["nonprofit", "contacts", "assets", "budgets"],
+    countries: ["nz"],
+  },
+];
+
+/** The starting profiles relevant to these books' country. */
+export function presetsHere(): readonly ModulePreset[] {
+  const here = booksCountry().id;
+  return MODULE_PRESETS.filter((p) => p.countries === undefined || p.countries.includes(here));
+}
+
+/** Whether the books' current non-migration modules match this profile. */
+export function presetMatches(preset: ModulePreset): boolean {
+  const want = new Set(preset.on);
+  for (const m of modulesHere()) {
+    if (MIGRATION_MODULES.has(m.id)) continue;
+    if (moduleOn(m.id) !== want.has(m.id)) return false;
+  }
+  return true;
+}
+
+/** Apply a starting profile in one save, preserving migration modules (`xero`, `sheet`). */
+export async function applyPreset(presetId: string): Promise<void> {
+  const preset = presetsHere().find((p) => p.id === presetId);
+  if (preset === undefined) return;
+  const before = state.ledger.modules ?? {};
+  const after: Partial<Record<ModuleId, boolean>> = {};
+  for (const id of MIGRATION_MODULES) {
+    if (before[id] !== undefined) after[id] = before[id];
+  }
+  const want = new Set(preset.on);
+  for (const m of modulesHere()) {
+    if (MIGRATION_MODULES.has(m.id)) continue;
+    after[m.id] = want.has(m.id);
+  }
+  state.ledger = { ...state.ledger, modules: after };
+  state.persistent = await savePart(state.ledger);
+  await record("modules", `Profile: ${preset.name}`, before, after);
+  applyModules();
+}
+
+/** Clear all manual module overrides so every module follows the books automatically. */
+export async function resetModulesToAutomatic(): Promise<void> {
+  const before = state.ledger.modules ?? {};
+  if (Object.keys(before).length === 0) return;
+  const after: Partial<Record<ModuleId, boolean>> = {};
+  state.ledger = { ...state.ledger, modules: after };
+  state.persistent = await savePart(state.ledger);
+  await record("modules", "Modules: all automatic", before, after);
+  applyModules();
+}
+
 /** Choose a module on or off, or -- with null -- back to following the books. */
 export async function setModule(id: ModuleId, on: boolean | null): Promise<void> {
   const before = state.ledger.modules ?? {};
@@ -500,6 +653,72 @@ const BASIS: Record<Basis, string> = {
 export function modulesPanel(redraw: () => void, only?: readonly ModuleId[], opening = false): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "module-sections";
+
+  if (only === undefined) {
+    const presets = presetsHere();
+    if (presets.length > 0) {
+      const box = document.createElement("section");
+      box.className = "module-presets";
+      const head = document.createElement("div");
+      head.className = "module-presets-head";
+      const titleWrap = document.createElement("div");
+      const h = document.createElement("h4");
+      h.className = "module-group-heading";
+      h.textContent = "What best describes you?";
+      const sub = document.createElement("p");
+      sub.className = "module-presets-note";
+      sub.textContent =
+        "Pick a starting profile to turn on just the modules you need. You can still toggle any module below, and nothing in your books is ever deleted.";
+      titleWrap.append(h, sub);
+      head.append(titleWrap);
+      if (Object.keys(state.ledger.modules ?? {}).length > 0) {
+        const resetAll = document.createElement("button");
+        resetAll.type = "button";
+        resetAll.className = "link-button";
+        resetAll.textContent = "Reset all to automatic";
+        resetAll.addEventListener("click", () => {
+          resetAll.disabled = true;
+          void resetModulesToAutomatic().then(redraw);
+        });
+        head.append(resetAll);
+      }
+      box.append(head);
+
+      const grid = document.createElement("div");
+      grid.className = "module-preset-grid";
+      for (const preset of presets) {
+        const active = presetMatches(preset);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `module-preset${active ? " on" : ""}`;
+        btn.setAttribute("aria-pressed", String(active));
+        const top = document.createElement("span");
+        top.className = "module-top";
+        const name = document.createElement("span");
+        name.className = "module-name";
+        name.textContent = preset.name;
+        top.append(name);
+        if (active) {
+          const pill = document.createElement("span");
+          pill.className = "module-state";
+          pill.textContent = "Active";
+          top.append(pill);
+        }
+        const what = document.createElement("span");
+        what.className = "module-what";
+        what.textContent = preset.what;
+        btn.append(top, what);
+        btn.addEventListener("click", () => {
+          btn.disabled = true;
+          void applyPreset(preset.id).then(redraw);
+        });
+        grid.append(btn);
+      }
+      box.append(grid);
+      wrap.append(box);
+    }
+  }
+
   const visible = modulesHere().filter((m) => only === undefined || only.includes(m.id));
   for (const group of MODULE_GROUPS) {
     const items = visible.filter((m) => m.group === group.id);
