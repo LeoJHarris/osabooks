@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
@@ -55,6 +55,22 @@ function openBrowser(url) {
 }
 
 /** Is OsaBooks already answering on this port, or is it something else? */
+/** The file the running server keeps its signed-in link in, one per port. */
+function launchFileFor(port) {
+  return join(root, "..", "..", `osabooks-launch-${port}.txt`);
+}
+
+/** The running server's signed-in link, or the plain address if it left none. */
+function savedLaunchUrl(url, port) {
+  try {
+    const saved = readFileSync(launchFileFor(port), "utf8").trim();
+    if (saved.startsWith(`${url}/?launch=`)) return saved;
+  } catch {
+    // None kept: the plain address, which says how to get back in.
+  }
+  return url;
+}
+
 async function nzosaIsOn(url) {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
@@ -208,7 +224,7 @@ ${message}
     if (await nzosaIsOn(url)) {
       process.stdout.write(`\nOsaBooks is already running at ${url}\n`);
       process.stdout.write("Opening that one. You can close this window.\n");
-      if (process.argv.includes("--open")) openBrowser(url);
+      if (process.argv.includes("--open")) openBrowser(savedLaunchUrl(url, wanted));
       await ctx.dispose();
       process.exit(0);
     }
@@ -231,6 +247,11 @@ ${message}
 
   const url = `http://127.0.0.1:${wanted}`;
   const launchUrl = `${url}/?launch=${apiToken}`;
+  // Where OsaBooks.cmd, or a second start, finds the signed-in link when this
+  // one is already running: the sign-in is a browser cookie that goes when the
+  // browser closes, and the plain address would open signed out. Beside the
+  // log, readable only by whoever can already read the books folder.
+  writeFileSync(launchFileFor(wanted), `${launchUrl}\n`);
   process.stdout.write(`\nOsaBooks: ${launchUrl}\n`);
   process.stdout.write(`Books: ${join(ledgerRoot, ledgerId)}\n`);
   if (process.argv.includes("--open")) openBrowser(launchUrl);

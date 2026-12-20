@@ -33,11 +33,7 @@ rem  which did nothing useful -- it could not even write its log, because the
 rem  first one still had the file open -- and the browser never reopened.
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "try { $r=Invoke-WebRequest -Uri 'http://127.0.0.1:3210/' -UseBasicParsing -TimeoutSec 2; if($r.StatusCode -eq 200){ exit 0 } } catch {}; exit 1"
-if not errorlevel 1 (
-  echo OsaBooks is already running. Opening it.
-  start "" "http://127.0.0.1:3210/"
-  goto :end
-)
+if not errorlevel 1 goto :alreadyRunning
 
 if not exist "node_modules\" (
   echo First run: installing what OsaBooks needs.
@@ -104,6 +100,15 @@ type "%~dp0osabooks-log.txt" 2>nul
 echo.
 pause
 exit /b 1
+
+:alreadyRunning
+rem  Opened with the signed-in link the running server left beside this file:
+rem  the plain address opens signed out once the browser has been closed.
+echo OsaBooks is already running. Opening it.
+set "LAUNCH=http://127.0.0.1:3210/"
+if exist "%~dp0osabooks-launch-3210.txt" set /p LAUNCH=<"%~dp0osabooks-launch-3210.txt"
+start "" "%LAUNCH%"
+goto :end
 
 :noNode
 echo.

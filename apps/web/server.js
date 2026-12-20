@@ -975,6 +975,30 @@ function tokenMatches(given, expected) {
   return timingSafeEqual(Buffer.from(given, "utf8"), Buffer.from(expected, "utf8"));
 }
 
+/**
+ * Standalone, the page is only any use signed in with the launcher's link:
+ * without that every read of the books is refused, and the app would open
+ * empty. Said plainly instead. 200 and titled OsaBooks, because the launchers
+ * ask whether OsaBooks is answering on the port and must still hear yes.
+ */
+function sendSignedOut(response) {
+  response.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    ...NO_FRAMING,
+  });
+  response.end(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>OsaBooks</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;color:#222}</style>
+</head><body>
+<h1>Open OsaBooks again</h1>
+<p>OsaBooks is running, but this browser window is not signed in to it. That happens when the browser has been closed, or OsaBooks has restarted.</p>
+<p>Double-click <strong>OsaBooks.cmd</strong> (or its shortcut) and it opens here, signed in. Nothing has been lost.</p>
+</body></html>
+`);
+}
+
 function parseCookies(header) {
   const out = {};
   if (typeof header !== "string" || header === "") return out;
@@ -1070,8 +1094,9 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
 
       if (!path.startsWith("/api/")) {
         if (apiToken !== null && cookieAuth && path === "/" && request.method === "GET" && url.searchParams.has("launch")) {
+          // An old link, from before OsaBooks last restarted.
           if (!tokenMatches(url.searchParams.get("launch") ?? "", apiToken)) {
-            send(response, 403, { error: "that request did not come from this app" });
+            sendSignedOut(response);
             return;
           }
           response.writeHead(303, {
@@ -1081,6 +1106,16 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
             ...NO_FRAMING,
           });
           response.end();
+          return;
+        }
+        if (
+          apiToken !== null &&
+          cookieAuth &&
+          request.method === "GET" &&
+          (path === "/" || path === "/index.html") &&
+          !tokenMatches(parseCookies(request.headers.cookie).osabooks_session, apiToken)
+        ) {
+          sendSignedOut(response);
           return;
         }
         sendFile(response, path);
