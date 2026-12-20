@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import { randomBytes } from "node:crypto";
 import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -184,9 +185,13 @@ if (serve) {
   // just double-clicked a launcher, usually because they did it twice.
   // Deliberately no falling back to the next free port: a different port is a
   // different address, and the app would look like a stranger's.
+  // Per-launch API token so other local processes on this machine cannot read
+  // the ledger or call /api/ai without the browser session cookie. Inherited
+  // across browser-triggered restarts via OSABOOKS_API_TOKEN.
+  const apiToken = (process.env.OSABOOKS_API_TOKEN ?? "").trim() || randomBytes(24).toString("hex");
   let running;
   try {
-    running = await startServer({ port: wanted, ledgerRoot, ledgerId, allowLifecycle: true });
+    running = await startServer({ port: wanted, ledgerRoot, ledgerId, allowLifecycle: true, apiToken, cookieAuth: true });
   } catch (error) {
     // Books already open elsewhere is its own answer, and not a port clash.
     const message = error instanceof Error ? error.message : String(error);
@@ -225,9 +230,10 @@ ${message}
   }
 
   const url = `http://127.0.0.1:${wanted}`;
-  process.stdout.write(`\nOsaBooks: ${url}\n`);
+  const launchUrl = `${url}/?launch=${apiToken}`;
+  process.stdout.write(`\nOsaBooks: ${launchUrl}\n`);
   process.stdout.write(`Books: ${join(ledgerRoot, ledgerId)}\n`);
-  if (process.argv.includes("--open")) openBrowser(url);
+  if (process.argv.includes("--open")) openBrowser(launchUrl);
   void running;
 } else {
   await Promise.all([build(options), build(portalOptions), build(feedbackOptions), build(invoiceOptions)]);

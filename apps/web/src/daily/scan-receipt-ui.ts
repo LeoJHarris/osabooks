@@ -27,6 +27,7 @@ import {
   type ScannedReceipt,
 } from "@nzosa/core";
 import { aiReadDocument, aiRoute, aiStatus } from "../ai-backend.js";
+import { aiAllowed } from "../ai-consent.js";
 import { redraw } from "../app.js";
 import { billEntities, controlAccountFor, record } from "../books.js";
 import { numberingFor } from "../book-settings.js";
@@ -294,6 +295,15 @@ export function openScanReceipt(): void {
   // Set up AI reader controls based on user's own key
   void (async () => {
     aiWrap.textContent = "";
+    if (!aiAllowed()) {
+      const msg = document.createElement("p");
+      msg.className = "field-hint";
+      msg.style.margin = "0";
+      msg.textContent =
+        "AI is turned off for these books (turn it on in AI set-up to read receipts with AI). You can still attach the receipt and fill in the details below.";
+      aiWrap.append(msg);
+      return;
+    }
     const status = aiRoute() === "folder" ? await aiStatus() : null;
     const canRead =
       status !== null &&
@@ -336,7 +346,7 @@ export function openScanReceipt(): void {
     fileInput.addEventListener("change", syncRead);
 
     readBtn.addEventListener("click", () => {
-      if (!chosenFile || !agree.checked) return;
+      if (!chosenFile || !agree.checked || !aiAllowed()) return;
       readBtn.disabled = true;
       statusSpan.textContent = `Reading with ${provider}…`;
       void (async () => {

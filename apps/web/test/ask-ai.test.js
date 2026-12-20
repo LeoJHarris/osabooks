@@ -32,4 +32,6 @@ test("Ask AI tools module is strictly read-only and never imports save/store wri
   assert.match(src, /search_invoices_and_bills/);
   assert.match(src, /get_gst_summary/);
   assert.match(src, /find_pages_and_settings/);
+  assert.match(src, /redactPii/);
+  assert.match(src, /redactForAi/);
 });

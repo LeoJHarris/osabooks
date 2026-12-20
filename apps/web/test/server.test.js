@@ -204,3 +204,57 @@ test("a restarted server's output goes to the launcher's log, added to", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("standalone token auth blocks unauthenticated local /api/ calls and issues HttpOnly cookie on ?launch=", async () => {
+  const tokenRoot = mkdtempSync(join(tmpdir(), "nzosa-token-server-"));
+  const secret = "test-launch-token-1234567890abcdef";
+  const srv = await startServer({ port: 0, ledgerRoot: tokenRoot, ledgerId: "sec-books", apiToken: secret, cookieAuth: true });
+  const srvBase = `http://127.0.0.1:${srv.port}`;
+  try {
+    // Health/index still answers 200 without leaking the token.
+    const page = await fetch(`${srvBase}/`);
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("set-cookie"), null);
+
+    // Direct local API call without token or cookie is refused.
+    assert.equal((await fetch(`${srvBase}/api/status`)).status, 403);
+    assert.equal((await fetch(`${srvBase}/api/ledger`)).status, 403);
+    assert.equal((await fetch(`${srvBase}/api/ai`, { method: "DELETE" })).status, 403);
+
+    // Bad launch token is refused.
+    assert.equal((await fetch(`${srvBase}/?launch=wrong-token`, { redirect: "manual" })).status, 403);
+
+    // Valid launch token redirects to / with an HttpOnly SameSite=Strict cookie.
+    const launched = await fetch(`${srvBase}/?launch=${secret}`, { redirect: "manual" });
+    assert.equal(launched.status, 303);
+    assert.equal(launched.headers.get("location"), "/");
+    const cookie = launched.headers.get("set-cookie") ?? "";
+    assert.match(cookie, /osabooks_session=/);
+    assert.match(cookie, /HttpOnly/i);
+    assert.match(cookie, /SameSite=Strict/i);
+
+    // Authenticated API calls work with either the cookie or x-osabooks-token.
+    const withCookie = await fetch(`${srvBase}/api/status`, { headers: { cookie: `osabooks_session=${secret}` } });
+    assert.equal(withCookie.status, 200);
+    const withHeader = await fetch(`${srvBase}/api/status`, { headers: { "x-osabooks-token": secret } });
+    assert.equal(withHeader.status, 200);
+  } finally {
+    srv.stop();
+    rmSync(tokenRoot, { recursive: true, force: true });
+  }
+});
+
+test("/api/ai/document rejects unknown mediaType instead of coercing to PDF", async () => {
+  const aiKeyFile = secretFile(root, ".ai.json");
+  writeFileSync(aiKeyFile, JSON.stringify({ "test-books": { key: "AIzaSyTestKey1234567890", model: "gemini-2.5-flash", models: [{ name: "gemini-2.5-flash" }], used: {} } }));
+  try {
+    const res = await fetch(`${base}/api/ai/document`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "read", pdf: "AAAA", mediaType: "text/html" }),
+    });
+    assert.equal(res.status, 415);
+  } finally {
+    rmSync(aiKeyFile, { force: true });
+  }
+});

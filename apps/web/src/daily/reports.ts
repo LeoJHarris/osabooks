@@ -7398,7 +7398,7 @@ export function analysisPrompt(kind: AnalysisKind, chosenYear?: number): string 
   try {
     const country = booksCountry().name;
     say(
-      `I keep the books of a small business in ${country}. Amounts are in ${booksCurrency()}` +
+      `I keep the books of a business in ${country}. Amounts are in ${booksCurrency()}` +
         `${noSalesTax() ? "" : ", net of GST"}. Answer in plain words, briefly, for the owner. ` +
         "Do not give tax or investment advice; say what to look into or ask an accountant about.",
       "",
@@ -8165,9 +8165,12 @@ function journalRow(
  */
 export function companyAccountsFigures(entity: Entity, year: number) {
   const basisEl = $<HTMLSelectElement>("report-basis");
+  const unadjustedEl = $<HTMLInputElement>("report-unadjusted");
   const prevBasis = basisEl.value;
+  const prevUnadjusted = unadjustedEl.checked;
   const prevFilter = state.entityFilter;
   basisEl.value = "posted";
+  unadjustedEl.checked = false;
   state.entityFilter = entity.id;
   try {
     const range = (y: number) => ({ from: taxYearStart(y), to: taxYearEnd(y) });
@@ -8217,5 +8220,6 @@ export function companyAccountsFigures(entity: Entity, year: number) {
   } finally {
     state.entityFilter = prevFilter;
     basisEl.value = prevBasis;
+    unadjustedEl.checked = prevUnadjusted;
   }
 }

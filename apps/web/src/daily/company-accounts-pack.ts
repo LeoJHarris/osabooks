@@ -1,4 +1,4 @@
-import { IR10_LAYOUT } from "@nzosa/core";
+import { IR10_LAYOUT, isFullAtPurchase } from "@nzosa/core";
 import type {
   AccountsExemption,
   AssociateRow,
@@ -100,7 +100,7 @@ export function buildCompanyAccountsHtml(input: CompanyAccountsInput): string {
   const ir10Rows = IR10_LAYOUT.filter((l) => l.box !== 1)
     .map((l) => {
       const b = input.ir10.boxes[l.box];
-      return b === undefined ? "" : `<tr${l.total ? ' class="subtotal"' : ""}><td>${l.box}</td><td>${esc(l.title)}</td><td class="num">${esc(money(b.amount))}</td></tr>`;
+      return b === undefined ? "" : `<tr${l.total ? ' class="subtotal"' : ""}><td>${l.box}</td><td>${esc(l.title)}</td><td class="num">${esc(b.text !== undefined ? b.text : money(b.amount))}</td></tr>`;
     })
     .join("");
 
@@ -201,7 +201,7 @@ export function buildCompanyAccountsHtml(input: CompanyAccountsInput): string {
   <h2>Fixed assets and depreciation, for tax</h2>
   ${dep.rows.length === 0 ? "<p>The company held no fixed assets.</p>" : `
   <table class="small"><thead><tr><th>Asset</th><th>Bought</th><th class="num">Cost</th><th>Rate</th><th class="num">Opening value</th><th class="num">Depreciation</th><th class="num">Of which Investment Boost</th><th class="num">Closing value</th></tr></thead><tbody>
-  ${dep.rows.map((r) => `<tr><td>${esc(r.asset.number)} ${esc(r.asset.name)}${r.disposedInPeriod ? ` (disposed of ${esc(r.asset.disposed ?? "")})` : ""}</td><td>${esc(r.asset.purchased ?? "")}</td><td class="num">${esc(money(r.asset.cost))}</td><td>${esc(`${r.asset.rate}% ${/straight/i.test(r.asset.method) ? "SL" : /no dep/i.test(r.asset.method) ? "none" : "DV"}`)}</td><td class="num">${esc(money(r.opening))}</td><td class="num">${esc(money(r.depreciation))}</td><td class="num">${r.investmentBoost ? esc(money(r.investmentBoost)) : ""}</td><td class="num">${esc(money(r.closing))}</td></tr>`).join("")}
+  ${dep.rows.map((r) => `<tr><td>${esc(r.asset.number)} ${esc(r.asset.name)}${r.disposedInPeriod ? ` (disposed of ${esc(r.asset.disposed ?? "")})` : ""}</td><td>${esc(r.asset.purchased ?? "")}</td><td class="num">${esc(money(r.asset.cost))}</td><td>${esc(isFullAtPurchase(r.asset.method) ? "100% write-off" : /no dep/i.test(r.asset.method) ? "none" : `${r.asset.rate}% ${/straight/i.test(r.asset.method) ? "SL" : "DV"}`)}</td><td class="num">${esc(money(r.opening))}</td><td class="num">${esc(money(r.depreciation))}</td><td class="num">${r.investmentBoost ? esc(money(r.investmentBoost)) : ""}</td><td class="num">${esc(money(r.closing))}</td></tr>`).join("")}
   <tr class="subtotal"><td colspan="2">Total</td><td class="num">${esc(money(dep.totalCost))}</td><td></td><td class="num">${esc(money(dep.totalOpening))}</td><td class="num">${esc(money(dep.totalDepreciation))}</td><td class="num">${dep.totalInvestmentBoost ? esc(money(dep.totalInvestmentBoost)) : ""}</td><td class="num">${esc(money(dep.totalClosing))}</td></tr>
   </tbody></table>
   <p class="note">Depreciation in the accounts is the tax depreciation: book values are tax values.</p>`}

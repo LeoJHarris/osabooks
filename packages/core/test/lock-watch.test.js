@@ -73,6 +73,27 @@ test("posted: entries and reversals are append-only; a new entry may not land in
   assert.match(postedRefusal(before, { entries: { 1: e1, 2: untaxed }, reversals: {} }, "2025-05-31", null), /locked/);
 });
 
+test("posted: nextSeq and journal sequence numbers are strictly monotonic", () => {
+  const e1 = { id: "1", seq: 1, date: "2025-06-10", lines: [{ accountCode: "429", amount: 100 }, { accountCode: "090", amount: -100 }] };
+  const before = { entries: { 1: e1 }, reversals: {}, nextSeq: 2 };
+  // Clearing or lowering nextSeq is refused.
+  assert.match(postedRefusal(before, { entries: { 1: e1 }, reversals: {} }, null, null), /lowered or cleared/);
+  assert.match(postedRefusal(before, { entries: { 1: e1 }, reversals: {}, nextSeq: 1 }, null, null), /lowered or cleared/);
+  // Reusing or undercutting an earlier seq is refused.
+  const reused = { id: "2", seq: 1, date: "2025-06-11", lines: e1.lines };
+  assert.match(postedRefusal(before, { entries: { 1: e1, 2: reused }, reversals: {}, nextSeq: 3 }, null, null), /lowered or reused/);
+  // New entry seq must stay strictly below after.nextSeq.
+  const ahead = { id: "2", seq: 2, date: "2025-06-11", lines: e1.lines };
+  assert.match(postedRefusal(before, { entries: { 1: e1, 2: ahead }, reversals: {}, nextSeq: 2 }, null, null), /stay ahead/);
+  // Two new entries in the same save cannot share a seq.
+  const dupA = { id: "2", seq: 2, date: "2025-06-11", lines: e1.lines };
+  const dupB = { id: "3", seq: 2, date: "2025-06-11", lines: e1.lines };
+  assert.match(postedRefusal(before, { entries: { 1: e1, 2: dupA, 3: dupB }, reversals: {}, nextSeq: 4 }, null, null), /duplicated/);
+  // Valid monotonic advance is allowed.
+  const okB = { id: "3", seq: 3, date: "2025-06-11", lines: e1.lines };
+  assert.equal(postedRefusal(before, { entries: { 1: e1, 2: dupA, 3: okB }, reversals: {}, nextSeq: 4 }, null, null), null);
+});
+
 test("a save judged by the locks it carries: moving a lock forward cannot carry a locked edit", () => {
   const stored = { decisions: { overrides: { a: { code: "429", treatment: "GST", confirmed: true } } }, transactions: txns };
   const read = (p) => stored[p];

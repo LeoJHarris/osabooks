@@ -208,6 +208,9 @@ export function postedRefusal(before: Json, after: Json, yearLock: string | null
     (at(data, "entries") as Record<string, Json> | undefined) ?? {};
   const reversals = (data: Json): Record<string, Json> =>
     (at(data, "reversals") as Record<string, Json> | undefined) ?? {};
+  const posInt = (v: Json | undefined): number | null =>
+    typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null;
+
   const wasEntries = entries(before);
   const nowEntries = entries(after);
   for (const [k, v] of Object.entries(wasEntries)) {
@@ -219,6 +222,37 @@ export function postedRefusal(before: Json, after: Json, yearLock: string | null
   for (const [k, v] of Object.entries(reversals(before))) {
     if (!(k in nowReversals) || !same(nowReversals[k], v)) return "Ledger reversals cannot be removed or altered.";
   }
+
+  // Journal sequence numbers only go up (mirrors 20261204100000_tighten_next_seq_monotonicity.sql):
+  // nextSeq cannot be cleared or lowered once set, new entries cannot reuse or
+  // undercut the previous nextSeq, and two new entries cannot share a seq.
+  const wasNext = posInt(at(before, "nextSeq"));
+  const nowNext = posInt(at(after, "nextSeq"));
+  if (wasNext !== null && (nowNext === null || nowNext < wasNext)) {
+    return "Journal sequence numbers cannot be lowered or cleared.";
+  }
+  const usedSeqs = new Set<number>();
+  for (const v of Object.values(wasEntries)) {
+    const seq = posInt(at(v, "seq"));
+    if (seq !== null) usedSeqs.add(seq);
+  }
+  for (const [k, v] of Object.entries(nowEntries)) {
+    if (k in wasEntries) continue;
+    const seq = posInt(at(v, "seq"));
+    if (seq !== null) {
+      if (wasNext !== null && seq < wasNext) {
+        return "Journal sequence numbers cannot be lowered or reused.";
+      }
+      if (nowNext !== null && seq >= nowNext) {
+        return "Journal sequence counter must stay ahead of every posted entry.";
+      }
+      if (usedSeqs.has(seq)) {
+        return "Journal sequence numbers cannot be duplicated.";
+      }
+      usedSeqs.add(seq);
+    }
+  }
+
   if (yearLock === null && gstLock === null) return null;
   for (const [k, v] of Object.entries(nowEntries)) {
     if (k in wasEntries) continue;

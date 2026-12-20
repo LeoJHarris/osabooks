@@ -583,3 +583,4 @@ export type {
 export * from "./lock-watch.js";
 
 export * from "./company-accounts.js";
+export * from "./pii-redact.js";

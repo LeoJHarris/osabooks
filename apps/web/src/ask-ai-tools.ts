@@ -3,6 +3,8 @@ import {
   emptyEntityModel,
   isProfitAndLossType,
   localToday,
+  redactForAi,
+  redactPii,
   searchBooks,
 } from "@nzosa/core";
 import type { Cents, Invoice, PostedJournal } from "@nzosa/core";
@@ -142,8 +144,8 @@ function todayIso(): string {
 /** Never leak a raw bank account number to the model. */
 function safeBankName(account: string): string {
   const label = bankLabel(account).trim();
-  if (label === "" || /^\d{2}[-\s]?\d{4}[-\s]?\d{6,}/.test(label)) return "Bank account";
-  return label;
+  if (label === "" || /^\d{2}[-\s./]?\d{4}[-\s./]?\d{6,}/.test(label) || /^\d{15,16}$/.test(label)) return "Bank account";
+  return redactPii(label);
 }
 
 function chartLookup(): Map<string, { code: string; name: string; type: string; taxCode: string }> {
@@ -685,15 +687,7 @@ function captureCurrentScreen(maxChars = 18_000): Record<string, unknown> {
     ? document.querySelector<HTMLSelectElement>("#report-year")
     : null;
 
-  const raw = extractVisibleScreenText(active)
-    // Mask full NZ bank account numbers (XX-XXXX-XXXXXXX-XX) if rendered in text.
-    .replace(/\b\d{2}-\d{4}-\d{7}-\d{2,3}\b/g, "[bank account]")
-    // IRD and GST numbers (12-345-678, 123-456-789, or the bare 8 or 9
-    // digits), which payroll, contact and tax pages show for each person.
-    .replace(/(?<![\d.,-])(?:\d{2,3}-\d{3}-\d{3}|\d{8,9})(?![\d.,-])/g, "[IRD number]")
-    // Email addresses of employees and contacts.
-    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]")
-    .trim();
+  const raw = redactPii(extractVisibleScreenText(active)).trim();
 
   const truncated = raw.length > maxChars;
   const text = truncated ? `${raw.slice(0, maxChars)}\n…[truncated, showing first ${maxChars} characters]` : raw;
@@ -714,33 +708,34 @@ function captureCurrentScreen(maxChars = 18_000): Record<string, unknown> {
   };
 }
 
-/** Execute one read-only Ask AI tool call and return a compact JSON string. */
+/** Execute one read-only Ask AI tool call and return a compact, PII-redacted JSON string. */
 export function runAskAiTool(name: string, args: Record<string, unknown>): string {
+  const out = (payload: unknown): string => JSON.stringify(redactForAi(payload));
   try {
     switch (name) {
       case "get_books_summary":
-        return JSON.stringify(getBooksSummary());
+        return out(getBooksSummary());
       case "get_profit_and_loss":
-        return JSON.stringify(getProfitAndLoss(args));
+        return out(getProfitAndLoss(args));
       case "get_account_balances":
-        return JSON.stringify(getAccountBalances(args));
+        return out(getAccountBalances(args));
       case "search_transactions":
-        return JSON.stringify(searchTransactionsTool(args));
+        return out(searchTransactionsTool(args));
       case "search_invoices_and_bills":
-        return JSON.stringify(searchInvoicesTool(args));
+        return out(searchInvoicesTool(args));
       case "get_gst_summary":
-        return JSON.stringify(getGstSummary(args));
+        return out(getGstSummary(args));
       case "find_pages_and_settings": {
         const query = String(args["query"] ?? "");
-        return JSON.stringify({ query, matches: findPagesAndSettings(query) });
+        return out({ query, matches: findPagesAndSettings(query) });
       }
       case "get_current_screen":
-        return JSON.stringify(captureCurrentScreen());
+        return out(captureCurrentScreen());
       default:
-        return JSON.stringify({ error: `Unknown tool: ${name}` });
+        return out({ error: `Unknown tool: ${name}` });
     }
   } catch (error) {
-    return JSON.stringify({ error: (error as Error).message });
+    return out({ error: (error as Error).message });
   }
 }
 
@@ -823,7 +818,7 @@ export function buildBookSnapshotForQuestion(question: string): string {
     screenCandidate["shared"] === true && questionAsksAboutScreen(question, screenText);
 
   return JSON.stringify(
-    {
+    redactForAi({
       booksSummary: summary,
       latestYearProfitAndLoss: pl,
       unpaidSalesInvoices: unpaidSales,
@@ -846,7 +841,7 @@ export function buildBookSnapshotForQuestion(question: string): string {
       })),
       matchingPagesAndSettings: navMatches,
       ...(includeScreen ? { currentScreen: screenCandidate } : {}),
-    },
+    }),
     null,
     2,
   );

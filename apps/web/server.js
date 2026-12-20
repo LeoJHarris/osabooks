@@ -631,6 +631,9 @@ const AI_DAILY_LIMIT = 200;
 // reading the answers and the attention a model gives each of a hundred
 // lines rather than each of a thousand.
 const AI_MOST_AT_ONCE = 100;
+const AI_MAX_PROMPT_CHARS = 200_000;
+const AI_MAX_CONVERSE_TURNS = 60;
+const AI_MAX_CONVERSE_CHARS = 500_000;
 
 /*
  * Listing a key's models, choosing one and asking it live in @nzosa/core
@@ -972,12 +975,45 @@ function tokenMatches(given, expected) {
   return timingSafeEqual(Buffer.from(given, "utf8"), Buffer.from(expected, "utf8"));
 }
 
-export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secretBox = null, allowLifecycle = false }) {
+function parseCookies(header) {
+  const out = {};
+  if (typeof header !== "string" || header === "") return out;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const k = part.slice(0, eq).trim();
+    const v = part.slice(eq + 1).trim();
+    if (k !== "") out[k] = v;
+  }
+  return out;
+}
+
+export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secretBox = null, allowLifecycle = false, cookieAuth = false }) {
   const startedAtMs = Date.now();
   const startedAt = new Date(startedAtMs).toISOString();
   if (secretBox !== null) activeSecretBox = secretBox;
   const folderOf = (id) => join(ledgerRoot, id);
   let current = ledgerId;
+  // Serialise per-ledger AI state mutations so concurrent requests cannot lose
+  // usage counts or resurrect a deleted key.
+  const aiQueues = new Map();
+  const withAiLock = (ledger, fn) => {
+    const prev = aiQueues.get(ledger) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    aiQueues.set(ledger, next.catch(() => {}));
+    return next;
+  };
+  const recordAiUsage = (ledger, cost) =>
+    withAiLock(ledger, () => {
+      const latest = readAi(ledgerRoot, ledger);
+      if (latest === null) return null;
+      const nextUsed = aiUsedToday(latest) + cost;
+      writeAi(ledgerRoot, ledger, {
+        ...latest,
+        used: { ...(latest.used ?? {}), [today()]: nextUsed },
+      });
+      return nextUsed;
+    });
 
   // Refuse rather than join. Two servers on one folder each hold their own copy
   // of the books and write it over the other's, which loses work silently and
@@ -1033,6 +1069,20 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
       }
 
       if (!path.startsWith("/api/")) {
+        if (apiToken !== null && cookieAuth && path === "/" && request.method === "GET" && url.searchParams.has("launch")) {
+          if (!tokenMatches(url.searchParams.get("launch") ?? "", apiToken)) {
+            send(response, 403, { error: "that request did not come from this app" });
+            return;
+          }
+          response.writeHead(303, {
+            location: "/",
+            "set-cookie": `osabooks_session=${apiToken}; HttpOnly; SameSite=Strict; Path=/`,
+            "cache-control": "no-store",
+            ...NO_FRAMING,
+          });
+          response.end();
+          return;
+        }
         sendFile(response, path);
         return;
       }
@@ -1050,9 +1100,13 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         send(response, 403, { error: "that request did not come from this app" });
         return;
       }
-      if (apiToken !== null && !tokenMatches(request.headers["x-osabooks-token"], apiToken)) {
-        send(response, 403, { error: "that request did not come from this app" });
-        return;
+      if (apiToken !== null) {
+        const headerOk = tokenMatches(request.headers["x-osabooks-token"], apiToken);
+        const cookieOk = cookieAuth && tokenMatches(parseCookies(request.headers.cookie).osabooks_session, apiToken);
+        if (!headerOk && !cookieOk) {
+          send(response, 403, { error: "that request did not come from this app" });
+          return;
+        }
       }
 
       // What the page asks first: is there a folder behind this at all? A no
@@ -1132,7 +1186,13 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
                 "--ledger",
                 targetLedger,
               ],
-              { cwd: repoRoot, detached: true, windowsHide: true, stdio: ["ignore", log, log] },
+              {
+                cwd: repoRoot,
+                detached: true,
+                windowsHide: true,
+                stdio: ["ignore", log, log],
+                env: { ...process.env, ...(apiToken !== null ? { OSABOOKS_API_TOKEN: apiToken } : {}) },
+              },
             );
             child.unref();
             process.exit(0);
@@ -1912,7 +1972,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         const body = await readJson(request);
         const key = String(body.key ?? "").trim();
         const wanted = String(body.model ?? "").trim();
-        const existing = readAi(ledgerRoot, current);
+        const targetLedger = current;
+        const existing = readAi(ledgerRoot, targetLedger);
 
         // Changing only which model, on a key already kept. No reason to ask
         // for the key again to answer a question about the model.
@@ -1921,7 +1982,10 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
             send(response, 400, { error: "that is not a model this key offers" });
             return;
           }
-          writeAi(ledgerRoot, current, { ...existing, model: wanted });
+          await withAiLock(targetLedger, () => {
+            const latest = readAi(ledgerRoot, targetLedger);
+            if (latest !== null) writeAi(ledgerRoot, targetLedger, { ...latest, model: wanted });
+          });
           send(response, 200, { configured: true, model: wanted });
           return;
         }
@@ -1947,13 +2011,17 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           return;
         }
         const model = pickAiModel(detectProvider(key), models, wanted);
-        writeAi(ledgerRoot, current, { key, model, models, used: existing?.used ?? {} });
+        await withAiLock(targetLedger, () => {
+          const latest = readAi(ledgerRoot, targetLedger);
+          writeAi(ledgerRoot, targetLedger, { key, model, models, used: latest?.used ?? {} });
+        });
         send(response, 200, { configured: true, model, models });
         return;
       }
 
       if (path === "/api/ai" && request.method === "DELETE") {
-        forgetAi(ledgerRoot, current);
+        const targetLedger = current;
+        await withAiLock(targetLedger, () => forgetAi(ledgerRoot, targetLedger));
         send(response, 200, { configured: false });
         return;
       }
@@ -1963,7 +2031,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           send(response, 415, { error: "expected application/json" });
           return;
         }
-        const ai = readAi(ledgerRoot, current);
+        const targetLedger = current;
+        const ai = readAi(ledgerRoot, targetLedger);
         if (ai === null) {
           send(response, 400, { error: "no key set for these books" });
           return;
@@ -1975,13 +2044,20 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         const offered = ai.models ?? [];
         if (offered.length > 0 && !offered.some((model) => model.name === ai.model)) {
           ai.model = pickAiModel(detectProvider(ai.key), offered, "");
-          writeAi(ledgerRoot, current, ai);
+          await withAiLock(targetLedger, () => {
+            const latest = readAi(ledgerRoot, targetLedger);
+            if (latest !== null) writeAi(ledgerRoot, targetLedger, { ...latest, model: ai.model });
+          });
         }
         const body = await readJson(request);
         const prompt = String(body.prompt ?? "");
         const asking = Number(body.asking ?? 0);
         if (prompt === "" || !Number.isInteger(asking) || asking < 1) {
           send(response, 400, { error: "nothing to ask about" });
+          return;
+        }
+        if (prompt.length > AI_MAX_PROMPT_CHARS) {
+          send(response, 413, { error: "That prompt is too large." });
           return;
         }
         if (asking > AI_MOST_AT_ONCE) {
@@ -2054,11 +2130,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         }
         // Counted against what was asked, answered or not: the tokens were
         // spent either way.
-        writeAi(ledgerRoot, current, {
-          ...ai,
-          used: { ...(ai.used ?? {}), [today()]: used + asking },
-        });
-        send(response, 200, { text: said, usedToday: used + asking, limit: AI_DAILY_LIMIT });
+        const nextUsed = (await recordAiUsage(targetLedger, asking)) ?? used + asking;
+        send(response, 200, { text: said, usedToday: nextUsed, limit: AI_DAILY_LIMIT });
         return;
       }
 
@@ -2072,7 +2145,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           send(response, 415, { error: "expected application/json" });
           return;
         }
-        const ai = readAi(ledgerRoot, current);
+        const targetLedger = current;
+        const ai = readAi(ledgerRoot, targetLedger);
         if (ai === null) {
           send(response, 400, { error: "no key set for these books" });
           return;
@@ -2086,6 +2160,10 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         const prompt = String(body.prompt ?? "");
         if (prompt === "") {
           send(response, 400, { error: "nothing to ask" });
+          return;
+        }
+        if (prompt.length > AI_MAX_PROMPT_CHARS) {
+          send(response, 413, { error: "That prompt is too large." });
           return;
         }
         const used = aiUsedToday(ai);
@@ -2111,8 +2189,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           send(response, 502, { error: String(error.message ?? error) });
           return;
         }
-        writeAi(ledgerRoot, current, { ...ai, used: { ...(ai.used ?? {}), [today()]: used + cost } });
-        send(response, 200, { text: said, usedToday: used + cost, limit: AI_DAILY_LIMIT });
+        const nextUsed = (await recordAiUsage(targetLedger, cost)) ?? used + cost;
+        send(response, 200, { text: said, usedToday: nextUsed, limit: AI_DAILY_LIMIT });
         return;
       }
 
@@ -2127,7 +2205,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           send(response, 415, { error: "expected application/json" });
           return;
         }
-        const ai = readAi(ledgerRoot, current);
+        const targetLedger = current;
+        const ai = readAi(ledgerRoot, targetLedger);
         if (ai === null) {
           send(response, 400, { error: "no key set for these books" });
           return;
@@ -2141,7 +2220,7 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         const prompt = String(body.prompt ?? "");
         const pdf = String(body.pdf ?? "");
         const filename = String(body.filename ?? "document.pdf").slice(0, 120);
-        const rawMediaType = String(body.mediaType ?? "application/pdf").toLowerCase();
+        const rawMediaType = typeof body.mediaType === "string" ? body.mediaType.trim().toLowerCase() : "application/pdf";
         const ALLOWED_MEDIA_TYPES = new Set([
           "application/pdf",
           "image/jpeg",
@@ -2150,7 +2229,11 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           "image/gif",
           "image/heic",
         ]);
-        const mediaType = ALLOWED_MEDIA_TYPES.has(rawMediaType) ? rawMediaType : "application/pdf";
+        const mediaType = rawMediaType === "" ? "application/pdf" : rawMediaType;
+        if (!ALLOWED_MEDIA_TYPES.has(mediaType)) {
+          send(response, 415, { error: "Unsupported document type. Use a PDF or a JPEG, PNG, WebP, GIF, or HEIC image." });
+          return;
+        }
         // Only Gemini reads HEIC (an iPhone's own photo format); Claude and
         // OpenAI refuse it, and the refusal read as a failed scan.
         if (mediaType === "image/heic" && provider !== "gemini") {
@@ -2159,6 +2242,10 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         }
         if (prompt === "" || pdf === "" || !/^[A-Za-z0-9+/=]+$/.test(pdf)) {
           send(response, 400, { error: "nothing to read" });
+          return;
+        }
+        if (prompt.length > AI_MAX_PROMPT_CHARS) {
+          send(response, 413, { error: "That prompt is too large." });
           return;
         }
         // About ten megabytes of PDF or image.
@@ -2188,8 +2275,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           send(response, 502, { error: String(error.message ?? error) });
           return;
         }
-        writeAi(ledgerRoot, current, { ...ai, used: { ...(ai.used ?? {}), [today()]: used + cost } });
-        send(response, 200, { text: said, usedToday: used + cost, limit: AI_DAILY_LIMIT });
+        const nextUsed = (await recordAiUsage(targetLedger, cost)) ?? used + cost;
+        send(response, 200, { text: said, usedToday: nextUsed, limit: AI_DAILY_LIMIT });
         return;
       }
 
@@ -2198,7 +2285,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           send(response, 415, { error: "expected application/json" });
           return;
         }
-        const ai = readAi(ledgerRoot, current);
+        const targetLedger = current;
+        const ai = readAi(ledgerRoot, targetLedger);
         if (ai === null) {
           send(response, 400, { error: "no key set for these books" });
           return;
@@ -2212,6 +2300,10 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
         }
         if (contents.length === 0) {
           send(response, 400, { error: "nothing to say" });
+          return;
+        }
+        if (contents.length > AI_MAX_CONVERSE_TURNS || JSON.stringify(contents).length > AI_MAX_CONVERSE_CHARS) {
+          send(response, 413, { error: "That conversation is too large." });
           return;
         }
         // Counted as one, whatever the conversation costs, because a review
@@ -2239,11 +2331,8 @@ export function startServer({ port, ledgerRoot, ledgerId, apiToken = null, secre
           send(response, 502, { error: String(error.message ?? error) });
           return;
         }
-        writeAi(ledgerRoot, current, {
-          ...ai,
-          used: { ...(ai.used ?? {}), [today()]: used + 1 },
-        });
-        send(response, 200, { ...turn, usedToday: used + 1, limit: AI_DAILY_LIMIT });
+        const nextUsed = (await recordAiUsage(targetLedger, 1)) ?? used + 1;
+        send(response, 200, { ...turn, usedToday: nextUsed, limit: AI_DAILY_LIMIT });
         return;
       }
 
