@@ -7,6 +7,7 @@ import {
   employerDeductionsByMonth,
   employerDeductionsDue,
   employerKiwiSaverAge,
+  esctEstimate,
   esctLastYear,
   isFullAtPurchase,
   lowValueLimit,
@@ -54,7 +55,7 @@ test("ESCT rate: set, else typed threshold, else last year's pay in these books,
   assert.equal(last.esctRateUsed, 0.3);
   assert.equal(last.esct, 1_050, "30% of $35");
   // A typed threshold wins over the books.
-  const typed = calculatePayLine(worker({ esctThreshold: 1_500_000 }), 100_000, 2027, { esctLastYear: 7_000_000 });
+  const typed = calculatePayLine(worker({ esctThreshold: 1_500_000, esctThresholdYear: 2027 }), 100_000, 2027, { esctLastYear: 7_000_000 });
   assert.equal(typed.esctFrom, "threshold");
   assert.equal(typed.esctRateUsed, 0.105);
   const set = calculatePayLine(worker({ esctRate: 0.33, esctThreshold: 1_500_000 }), 100_000, 2027);
@@ -75,6 +76,53 @@ test("last year's pay counts only for somebody these books paid all of last year
   // And it reaches the pay run.
   const now = run("2026-06-02", [e], [earlier, lastYear]);
   assert.equal(now.lines[0].esctFrom, "last-year");
+});
+
+test("a typed threshold amount counts only for the tax year it was typed for", () => {
+  const stale = calculatePayLine(worker({ esctThreshold: 1_500_000, esctThresholdYear: 2026 }), 100_000, 2027, { esctLastYear: 7_000_000 });
+  assert.equal(stale.esctFrom, "last-year");
+  assert.equal(stale.esctRateUsed, 0.3);
+});
+
+test("ESCT estimate: start date to 31 March, as Inland Revenue's examples", () => {
+  // Payroll calculations specification 4.21.2, example one: weekly $380 plus
+  // $13.30 from 17 July 2027: $14,495.91 on its 258 days, 10.5%. Counting
+  // both days it is 259, 2028 having a 29 February: $14,552.10, still 10.5%.
+  assert.equal(esctEstimate(39_330, "weekly", 2028, "2027-07-17"), 1_455_210);
+  // Example two: started the year before, $878 plus $30.73 a fortnight from
+  // 1 April, a whole year: $23,691.88 on 365 days, 17.5%. The year to 31
+  // March 2028 has 366: $23,756.79, still 17.5%.
+  assert.equal(esctEstimate(90_873, "fortnightly", 2028, "2027-03-15"), 2_375_679);
+  assert.equal(esctEstimate(90_873, "fortnightly", 2027, "2026-03-15"), Math.floor((90_873 / 14) * 365));
+  // IR335: $70,000 a year plus 3.5% monthly from 1 August, about $48,300 --
+  // 17.5%, where a full year's ($72,450) would have been 30%.
+  const matthew = esctEstimate(603_750, "monthly", 2026, "2025-08-01");
+  assert.ok(Math.abs(matthew - 4_830_000) < 10_000, String(matthew));
+  // No start date, or one before this year: the whole year.
+  assert.equal(esctEstimate(70_000, "weekly", 2027), esctEstimate(70_000, "weekly", 2027, "2019-01-01"));
+  // A part-year starter is no longer pushed up a band by a full year's pay.
+  const late = calculatePayLine(worker({ startDate: "2026-12-01" }), 150_000, 2027, { esctEstimateFrom: "2026-12-01" });
+  // $1,552.50 a week for 121 days is about $26,836: 17.5%, not the 30% a full year would give.
+  assert.equal(late.esctRateUsed, 0.175);
+});
+
+test("the estimated rate is kept for the year, whatever the pay does", () => {
+  const e = worker({ startDate: "2026-05-01" });
+  const first = run("2026-05-05", [e]);
+  assert.equal(first.lines[0].esctFrom, "estimate");
+  assert.equal(first.lines[0].esctRateUsed, 0.175);
+  // A pay rise to $3,000 a week later in the year: still 17.5%.
+  const later = buildPayRun({
+    employerIrd: "49091850", periodStart: "2026-09-01", periodEnd: "2026-09-01", payDate: "2026-09-01",
+    employees: [e], inputs: [{ employeeId: e.id, grossOverride: 300_000 }], history: [first],
+  });
+  assert.equal(later.lines[0].esctRateUsed, 0.175);
+  // Worked out afresh the next tax year.
+  const nextYear = buildPayRun({
+    employerIrd: "49091850", periodStart: "2027-05-04", periodEnd: "2027-05-04", payDate: "2027-05-04",
+    employees: [e], inputs: [{ employeeId: e.id, grossOverride: 300_000 }], history: [first],
+  });
+  assert.notEqual(nextYear.lines[0].esctRateUsed, 0.175);
 });
 
 test("deductions due: monthly on the 20th, or twice a month for $500,000 and over", () => {

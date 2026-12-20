@@ -1,5 +1,5 @@
 import type { Cents } from "./money.js";
-import type { IsoDate } from "./dates.js";
+import { daysBetween, type IsoDate } from "./dates.js";
 import type { PostedJournal, PostedLine } from "./posting.js";
 import type { EmployeeDetails } from "./employee-details.js";
 import { nextWorkingDay } from "./nz-holidays.js";
@@ -213,11 +213,15 @@ export interface Employee {
    * The ESCT rate threshold amount when no rate is set: last tax year's
    * salary or wages plus the employer's gross superannuation contributions,
    * for somebody employed all of last year (from their previous payroll, say),
-   * or an estimate of this year's for somebody who was not. Absent, it is
-   * last year's pay in these books where they hold all of it, else this pay
-   * annualised.
+   * or an estimate of this year's for somebody who was not. It counts only for
+   * the tax year in `esctThresholdYear`: the amount is a year's, and the rate
+   * is worked out again each April. Otherwise it is last year's pay in these
+   * books where they hold all of it, else an estimate of this year's
+   * (`esctEstimate`).
    */
   esctThreshold?: Cents | undefined;
+  /** The tax year (ending 31 March) `esctThreshold` is for. */
+  esctThresholdYear?: number | undefined;
   /**
    * Go on paying the employer's KiwiSaver contribution outside the ages it is
    * compulsory (16 to 64 from 1 April 2026, 18 to 64 before): a voluntary
@@ -621,6 +625,24 @@ export function esctRateFor(thresholdAmount: Cents): number {
   return 0.39;
 }
 
+/**
+ * The ESCT rate threshold amount estimated for somebody not employed all of
+ * last tax year: this year's pay plus employer contributions, from the day
+ * they started (or 1 April) to 31 March -- not a full year's for somebody who
+ * starts part-way through (section YA 1, "ESCT rate threshold amount" (b);
+ * Payroll calculations specification 4.21.2: a day's pay times the days left
+ * in the tax year, both days counted; IR335's ESCT example).
+ */
+export function esctEstimate(perPay: Cents, frequency: PayFrequency, year: number, from?: IsoDate | undefined): Cents {
+  const yearFrom = `${year - 1}-04-01`;
+  const yearTo = `${year}-03-31`;
+  const start = from !== undefined && from > yearFrom ? (from > yearTo ? yearTo : from) : yearFrom;
+  const daysInYear = daysBetween(yearFrom, yearTo) + 1;
+  const days = daysBetween(start, yearTo) + 1;
+  const periodDays = frequency === "monthly" ? daysInYear / 12 : (52 / paysPerYear(frequency)) * 7;
+  return Math.floor((perPay / periodDays) * days + 1e-9) as Cents;
+}
+
 /** The lowest dollar of each secondary code's band, for an extra pay (5.11.2). */
 const LOW_THRESHOLD: Partial<Record<TaxCode, number>> = {
   SB: 0, "SB SL": 0, S: 15_601, "S SL": 15_601, SH: 53_501, "SH SL": 53_501,
@@ -742,6 +764,10 @@ export function calculatePayLine(
     slcirLeft?: Cents | undefined;
     /** Last year's pay plus employer contributions in these books, for the ESCT rate. */
     esctLastYear?: Cents | undefined;
+    /** The first day this tax year's ESCT estimate counts: the start date, or 1 April. */
+    esctEstimateFrom?: IsoDate | undefined;
+    /** The rate an earlier pay this tax year estimated: kept for the year. */
+    esctRateThisYear?: number | undefined;
     /** The employer's contribution is not compulsory for this pay (the employee's age). */
     employerContributionNotRequired?: boolean | undefined;
   },
@@ -803,16 +829,28 @@ export function calculatePayLine(
       fund = contribution - Math.max(0, taxOnIt - levyOnIt);
     }
   } else if (contribution > 0) {
-    // The rate set for the year; else from the threshold amount: typed, or
-    // last year's in these books, or -- for somebody new -- this pay as a
-    // year's estimate (IR335).
-    const threshold = employee.esctThreshold ?? options?.esctLastYear;
-    esctFrom =
-      employee.esctRate > 0 ? "set" : employee.esctThreshold !== undefined ? "threshold" : options?.esctLastYear !== undefined ? "last-year" : "estimate";
-    const esctRate =
-      employee.esctRate > 0
-        ? employee.esctRate
-        : esctRateFor(threshold ?? (gross + contribution) * paysPerYear(frequency));
+    // The rate set for the year; else from the threshold amount: typed for
+    // this tax year, or last year's in these books, or -- for somebody new --
+    // an estimate of this year's. The rate is set once for the year and does
+    // not move with the pay (Payroll calculations specification 4.20.5), so
+    // an estimate made at an earlier pay this year is kept.
+    const typed = employee.esctThreshold !== undefined && employee.esctThresholdYear === year ? employee.esctThreshold : undefined;
+    let esctRate: number;
+    if (employee.esctRate > 0) {
+      esctFrom = "set";
+      esctRate = employee.esctRate;
+    } else if (typed !== undefined) {
+      esctFrom = "threshold";
+      esctRate = esctRateFor(typed);
+    } else if (options?.esctLastYear !== undefined) {
+      esctFrom = "last-year";
+      esctRate = esctRateFor(options.esctLastYear);
+    } else {
+      esctFrom = "estimate";
+      esctRate =
+        options?.esctRateThisYear ??
+        esctRateFor(esctEstimate(gross + contribution, frequency, year, options?.esctEstimateFrom));
+    }
     esctRateUsed = esctRate;
     // ESCT is worked on the contribution in whole dollars (section 5.20.6).
     esct = truncCents(wholeDollars(contribution) * esctRate);
@@ -1007,6 +1045,8 @@ export function buildPayRun(params: {
         priorPaye: input.priorPaye,
         slcirLeft: slcirLeft(emp, params.history ?? []),
         esctLastYear: esctLastYear(emp, year, params.history ?? []),
+        esctEstimateFrom: emp.startDate,
+        esctRateThisYear: esctRateThisYear(emp.id, year, params.history ?? []),
         employerContributionNotRequired: age !== null,
       });
     const reimbursed = reimbursements.reduce((s, i) => s + i.amount, 0);
@@ -1115,6 +1155,22 @@ export function esctLastYear(employee: Pick<Employee, "id" | "startDate">, year:
     }
   }
   return paidLastYear && paidBefore ? (total as Cents) : undefined;
+}
+
+/**
+ * The ESCT rate estimated at this employee's first pay of the tax year in
+ * these books, kept for the rest of the year whatever their pay does.
+ */
+export function esctRateThisYear(employeeId: string, year: number, history: readonly PayRun[]): number | undefined {
+  let first: { payDate: IsoDate; rate: number } | undefined;
+  for (const run of history) {
+    if ((run.taxYear ?? payrollTaxYear(run.payDate)) !== year) continue;
+    for (const line of run.lines) {
+      if (line.employeeId !== employeeId || line.esctFrom !== "estimate" || line.esctRateUsed === undefined) continue;
+      if (first === undefined || run.payDate < first.payDate) first = { payDate: run.payDate, rate: line.esctRateUsed };
+    }
+  }
+  return first?.rate;
 }
 
 // --- the payday filing file ----------------------------------------------------

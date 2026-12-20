@@ -2,7 +2,7 @@ import { booksCurrency, booksMoney } from "../country.js";
 import { employeeDetailsFields, employeeDetailsFile } from "./payroll-employee-details.js";
 import { moduleOn } from "../modules.js";
 import { redraw } from "../app.js";
-import { childSupportFromNotices, employerDeductionsByMonth, nextPayPeriod, localToday, isCostType, isLiabilityType } from "@nzosa/core";
+import { childSupportFromNotices, employerDeductionsByMonth, nextPayPeriod, localToday, isCostType, isLiabilityType, payrollTaxYear } from "@nzosa/core";
 import { itemsEditor } from "./payroll-items.js";
 import type { DeductionNotice, LeaveTaken, PayDeduction, PayItem } from "@nzosa/core";
 import { noticesEditor } from "./payroll-notices.js";
@@ -796,7 +796,7 @@ function renderEmployeeEditor(container: HTMLElement): void {
   // The bands from 1 April 2025, on last year's pay plus the employer's gross
   // contributions (or an estimate of this year's for somebody new).
   const esctTiers = [
-    { rate: 0, label: "Work it out (last year's pay, else the amount below, else this pay)" },
+    { rate: 0, label: "Work it out (the amount below, else last year's pay, else an estimate)" },
     { rate: 0.105, label: "10.5% (up to $18,720)" },
     { rate: 0.175, label: "17.5% ($18,721 to $64,200)" },
     { rate: 0.3, label: "30% ($64,201 to $93,720)" },
@@ -823,12 +823,17 @@ function renderEmployeeEditor(container: HTMLElement): void {
   esctThreshold.type = "text";
   esctThreshold.inputMode = "decimal";
   esctThreshold.placeholder = "e.g. 62,000.00";
-  esctThreshold.value = existing?.esctThreshold !== undefined ? (existing.esctThreshold / 100).toFixed(2) : "";
+  // The amount is a year's: one typed for an earlier year no longer counts.
+  const thresholdYear = payrollTaxYear(localToday());
+  const thresholdHeld =
+    existing?.esctThreshold !== undefined && existing.esctThresholdYear === thresholdYear ? existing.esctThreshold : undefined;
+  esctThreshold.value = thresholdHeld !== undefined ? (thresholdHeld / 100).toFixed(2) : "";
   grid.append(
     createField(
       "ESCT threshold amount",
       esctThreshold,
-      "Last tax year's pay plus the employer's gross KiwiSaver contributions, for somebody employed all of last year whose pay these books do not hold; or this year's estimate for somebody new. Leave empty to use last year's pay here, or this pay as a year's.",
+      `For the tax year to 31 March ${thresholdYear}. Last tax year's pay plus the employer's gross KiwiSaver contributions, for somebody employed all of last year whose pay these books do not hold; or this year's estimate for somebody new. ` +
+        "Leave empty to use last year's pay here, or else an estimate from their first pay this year: what they will earn from their start date (or 1 April) to 31 March. The rate then stays for the year.",
     ),
   );
 
@@ -987,7 +992,7 @@ function renderEmployeeEditor(container: HTMLElement): void {
       kiwiSaverEmployerRate: Number(ksEmployerSelect.value),
       esctRate: Number(esctSelect.value),
       ...(esctThreshold.value.trim() !== "" && (parseAmount(esctThreshold.value.trim(), booksCurrency()) ?? 0) > 0
-        ? { esctThreshold: parseAmount(esctThreshold.value.trim(), booksCurrency()) ?? 0 }
+        ? { esctThreshold: parseAmount(esctThreshold.value.trim(), booksCurrency()) ?? 0, esctThresholdYear: thresholdYear }
         : {}),
       ...(voluntary.checked ? { kiwiSaverEmployerVoluntary: true } : {}),
       ...(taxRate !== undefined ? { taxRate } : {}),
