@@ -16,7 +16,13 @@ test("the reconciliation runs from the books' profit to box 29, line by line", (
       { code: "490", name: "Penalties", amount: 40_000 },
       { code: "450", name: "Residential rates", amount: 300_000 },
     ],
-    inputs: { ...emptyIr4Inputs(), rwtInterest: 30_000, donations: 100_000, lossBroughtForward: 500_000 },
+    // Classes set rather than left to the defaults, which read names (open) or IR10 mappings (Pro).
+    inputs: {
+      ...emptyIr4Inputs(),
+      classes: { "200": "business", "270": "interest", "290": "notIncome" },
+      placements: { "400": "business", "490": "none", "450": "residential" },
+      rwtInterest: 30_000, donations: 100_000, lossBroughtForward: 500_000,
+    },
   });
   const r = s.reconciliation;
   assert.equal(r.income, 25_070_000);
