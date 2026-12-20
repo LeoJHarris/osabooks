@@ -8154,3 +8154,68 @@ function journalRow(
   row.append(amountCell(money(net)));
   return row;
 }
+/**
+ * One company's statements for a year and the year before, for its annual
+ * accounts: profit and loss and balance sheet on the posted (accrual) ledger,
+ * its fixed asset schedule, its shareholders' current accounts, and its IR10.
+ *
+ * Worked out with the reports narrowed to the company, as the Reports page
+ * does when that company is chosen, whatever this page is showing; the choice
+ * and the basis are put back before it returns.
+ */
+export function companyAccountsFigures(entity: Entity, year: number) {
+  const basisEl = $<HTMLSelectElement>("report-basis");
+  const prevBasis = basisEl.value;
+  const prevFilter = state.entityFilter;
+  basisEl.value = "posted";
+  state.entityFilter = entity.id;
+  try {
+    const range = (y: number) => ({ from: taxYearStart(y), to: taxYearEnd(y) });
+    const { journals, opening, assets } = entityPart(reportPostings(), state.ledger.openingBalances);
+    const balanceSheetAt = (asAt: string) =>
+      computeBalanceSheet({
+        retainedEarningsAccount: retainedEarningsAccount(),
+        retainedEarningsLabel: retainedEarningsLabel(),
+        asAt,
+        ...(opening ? { openingBalances: opening } : {}),
+        journals,
+        chart: state.chart,
+        shareholderCurrentAccounts: currentAccountsGathered(),
+        currentYearFrom: taxYearStart(taxYearOf(asAt)),
+        nameFor: bankName,
+        bankAccounts: banks().accounts,
+      });
+    const accounts = companyCurrentAccounts();
+    const shareholders = accounts === null
+      ? null
+      : shareholderSchedule({
+          ...range(year),
+          journals,
+          ...(opening ? { openingBalances: opening } : {}),
+          chart: state.chart,
+          ...(accounts !== undefined ? { accounts } : {}),
+        });
+    const ir10 = ir10Summary({
+      yearEnding: taxYearEnd(year),
+      yearStarting: taxYearStart(year),
+      journals,
+      ...(opening ? { openingBalances: opening } : {}),
+      chart: state.chart,
+      assets,
+      proceeds: assetProceedsInUse(),
+      currentAccountsAsLiabilities: true,
+    });
+    return {
+      currentPl: currentReport(range(year))?.report ?? null,
+      priorPl: currentReport(range(year - 1))?.report ?? null,
+      currentBs: balanceSheetAt(taxYearEnd(year)),
+      priorBs: balanceSheetAt(taxYearEnd(year - 1)),
+      depreciation: depreciationSchedule(assets, range(year)),
+      shareholders,
+      ir10,
+    };
+  } finally {
+    state.entityFilter = prevFilter;
+    basisEl.value = prevBasis;
+  }
+}

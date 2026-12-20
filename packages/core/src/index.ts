@@ -580,3 +580,5 @@ export type {
   ScannedReceipt,
 } from "./receipt-scan.js";
 export * from "./lock-watch.js";
+
+export * from "./company-accounts.js";

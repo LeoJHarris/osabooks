@@ -139,6 +139,30 @@ export interface Ir4Inputs {
   icaAdjustment?: Cents | undefined; // 44A
   /** Question 40, by shareholder name: what the company paid or lent them. */
   shareholders?: Record<string, { remuneration?: Cents; aimCredits?: Cents; loans?: Cents }> | undefined;
+  /** Part of a group of companies: a small company in a group is not exempt from the accounts minimum. */
+  inGroup?: boolean | undefined;
+  /** For the statement of accounting policies: what changed since last year's accounts, and its effect. */
+  policiesChanged?: string | undefined;
+  /**
+   * Dealings with associated persons that are not companies (a shareholder, a
+   * family trust) or are overseas companies, by name, for the accounts
+   * (Financial Statements Order 2014, schedule clause 2).
+   */
+  associates?: Record<string, AssociateDealings> | undefined;
+}
+
+/** What the company paid an associated person, or owed them for, in the year. */
+export interface AssociateDealings {
+  /** Interest on money the associated person lent the company. */
+  interest?: Cents | undefined;
+  /** Loans or advances the company made to them. */
+  advances?: Cents | undefined;
+  /** Wages, salary, management fees and other services. */
+  services?: Cents | undefined;
+  /** Rent or leases of land or other assets. */
+  rent?: Cents | undefined;
+  /** Using or acquiring intangible property, royalties included. */
+  intangibles?: Cents | undefined;
 }
 
 export function emptyIr4Inputs(): Ir4Inputs {
@@ -221,6 +245,12 @@ export interface Ir4Worksheet {
     penalty: Cents; // 45
   };
   incomeBy: Record<Ir4IncomeClass, Cents>;
+  /**
+   * The profit in the books to taxable income (box 29), line by line: the
+   * reconciliation the accounts must carry (Financial Statements Order 2014,
+   * schedule clause 1(a)). The profit plus the lines is the taxable income.
+   */
+  reconciliation: { income: Cents; expenditure: Cents; profit: Cents; lines: { label: string; amount: Cents }[]; taxableIncome: Cents };
   problems: string[];
   notes: string[];
 }
@@ -386,6 +416,32 @@ export function ir4Worksheet(options: {
     notes.push("Imputation credits attached to dividends were more than the account could cover. Credits can only be attached up to the balance in the account.");
   }
 
+  // Profit in the books to taxable income. Each line is one reason the two
+  // differ; added to the profit they come to box 29 exactly.
+  const reconcile = (): Ir4Worksheet["reconciliation"] => {
+    const totalIn = options.income.reduce((sum, a) => sum + a.amount, 0);
+    const totalOut = options.expenses.reduce((sum, a) => sum + a.amount, 0);
+    const profit = (totalIn - totalOut) as Cents;
+    const grossUps = gross
+      ? 0
+      : n(inputs.schedularTax) + n(inputs.rwtInterest) + n(inputs.imputationReceived) + n(inputs.rwtDividends) + n(inputs.overseasTax);
+    const lines: { label: string; amount: Cents }[] = [
+      { label: "Less income that is not taxable (capital, loans, GST)", amount: -incomeBy.notIncome as Cents },
+      { label: "Property sales: the books' figure out, the taxable profit in (box 21B)", amount: (n(inputs.propertySales) - incomeBy.property) as Cents },
+      { label: "Add tax credits on income received (RWT, imputation, overseas and schedular tax)", amount: grossUps as Cents },
+      { label: "Add income not in the books (Maori authority, partnership, bright-line, other residential)", amount: (n(inputs.maori) + n(inputs.partnership) + brightLine + n(inputs.otherResidential)) as Cents },
+      { label: "Add expenses that are not deductible", amount: spent.none },
+      { label: "Residential deductions held back (ring-fenced), less those brought forward and used", amount: (spent.residential - resClaimed) as Cents },
+      { label: "Other tax adjustments", amount: n(inputs.taxAdjustment) },
+      { label: "Less donations claimed", amount: -donations as Cents },
+      { label: "Less tax losses brought forward and used", amount: -lossClaimed as Cents },
+      { label: "Group loss offsets and subvention payments", amount: (n(inputs.lossOffsets) + n(inputs.subvention)) as Cents },
+    ].filter((l) => l.amount !== 0);
+    const worked = profit + lines.reduce((sum, l) => sum + l.amount, 0);
+    if (worked !== taxableIncome) lines.push({ label: "Other differences", amount: (taxableIncome - worked) as Cents });
+    return { income: totalIn as Cents, expenditure: totalOut as Cents, profit, lines, taxableIncome };
+  };
+
   return {
     box: {
       schedular,
@@ -441,6 +497,7 @@ export function ir4Worksheet(options: {
     provisionalNext,
     ica,
     incomeBy,
+    reconciliation: reconcile(),
     problems,
     notes,
   };
