@@ -113,8 +113,9 @@ function wireMenuDrawer(): void {
 
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
-  if (theme === "system") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", theme);
+  // Always said: with no attribute the stylesheet is light, so the page is
+  // light from its first paint and dark only once dark was chosen.
+  root.setAttribute("data-theme", theme);
 
   // The button says what pressing it does next, not what the theme is now.
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -127,7 +128,7 @@ export function applyTheme(theme: Theme): void {
 }
 
 export function cycleTheme(): void {
-  const order: Theme[] = ["system", "light", "dark"];
+  const order: Theme[] = ["light", "dark", "system"];
   const next = order[(order.indexOf(currentTheme()) + 1) % order.length] as Theme;
   try {
     localStorage.setItem(THEME_KEY, next);

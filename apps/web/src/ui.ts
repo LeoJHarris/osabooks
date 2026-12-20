@@ -457,7 +457,11 @@ export function setLoadingStatus(message: string): void {
   if (el) el.textContent = message;
 }
 
-/** The theme held for this browser, defaulting to following the system. */
+/**
+ * The theme chosen in this browser, light until somebody chooses: following
+ * the computer is one of the choices, not the default, so a computer in dark
+ * mode does not open the books dark unasked.
+ */
 export function currentTheme(): Theme {
   try {
     const held = localStorage.getItem(THEME_KEY);
@@ -465,7 +469,7 @@ export function currentTheme(): Theme {
   } catch {
     // A browser refusing storage is not a reason to render nothing.
   }
-  return "system";
+  return "light";
 }
 
 /** Dollars as a person reads them: $1,234.50, or -$1,234.50. */
