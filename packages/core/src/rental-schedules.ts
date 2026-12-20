@@ -260,18 +260,23 @@ export interface ResidentialPortfolio {
 export function residentialPortfolio(
   schedules: readonly OwnerRentalSchedule[],
   broughtForward: Cents = 0,
+  /** Net bright-line profit, box 22B. A loss is not entered here. */
+  brightLine: Cents = 0,
 ): ResidentialPortfolio {
   const properties = schedules.filter((s) => s.residential);
   const grossRents = properties.reduce((sum, p) => sum + p.rents, 0);
   const otherIncome = properties.reduce((sum, p) => sum + p.otherIncome, 0);
-  const totalIncome = grossRents + otherIncome;
+  const profit = Math.max(0, brightLine);
+  // Residential deductions can be set against a bright-line profit: it is
+  // residential income under the ring-fence (section EL 4).
+  const totalIncome = grossRents + profit + otherIncome;
   const deductions = properties.reduce((sum, p) => sum + p.totalExpenses, 0);
   const available = deductions + broughtForward;
   const claimed = Math.min(available, Math.max(totalIncome, 0));
   return {
     properties,
     grossRents,
-    brightLine: 0,
+    brightLine: profit,
     otherIncome,
     totalIncome,
     deductions,
@@ -595,6 +600,12 @@ export interface Ir3ReturnOptions {
   residentialBroughtForward?: Cents;
   /** Provisional tax paid for the year, from the owner's Inland Revenue account. */
   provisionalTaxPaid?: Cents;
+  /**
+   * Net bright-line profit on residential land sold in the year, box 22B. A
+   * sale is not in these books, so it is entered. A loss is kept out of the
+   * return and noted, as the IR3 guide says.
+   */
+  brightLine?: Cents;
   /** Two for a six-monthly GST filer, who pays provisional tax with its GST returns. */
   provisionalInstalments?: 2 | 3;
   /**
@@ -680,7 +691,7 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
   const otherCredits = sum(other, (e) => e.credits);
 
   const mineRentals = options.rentals.filter((r) => r.owner === owner);
-  const residential = residentialPortfolio(mineRentals, options.residentialBroughtForward ?? 0);
+  const residential = residentialPortfolio(mineRentals, options.residentialBroughtForward ?? 0, options.brightLine ?? 0);
   const otherRentals = mineRentals.filter((r) => !r.residential);
   const netRents = otherRentals.reduce((total, r) => total + r.netRents, 0);
 
@@ -693,6 +704,12 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
   // could not work out -- belongs with the return it was made for.
   for (const rental of options.rentals) notes.push(...(rental.notes ?? []));
   if (taxOnIncome === null) notes.push(`No income tax rates are held for ${year}, so no tax is worked out.`);
+  if ((options.brightLine ?? 0) < 0) {
+    notes.push(
+      `The bright-line loss of $${(-(options.brightLine ?? 0) / 100).toFixed(2)} is left out of box 22B, as the guide ` +
+        "says: keep a record of it, to set against a bright-line profit or other residential land income later.",
+    );
+  }
   // A year can have income tax bands here without the other two tables. Both
   // would then come out as nothing, which on a return reads as a figure rather
   // than as a gap -- so the gap is named.
@@ -769,7 +786,7 @@ export function ir3Return(options: Ir3ReturnOptions): Ir3Return {
     box("14A", "Total dividend RWT", dividendRwt),
     box("14B", "Total gross dividends", grossDividends),
     box("21A", "Total tax paid", taxPaid),
-    { box: "22", title: "Residential income indicator", text: residential.properties.length > 0 ? "P" : "" },
+    { box: "22", title: "Residential income indicator", text: residential.properties.length > 0 || residential.brightLine > 0 ? "P" : "" },
     box("22A", "Gross residential rental income", residential.grossRents),
     box("22B", "Net bright-line profit", residential.brightLine),
     box("22C", "Other residential income", residential.otherIncome),
@@ -828,4 +845,6 @@ export interface Ir3Details {
   /** Months the independent earner credit is ruled out, 0 to 12. */
   ietcMonthsOut?: number;
   residentialBroughtForward?: Cents;
+  /** Net bright-line profit for the year (a loss is negative), box 22B. */
+  brightLine?: Cents;
 }

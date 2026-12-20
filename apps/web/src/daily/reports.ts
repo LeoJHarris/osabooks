@@ -4865,6 +4865,7 @@ export function ir3For(owner: string, year: number): ReturnType<typeof ir3Return
     rentals: shares,
     ...(provisionalTaxPaid !== undefined ? { provisionalTaxPaid } : {}),
     provisionalInstalments: provisionalInstalmentCount(),
+    ...(details?.brightLine !== undefined ? { brightLine: details.brightLine } : {}),
     ...(details?.ietcEligible !== undefined ? { ietcEligible: details.ietcEligible } : {}),
     ...(details?.ietcMonthsOut !== undefined ? { ietcMonthsOut: details.ietcMonthsOut } : {}),
     ...(broughtForward !== undefined && broughtForward > 0
@@ -5079,6 +5080,12 @@ export function renderIr3Details(body: HTMLElement, owner: string, year: number)
     details?.residentialBroughtForward,
     "Excess residential rental deductions carried forward on last year's return.",
   );
+  const brightLine = field(
+    "Net bright-line profit (box 22B)",
+    details?.brightLine,
+    "Profit on residential land sold within the bright-line period, worked out for each sale. A loss is entered " +
+      "with a minus sign: it is kept out of the return and noted.",
+  );
   const ietc = document.createElement("select");
   const chosen = details?.ietcEligible === undefined ? "" : details.ietcEligible ? "yes" : "no";
   for (const [value, caption] of [
@@ -5117,6 +5124,7 @@ export function renderIr3Details(body: HTMLElement, owner: string, year: number)
     for (const [input, key, what] of [
       [paid, "provisionalTaxPaid", "Provisional tax paid"],
       [carried, "residentialBroughtForward", "Deductions brought forward"],
+      [brightLine, "brightLine", "Bright-line profit"],
     ] as const) {
       if (input.value.trim() === "") continue;
       const amount = parseAmount(input.value, booksCurrency());
@@ -5138,7 +5146,7 @@ export function renderIr3Details(body: HTMLElement, owner: string, year: number)
     void saveIr3Details(next);
   });
 
-  form.append(paid, carried, ietc, monthsOut, save);
+  form.append(paid, carried, brightLine, ietc, monthsOut, save);
   body.append(form);
 
   // What the books hold, beside the figure the return wants. Shown rather

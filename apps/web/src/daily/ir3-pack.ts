@@ -72,8 +72,9 @@ function scheduleSection(schedule: OwnerRentalSchedule, year: number): string {
   lines.push('<table class="sched"><tbody>');
   lines.push(row("Income", null, "sub"));
   lines.push(row(schedule.residential ? "Gross residential rental income" : "Total rents", schedule.rents));
-  lines.push(row(schedule.residential ? "Net bright-line profits (excludes bright-line losses)" : "Other income", schedule.residential ? 0 : schedule.otherIncome));
-  if (schedule.residential && schedule.otherIncome !== 0) lines.push(row("Other residential income", schedule.otherIncome));
+  // A bright-line profit is entered for the year, not for a property: it is in
+  // the residential portfolio's summary, where box 22B takes it.
+  lines.push(row(schedule.residential ? "Other residential income" : "Other income", schedule.otherIncome));
   lines.push(row("Total income", schedule.totalIncome, "total"));
   lines.push(row("Expenses", null, "sub"));
   for (const heading of schedule.headings) {
