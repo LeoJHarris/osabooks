@@ -211,18 +211,29 @@ test("standalone token auth blocks unauthenticated local /api/ calls and issues 
   const srv = await startServer({ port: 0, ledgerRoot: tokenRoot, ledgerId: "sec-books", apiToken: secret, cookieAuth: true });
   const srvBase = `http://127.0.0.1:${srv.port}`;
   try {
-    // Health/index still answers 200 without leaking the token.
+    // Signed out, the page still answers 200 and is titled OsaBooks (the
+    // launchers ask whether OsaBooks is on the port), without leaking the
+    // token, and says how to get back in rather than opening empty books.
     const page = await fetch(`${srvBase}/`);
     assert.equal(page.status, 200);
     assert.equal(page.headers.get("set-cookie"), null);
+    const signedOut = await page.text();
+    assert.match(signedOut, /<title>OsaBooks<\/title>/);
+    assert.match(signedOut, /Open OsaBooks again/);
+    assert.ok(!signedOut.includes(secret));
+    assert.match(await (await fetch(`${srvBase}/index.html`)).text(), /Open OsaBooks again/);
+    const stale = await fetch(`${srvBase}/`, { headers: { cookie: "osabooks_session=an-old-launch-token-from-before-rest" } });
+    assert.match(await stale.text(), /Open OsaBooks again/);
 
     // Direct local API call without token or cookie is refused.
     assert.equal((await fetch(`${srvBase}/api/status`)).status, 403);
     assert.equal((await fetch(`${srvBase}/api/ledger`)).status, 403);
     assert.equal((await fetch(`${srvBase}/api/ai`, { method: "DELETE" })).status, 403);
 
-    // Bad launch token is refused.
-    assert.equal((await fetch(`${srvBase}/?launch=wrong-token`, { redirect: "manual" })).status, 403);
+    // An old or wrong launch link sets no cookie and says how to get back in.
+    const wrong = await fetch(`${srvBase}/?launch=wrong-token`, { redirect: "manual" });
+    assert.equal(wrong.headers.get("set-cookie"), null);
+    assert.match(await wrong.text(), /Open OsaBooks again/);
 
     // Valid launch token redirects to / with an HttpOnly SameSite=Strict cookie.
     const launched = await fetch(`${srvBase}/?launch=${secret}`, { redirect: "manual" });
@@ -238,6 +249,11 @@ test("standalone token auth blocks unauthenticated local /api/ calls and issues 
     assert.equal(withCookie.status, 200);
     const withHeader = await fetch(`${srvBase}/api/status`, { headers: { "x-osabooks-token": secret } });
     assert.equal(withHeader.status, 200);
+
+    // Signed in, the page is the app itself.
+    const app = await fetch(`${srvBase}/`, { headers: { cookie: `osabooks_session=${secret}` } });
+    assert.equal(app.status, 200);
+    assert.doesNotMatch(await app.text(), /Open OsaBooks again/);
   } finally {
     srv.stop();
     rmSync(tokenRoot, { recursive: true, force: true });

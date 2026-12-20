@@ -61,6 +61,7 @@ tools/.demo-transactions.json
 nzosa-log.txt
 osabooks-log.txt
 osabooks-restart-log.txt
+osabooks-launch-*.txt
 OsaBooks.lnk
 
 # Bank feed credentials. Covered by /ledgers/ below, and named here as well:
