@@ -425,8 +425,9 @@ export function entriesForSource(posted: PostedPart, sourceRef: string): LedgerE
  * Posting them again would only add a reversal and a copy of what is there, so
  * a sync that finds this true leaves the ledger alone -- which is what lets the
  * same record be synced from more than one place without doubling anything.
- * The frozen account type and entity are not compared: changing the chart after
- * posting is not a change to what was posted.
+ * The frozen account name, type and entity are not compared: renaming an account
+ * or changing its type after posting is not a change to what was posted. The
+ * account code is the identity; the name is a label that can change.
  */
 /** What an entry posts, as one string: two with the same key post the same thing. */
 export function entryKey(e: LedgerEntry | LedgerEntryDraft): string {
@@ -438,7 +439,7 @@ export function entryKey(e: LedgerEntry | LedgerEntryDraft): string {
     e.taxBasis,
     e.adjusting === true,
     e.document ?? null,
-    e.lines.map((l) => [l.accountCode, l.accountName, l.amount, l.taxType, l.taxBase ?? null, l.description, l.className ?? null, l.jobId ?? null]),
+    e.lines.map((l) => [l.accountCode, l.amount, l.taxType, l.taxBase ?? null, l.description, l.className ?? null, l.jobId ?? null]),
   ]);
 }
 

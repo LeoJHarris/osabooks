@@ -317,6 +317,21 @@ test("migrateJournalsToPosted achieves 0-cent parity across all accounts and tax
   assert.equal(roundTripped[0].lines[1].taxBase, -11500);
 });
 
+test("entriesMatchDrafts: renaming an account after posting is not a change (matched by code)", () => {
+  const { posted, created } = commitEntries(emptyPostedPart(), [expenseDraft()], { postedAt: "2026-05-10T00:00:00Z" });
+  const renamed = expenseDraft();
+  renamed.lines[0] = { ...renamed.lines[0], accountName: "Stationery and Office" };
+  assert.equal(entriesMatchDrafts(created, [renamed]), true);
+  const { keep, reverse, post } = entriesToChange(entriesForSource(posted, "tx:1"), [renamed]);
+  assert.equal(keep.length, 1);
+  assert.equal(reverse.length, 0);
+  assert.equal(post.length, 0);
+  // A different account code is still a change.
+  const recoded = expenseDraft();
+  recoded.lines[0] = { ...recoded.lines[0], accountCode: "430" };
+  assert.equal(entriesMatchDrafts(created, [recoded]), false);
+});
+
 test("entriesMatchDrafts: the same posting again matches; any change to it does not", () => {
   const { posted, created } = commitEntries(emptyPostedPart(), [expenseDraft()], { postedAt: "2026-05-10T00:00:00Z" });
   assert.equal(entriesMatchDrafts(created, [expenseDraft()]), true);
